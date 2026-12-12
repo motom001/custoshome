@@ -1,0 +1,49 @@
+# CustosHome
+
+One secured gateway between your AI assistant and all systems of your home. Connect once, see everything, change nothing without being asked.
+
+**English** · [Deutsch](README.de.md)
+
+## Why
+
+A home today runs many systems: containers, a reverse proxy, the network, a NAS, Home Assistant, Homey. Each brings its own API, and some their own MCP server. Connecting an AI assistant to each of them means many sign-ins, many secrets and no common view of what the assistant may do.
+
+CustosHome is one MCP server in front of all of them. The assistant connects once, by OAuth. CustosHome holds the access to each system and decides which tools the assistant sees.
+
+## How it works
+
+- **One connection:** the assistant connects to CustosHome by its address alone (OAuth discovery, client registration, consent).
+- **One package per system:** each system is a package that brings its tools. Install only what your home has.
+- **Read first:** every package starts read-only. Tools that change something come later, and they always ask before they act.
+- **A log:** every call is written down, so you can see what the assistant did and when.
+
+## Planned packages
+
+| Package                      | System                                         | Status  |
+| ---------------------------- | ---------------------------------------------- | ------- |
+| `@custoshome/docker`         | Docker, through a socket proxy                 | planned |
+| `@custoshome/npm`            | Nginx Proxy Manager                            | planned |
+| `@custoshome/omada`          | TP-Link Omada, through the Open API            | planned |
+| `@custoshome/ugreen`         | UGREEN NAS                                     | planned |
+| `@custoshome/home-assistant` | Home Assistant, passing its MCP server through | planned |
+| `@custoshome/homey`          | Homey, passing its MCP server through          | planned |
+
+Package names may still change.
+
+## Built on
+
+CustosHome is an app of the [basis-app](https://github.com/motom001/basis-app) family. Accounts, sign-in, OAuth, the log, the Workbench and the package manager come from `@basis-app/server`, `@basis-app/ui`, `@basis-app/workbench` and `@basis-app/packages`. The signed package catalogue lives in [custoshome-registry](https://github.com/motom001/custoshome-registry), the website in [custoshome-website](https://github.com/motom001/custoshome-website).
+
+## Status
+
+Early planning. There is no code yet.
+
+## Rules
+
+- Code and docs in English, German is the first further language of every text.
+- No personal data, ever: examples use a made-up home.
+- How we work: [AGENTS.md](AGENTS.md).
+
+## Licence
+
+[Apache-2.0](LICENSE)

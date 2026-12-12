@@ -1,0 +1,49 @@
+# CustosHome
+
+Ein gesichertes Tor zwischen deinem KI-Assistenten und allen Systemen deines Zuhauses. Einmal verbinden, alles sehen, nichts ändern, ohne gefragt zu werden.
+
+[English](README.md) · **Deutsch**
+
+## Warum
+
+In einem Zuhause laufen heute viele Systeme: Container, ein Reverse Proxy, das Netzwerk, ein NAS, Home Assistant, Homey. Jedes hat seine eigene Schnittstelle, manche ihren eigenen MCP-Server. Wer einen KI-Assistenten mit jedem einzeln verbindet, hat viele Anmeldungen, viele Geheimnisse und keinen gemeinsamen Blick darauf, was der Assistent darf.
+
+CustosHome ist ein MCP-Server vor allen. Der Assistent verbindet sich einmal, per OAuth. CustosHome hält den Zugang zu jedem System und entscheidet, welche Werkzeuge der Assistent sieht.
+
+## So funktioniert es
+
+- **Eine Verbindung:** Der Assistent verbindet sich nur mit der Adresse von CustosHome (OAuth-Erkennung, Client-Registrierung, Zustimmung).
+- **Ein Paket je System:** Jedes System ist ein Paket, das seine Werkzeuge mitbringt. Installiere nur, was es bei dir gibt.
+- **Erst lesen:** Jedes Paket beginnt nur lesend. Werkzeuge, die etwas ändern, kommen später, und sie fragen immer, bevor sie handeln.
+- **Ein Protokoll:** Jeder Aufruf wird festgehalten, damit du siehst, was der Assistent wann getan hat.
+
+## Geplante Pakete
+
+| Paket                        | System                                             | Stand   |
+| ---------------------------- | -------------------------------------------------- | ------- |
+| `@custoshome/docker`         | Docker, über einen Socket-Proxy                    | geplant |
+| `@custoshome/npm`            | Nginx Proxy Manager                                | geplant |
+| `@custoshome/omada`          | TP-Link Omada, über die Open API                   | geplant |
+| `@custoshome/ugreen`         | UGREEN NAS                                         | geplant |
+| `@custoshome/home-assistant` | Home Assistant, sein MCP-Server wird durchgereicht | geplant |
+| `@custoshome/homey`          | Homey, sein MCP-Server wird durchgereicht          | geplant |
+
+Die Paketnamen können sich noch ändern.
+
+## Grundlage
+
+CustosHome ist eine App der [basis-app](https://github.com/motom001/basis-app)-Familie. Konten, Anmeldung, OAuth, Protokoll, Werkbank und Paketverwaltung kommen aus `@basis-app/server`, `@basis-app/ui`, `@basis-app/workbench` und `@basis-app/packages`. Der signierte Paketkatalog liegt in [custoshome-registry](https://github.com/motom001/custoshome-registry), die Webseite in [custoshome-website](https://github.com/motom001/custoshome-website).
+
+## Stand
+
+Frühe Planung. Es gibt noch keinen Code.
+
+## Regeln
+
+- Code und Dokumentation auf Englisch, Deutsch ist die erste weitere Sprache jedes Textes.
+- Niemals persönliche Daten: Beispiele nutzen ein erfundenes Zuhause.
+- Wie wir arbeiten: [AGENTS.de.md](AGENTS.de.md).
+
+## Lizenz
+
+[Apache-2.0](LICENSE)
