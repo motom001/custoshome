@@ -11,6 +11,7 @@ import "@basis-app/workbench/errors.css";
 import "@basis-app/workbench/log.css";
 import "@basis-app/workbench/packages.css";
 import "@basis-app/workbench/rights.css";
+import "@basis-app/workbench/ai-assistants.css";
 import "@basis-app/workbench/account.css";
 import "./custoshome.css";
 import { StrictMode } from "react";
