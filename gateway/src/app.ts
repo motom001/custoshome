@@ -64,6 +64,8 @@ export function createGateway(options: {
   blobs?: Blobs;
   /** Folder of the built Workbench page; without it only its JSON routes answer. */
   site?: string;
+  /** For tests: the newest version of CustosHome on its channel, instead of the image registry. */
+  latestVersion?: () => Promise<string | null>;
   /** Services inside this container that packages reach without an address in their settings (#32). */
   local?: LocalServices;
   logger?: Logger;
@@ -167,6 +169,7 @@ export function createGateway(options: {
     issuer,
     account: { accounts, passwords: password, secondFactor, links },
     ...(options.site ? { site: options.site } : {}),
+    ...(options.latestVersion ? { latestVersion: options.latestVersion } : {}),
   });
 
   const mcp = mcpRoutes({

@@ -20,12 +20,15 @@ import {
 import {
   createAreaList,
   createPackagesServer,
+  createVersionsServer,
   createWorkbenchServer,
+  installedVersion,
+  registryLatestVersion,
   rule,
 } from "@basis-app/workbench/server";
 import { ACCOUNT_BASE, AREAS, GROUPS, WORKBENCH_BASE } from "./areas.ts";
 import type { Discovery } from "./discovery.ts";
-import { NAME, VERSION } from "./version.ts";
+import { COMMIT, IMAGE, NAME, VERSION } from "./version.ts";
 
 /**
  * The Workbench of CustosHome in the browser: install packages and set who may use which tool. The JSON routes
@@ -51,6 +54,8 @@ export function workbenchRoutes(options: {
   account?: Omit<AccountRoutesOptions, "authenticate" | "store" | "sessions" | "oauth">;
   /** Folder of the built page (`gateway/web/dist`); without it only the JSON routes answer. */
   site?: string;
+  /** For tests: where the newest version comes from; by default the image registry, only in the image. */
+  latestVersion?: () => Promise<string | null>;
 }): Handler {
   const { store, log, clock, sessions } = options;
   const adminAreas = new AdminAreas(store, log, clock);
@@ -77,10 +82,47 @@ export function workbenchRoutes(options: {
     // Previews and problems of the package manager in the language the person chose (basis-app#261).
     language: (request) => workbench.language(request),
   });
+  // Whether a newer image is out on the channel this one runs (next, beta or latest), from the registry; the
+  // answer is kept for 6 hours, so the overview does not ask on every visit. Only an image knows its version
+  // (and tests ask no registry).
+  const latestVersion =
+    options.latestVersion ??
+    (COMMIT ? registryLatestVersion({ image: IMAGE, version: VERSION }) : undefined);
+  const libraryRoots = [process.cwd(), resolve(import.meta.dirname, "..")];
+  const versions = createVersionsServer({
+    build: {
+      name: NAME,
+      version: VERSION,
+      commit: COMMIT,
+      image: IMAGE,
+      repository: "motom001/custoshome",
+    },
+    libraries: Object.fromEntries(
+      [
+        "@basis-app/server",
+        "@basis-app/packages",
+        "@basis-app/workbench",
+        "@basis-app/ui",
+        "@modelcontextprotocol/sdk",
+      ].map((name) => [name, installedVersion(name, libraryRoots)]),
+    ),
+    packages: async () =>
+      (await options.packages.manager.installed()).map((p) => ({
+        id: p.id,
+        name: p.name,
+        version: p.version,
+      })),
+    ...(latestVersion ? { latestVersion } : {}),
+  });
   const workbench = createWorkbenchServer({
     areas,
     store: store.settings,
-    app: { name: NAME, version: VERSION, repository: "https://github.com/motom001/custoshome" },
+    app: {
+      name: NAME,
+      version: VERSION,
+      repository: "https://github.com/motom001/custoshome",
+      ...(latestVersion ? { latestVersion } : {}),
+    },
     rights: {
       async managedAreas(request) {
         const actor = await actorOf(request);
@@ -92,6 +134,7 @@ export function workbenchRoutes(options: {
     },
     rules: [
       ...packages.rules,
+      ...versions.rules,
       rule("*", "/api/rights*", "rights"),
       rule("*", "/api/discovery*", "found"),
     ],
@@ -160,6 +203,7 @@ export function workbenchRoutes(options: {
     return (
       (await workbench.handle(request)) ??
       (await packages.handle(request)) ??
+      (await versions.handle(request)) ??
       (await rightsApi(request)) ??
       (await discoveryApi(request)) ??
       null
