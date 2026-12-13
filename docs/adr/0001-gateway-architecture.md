@@ -78,7 +78,7 @@ Every call is in the log of `@basis-app/server`: who, through which app, which t
 - Image `ghcr.io/motom001/custoshome` (channels `next`, `beta`, `latest` like basis-app), Node 24 on Alpine, runs as an unprivileged user, data in `/data` (database, server key, `RESCUE` file for the emergency access).
 - `docker-compose.yml` with CustosHome and a **socket proxy** for Docker (for example `tecnativa/docker-socket-proxy`, only `CONTAINERS`, `IMAGES`, `INFO`, `NETWORKS`, `VOLUMES` and no `POST`): CustosHome never mounts the Docker socket; the `docker` package reaches the proxy as a confirmed service address `http://socket-proxy:2375`.
   _Changed by #32:_ CustosHome now runs as one container, mounts the Docker socket and passes on only a fixed list of reading requests; the `docker` package uses it without an address. No socket proxy.
-- Reached from outside only through the home's reverse proxy with HTTPS (for example Nginx Proxy Manager, `https://custos.home.example`), which is the address the assistant connects to; `PUBLIC_URL` and `TRUST_PROXY` as in basis-app. For a first try a Cloudflare quick tunnel, as in the basis-app demo.
+- Reached from outside only through the home's reverse proxy with HTTPS (for example Nginx Proxy Manager, `https://custos.home.example`), which is the address the assistant connects to; `PUBLIC_URL` and `TRUST_PROXY` as in basis-app (since #37 `CUSTOSHOME_PUBLIC_URL` and `CUSTOSHOME_TRUST_PROXY`, both optional). For a first try a Cloudflare quick tunnel, as in the basis-app demo.
 - No port of the systems is opened to the internet; CustosHome is the only door.
 
 ## Order of work

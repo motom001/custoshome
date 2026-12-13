@@ -15,11 +15,12 @@ describe("start", () => {
       cwd: new URL("..", import.meta.url).pathname,
       env: {
         PATH: process.env.PATH,
-        PORT: "0",
-        DATA_DIR: dir,
-        ADMIN_EMAIL: "admin@example.org",
-        PUBLIC_URL: "https://custoshome.example.org",
-        SITE_DIR: join(dir, "no-site"),
+        CUSTOSHOME_PORT: "0",
+        CUSTOSHOME_DATA_DIR: dir,
+        CUSTOSHOME_ADMIN_EMAIL: "admin@example.org",
+        CUSTOSHOME_PUBLIC_URL: "https://custoshome.example.org",
+        CUSTOSHOME_SITE_DIR: join(dir, "no-site"),
+        CUSTOSHOME_DOCKER_SOCKET: "off",
       },
       stdio: ["ignore", "pipe", "pipe"],
     });

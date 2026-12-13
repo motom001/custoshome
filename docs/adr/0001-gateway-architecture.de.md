@@ -78,7 +78,7 @@ Jeder Aufruf steht im Protokoll von `@basis-app/server`: wer, über welche App, 
 - Image `ghcr.io/motom001/custoshome` (Kanäle `next`, `beta`, `latest` wie basis-app), Node 24 auf Alpine, läuft als Benutzer ohne Sonderrechte, Daten in `/data` (Datenbank, Server-Schlüssel, `RESCUE`-Datei für den Notzugang).
 - `docker-compose.yml` mit CustosHome und einem **Socket-Proxy** für Docker (zum Beispiel `tecnativa/docker-socket-proxy`, nur `CONTAINERS`, `IMAGES`, `INFO`, `NETWORKS`, `VOLUMES` und kein `POST`): CustosHome bindet den Docker-Socket nie ein; das Paket `docker` erreicht den Proxy als bestätigte Dienstadresse `http://socket-proxy:2375`.
   _Geändert durch #32:_ CustosHome läuft jetzt als ein Container, bindet den Docker-Socket ein und reicht nur eine feste Liste lesender Anfragen weiter; das Paket `docker` nimmt sie ohne Adresse. Kein Socket-Proxy.
-- Von außen nur über den Reverse Proxy des Hauses mit HTTPS erreichbar (zum Beispiel Nginx Proxy Manager, `https://custos.home.example`); das ist die Adresse, mit der sich der Assistent verbindet; `PUBLIC_URL` und `TRUST_PROXY` wie in basis-app. Zum ersten Ausprobieren ein Cloudflare-Quick-Tunnel wie in der Demo von basis-app.
+- Von außen nur über den Reverse Proxy des Hauses mit HTTPS erreichbar (zum Beispiel Nginx Proxy Manager, `https://custos.home.example`); das ist die Adresse, mit der sich der Assistent verbindet; `PUBLIC_URL` und `TRUST_PROXY` wie in basis-app (seit #37 `CUSTOSHOME_PUBLIC_URL` und `CUSTOSHOME_TRUST_PROXY`, beide optional). Zum ersten Ausprobieren ein Cloudflare-Quick-Tunnel wie in der Demo von basis-app.
 - Kein Port der Systeme wird zum Internet geöffnet; CustosHome ist die einzige Tür.
 
 ## Reihenfolge
