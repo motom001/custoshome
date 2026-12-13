@@ -10,6 +10,7 @@ import {
   BrandMark,
   ConnectionList,
   ConnectionPage,
+  connectionPresetOf,
   MyAccount,
   Overview,
   PHONE_UP_TO,
@@ -204,6 +205,7 @@ export function App() {
               hrefOf={(e) => href("connections", e)}
               packageHref={(p) => href("packages", p)}
               go={(to) => go(to)}
+              preset={connectionPresetOf(where.search)}
             />
           ),
         };

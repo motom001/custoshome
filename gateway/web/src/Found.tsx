@@ -7,6 +7,7 @@
  */
 import { useCallback, useEffect, useId, useState } from "react";
 import { Button, ButtonRow, Disclosure, Facts, Notice, SectionTitle, Tag } from "@basis-app/ui";
+import { connectionPresetQuery } from "@basis-app/workbench";
 import type { DiscoveryView, Suggestion } from "../../src/found.ts";
 
 const WORDS = {
@@ -471,12 +472,12 @@ export function SetupBar({
 
 /** The form "Add connection" of basis-app (ADR 0004), with package, name and the found values filled in. */
 export function connectionLink(s: Suggestion, language: "en" | "de"): string {
-  const q = new URLSearchParams({
+  const query = connectionPresetQuery({
     package: s.package,
     name: `${nameOf(s, language)} (${labelOf(s)})`,
+    ...(s.values && Object.keys(s.values).length > 0 ? { values: s.values } : {}),
   });
-  if (s.values && Object.keys(s.values).length > 0) q.set("values", JSON.stringify(s.values));
-  return `/workbench/connections/new?${q.toString()}`;
+  return `/workbench/connections/new${query.startsWith("?") ? query : `?${query}`}`;
 }
 
 /** The findings being set up, one after the other. Kept for the tab, so a reload does not lose the place. */
