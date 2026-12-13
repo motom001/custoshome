@@ -10,6 +10,7 @@ import {
   page as basisPage,
   pageAssets,
 } from "@basis-app/server";
+import { LOGO_SVG } from "./logo.ts";
 import { NAME } from "./version.ts";
 
 /**
@@ -93,6 +94,7 @@ function page(l: Locale, body: Safe, status = 200): Response {
       NAME,
       html`<h1>${TEXT[l].title}</h1>
         ${body}`,
+      { logo: true },
     ),
     {
       "Content-Security-Policy": `${PAGE_CSP}; form-action 'self'`,
@@ -175,7 +177,7 @@ export const SETUP_PATH = "/setup";
 export function setupHandler(o: SetupOptions): Handler {
   let state: "open" | "busy" | "used" = "open";
   // The styles under /_basis: the gateway that serves them otherwise does not run yet.
-  const assets = pageAssets();
+  const assets = pageAssets({ logo: LOGO_SVG });
   return async (req, info) => {
     const style = await assets(req, info);
     if (style) return style;

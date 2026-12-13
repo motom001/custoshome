@@ -23,6 +23,7 @@ import {
 } from "@basis-app/server";
 import { type Blobs, type Logger, memoryBlobs } from "@basis-app/packages";
 import { createPackages, type LocalServices } from "./packages.ts";
+import { LOGO_SVG } from "./logo.ts";
 import { NAME, VERSION } from "./version.ts";
 import { workbenchRoutes } from "./workbench.ts";
 
@@ -202,6 +203,7 @@ export function createGateway(options: {
         oauth,
         links,
         home: "/workbench",
+        brand: { logo: LOGO_SVG },
         account: { accounts, passwords: password, secondFactor },
         ...(rescue ? { rescue } : {}),
       }),
