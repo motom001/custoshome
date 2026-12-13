@@ -71,6 +71,7 @@ Ids carry the package (`homey:`, `home_assistant:`), so they never mix. Times ar
 | `water_leak_detector` | Water Leak Detector  | `sensor` with `alarm_water`                 | `binary_sensor` moisture               |
 | `energy_meter`        | Electrical Sensor    | `sensor` with `meter_power`                 | `sensor` energy, power                 |
 | `speaker`             | Speaker              | `speaker`                                   | `media_player`                         |
+| `video_player`        | Basic Video Player   | `tv`                                        | `media_player` (tv)                    |
 | `other`               | —                    | everything else                             | everything else                        |
 
 A device with several parts (a plug that also measures power) has one kind, the first that fits in this table, and every value it has.
@@ -98,8 +99,12 @@ A device with several parts (a plug that also measures power) has one kind, the 
 | `power`              | W          | Electrical Power Measurement (ActivePower)         | `measure_power`                       | sensor power                                      | no  |
 | `energy`             | kWh        | Electrical Energy Measurement                      | `meter_power`                         | sensor energy                                     | no  |
 | `battery`            | %          | Power Source (BatPercentRemaining)                 | `measure_battery`                     | sensor battery                                    | no  |
+| `app`                | text       | Application Launcher (CurrentApp)                  | —                                     | media_player `app_name`                           | no  |
+| `playback_state`     | text       | Media Playback (CurrentState)                      | `speaker_playing`                     | media_player state                                | no  |
 
 Two values are turned around on purpose, so the assistant never has to: `position` 100 % means fully open (as in Homey and Home Assistant; Matter counts how far it is closed), and `contact_open` yes means open.
+
+For `speaker` and `video_player`, `level` is the volume. `playback_state` is one of `playing`, `paused`, `buffering`, `not_playing`; `app` is the name of the running app, or null when none runs.
 
 ## For a new package
 

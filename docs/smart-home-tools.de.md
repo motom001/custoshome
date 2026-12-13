@@ -71,6 +71,7 @@ Ids tragen das Paket (`homey:`, `home_assistant:`), damit sie sich nie mischen. 
 | `water_leak_detector` | Water Leak Detector  | `sensor` mit `alarm_water`                 | `binary_sensor` moisture               |
 | `energy_meter`        | Electrical Sensor    | `sensor` mit `meter_power`                 | `sensor` energy, power                 |
 | `speaker`             | Speaker              | `speaker`                                  | `media_player`                         |
+| `video_player`        | Basic Video Player   | `tv`                                       | `media_player` (tv)                    |
 | `other`               | —                    | alles andere                               | alles andere                           |
 
 Ein Gerät mit mehreren Teilen (eine Steckdose, die auch Leistung misst) hat eine Art, die erste passende dieser Tabelle, und alle seine Werte.
@@ -98,8 +99,12 @@ Ein Gerät mit mehreren Teilen (eine Steckdose, die auch Leistung misst) hat ein
 | `power`              | W          | Electrical Power Measurement (ActivePower)         | `measure_power`                       | sensor power                                      | nein    |
 | `energy`             | kWh        | Electrical Energy Measurement                      | `meter_power`                         | sensor energy                                     | nein    |
 | `battery`            | %          | Power Source (BatPercentRemaining)                 | `measure_battery`                     | sensor battery                                    | nein    |
+| `app`                | Text       | Application Launcher (CurrentApp)                  | —                                     | media_player `app_name`                           | nein    |
+| `playback_state`     | Text       | Media Playback (CurrentState)                      | `speaker_playing`                     | media_player state                                | nein    |
 
 Zwei Werte sind absichtlich umgedreht, damit der Assistent es nie muss: `position` 100 % heißt ganz offen (wie bei Homey und Home Assistant; Matter zählt, wie weit geschlossen ist), und `contact_open` ja heißt offen.
+
+Bei `speaker` und `video_player` ist `level` die Lautstärke. `playback_state` ist eins von `playing`, `paused`, `buffering`, `not_playing`; `app` ist der Name der laufenden App, oder null, wenn keine läuft.
 
 ## Für ein neues Paket
 
