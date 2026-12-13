@@ -12,15 +12,28 @@
  *
  * What CustosHome found in the home (ADR 0002) stands at the bottom of the overview, not in an area of its own; its
  * routes need the right of `packages`, since setting up a finding installs a package and adds a connection.
+ *
+ * Counts in the navigation: installed packages, connections and connected AI assistants as amounts, a dot beside
+ * Versions while a newer version is out on the channel, and beside the overview the findings still to set up (bold,
+ * hidden at 0; only with the right of `packages`). The rights matrix has no count.
  */
 export const WORKBENCH_BASE = "/workbench";
 /** "My account": `MyAccount` of basis-app in the same page, `/account/<group>/<item>`. */
 export const ACCOUNT_BASE = "/account";
 export const GROUPS = ["build", "accounts", "data", "settings", "maintenance"] as const;
 export const AREAS = [
-  { path: "packages", group: "build", middle: true, onTheGo: 1, sensitive: true },
-  { path: "connections", group: "build", middle: true, sensitive: true },
+  {
+    path: "packages",
+    group: "build",
+    middle: true,
+    onTheGo: 1,
+    sensitive: true,
+    counter: "packages",
+  },
+  { path: "connections", group: "build", middle: true, sensitive: true, counter: "connections" },
   { path: "rights", group: "settings", onTheGo: 2 },
-  { path: "ai-assistants", group: "settings" },
-  { path: "versions", group: "maintenance" },
+  { path: "ai-assistants", group: "settings", counter: "ai-assistants" },
+  { path: "versions", group: "maintenance", counter: "versions" },
 ] as const;
+/** Beside the overview: findings still to set up (counter `found`), for those who may manage packages. */
+export const OVERVIEW_COUNT = { counter: "found", area: "packages" } as const;
