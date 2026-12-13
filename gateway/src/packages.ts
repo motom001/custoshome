@@ -119,6 +119,7 @@ export function createPackages(options: {
   );
   const catalogues = new Catalogues({ store, logger, app });
   // Pass-through packages (Home Assistant …) bring the content kind `mcpUpstream`; CustosHome connects to them.
+  // oxlint-disable-next-line prefer-const -- set below, after the manager that may already ask for its kinds
   let upstreams: Upstreams | undefined;
   const manager = new PackageManager({
     contents: { kinds: () => (upstreams ? [upstreams.kind()] : []) },
