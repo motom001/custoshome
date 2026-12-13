@@ -34,7 +34,7 @@ import {
 import { LOGO_SVG } from "../../src/logo.ts";
 
 const logoMark = `data:image/svg+xml,${encodeURIComponent(LOGO_SVG)}`;
-import { ACCOUNT_BASE, AREAS, GROUPS, WORKBENCH_BASE } from "../../src/areas.ts";
+import { ACCOUNT_BASE, AREAS, GROUPS, OVERVIEW_COUNT, WORKBENCH_BASE } from "../../src/areas.ts";
 import { FoundSection, SetupBar, useFound, useSetup } from "./Found.tsx";
 import { go, useWhere } from "./router.ts";
 
@@ -74,7 +74,12 @@ function accountAt(pathname: string): { group?: string; item?: string } | null {
 const accountHref = (group: string, item?: string) =>
   `${ACCOUNT_BASE}/${group}${item ? `/${item}` : ""}`;
 
-const areas = createAreaList({ base: WORKBENCH_BASE, groups: GROUPS, areas: AREAS });
+const areas = createAreaList({
+  base: WORKBENCH_BASE,
+  groups: GROUPS,
+  areas: AREAS,
+  overviewCount: OVERVIEW_COUNT,
+});
 
 interface Me {
   name: string;

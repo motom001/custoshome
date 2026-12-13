@@ -14,6 +14,10 @@
  *
  * What CustosHome found in the home (ADR 0002) stands at the bottom of the overview, not in an area of its own; its
  * routes need the right of `packages`, since setting up a finding installs a package and adds a connection.
+ *
+ * Counts in the navigation: installed packages, connections and connected AI assistants as amounts, a dot beside
+ * Versions while a newer version is out on the channel, and beside the overview the findings still to set up (bold,
+ * hidden at 0; only with the right of `packages`). The rights matrix has no count.
  */
 /** The manual on the website; `{lang}` becomes the language of the interface ("de", "en"). */
 export const MANUAL_URL = "https://motom001.github.io/custoshome-website/{lang}/manual/";
@@ -28,10 +32,20 @@ export const AREAS = [
     middle: true,
     onTheGo: 1,
     sensitive: true,
+    counter: "packages",
     help: "packages/",
   },
-  { path: "connections", group: "build", middle: true, sensitive: true, help: "connections/" },
+  {
+    path: "connections",
+    group: "build",
+    middle: true,
+    sensitive: true,
+    counter: "connections",
+    help: "connections/",
+  },
   { path: "rights", group: "settings", onTheGo: 2, help: "rights/" },
-  { path: "ai-assistants", group: "settings", help: "ai-assistants/" },
-  { path: "versions", group: "maintenance", help: "versions/" },
+  { path: "ai-assistants", group: "settings", counter: "ai-assistants", help: "ai-assistants/" },
+  { path: "versions", group: "maintenance", counter: "versions", help: "versions/" },
 ] as const;
+/** Beside the overview: findings still to set up (counter `found`), for those who may manage packages. */
+export const OVERVIEW_COUNT = { counter: "found", area: "packages" } as const;

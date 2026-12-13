@@ -26,6 +26,6 @@
   ],
   "overrides": {
     "@basis-app/packages": "0.11.1-next.202612132222",
-    "@basis-app/ui": "0.6.1-next.202612131900"
+    "@basis-app/ui": "0.6.1-next.202612132304"
   }
 }

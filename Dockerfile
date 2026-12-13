@@ -31,6 +31,13 @@ COPY package.json ./
 COPY gateway/package.json gateway/
 COPY gateway/src gateway/src
 COPY --from=build /app/gateway/web/dist gateway/web/dist
+COPY .github/license-bundled.json ./
+# The component list of this image for "Components and licences" in the Workbench: what it really holds (npm packages
+# of the gateway, code bundled inside them, Node.js, Alpine packages), made by basis-components of @basis-app/workbench.
+RUN node node_modules/@basis-app/workbench/dist/versions/components-cli.js \
+      --app /app/gateway --root /app --bundled license-bundled.json --apk \
+      --name CustosHome --version "$APP_VERSION" --out /app/components.csv \
+  && rm license-bundled.json
 RUN rm -f gateway/src/*.test.ts && mkdir -p /data && chown node:node /data
 VOLUME /data
 EXPOSE 3000

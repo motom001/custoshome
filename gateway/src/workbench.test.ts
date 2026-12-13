@@ -82,8 +82,17 @@ describe("the Workbench of CustosHome", () => {
       await fetch(`${base}/api/workbench/frame`, { headers: { cookie } })
     ).json()) as {
       managed: unknown;
+      counts: Record<string, unknown>;
     };
     expect(frame.managed).toBeNull();
+    // Nothing installed, connected or found yet; the rights matrix has no count.
+    expect(frame.counts).toEqual({
+      packages: 0,
+      connections: 0,
+      "ai-assistants": 0,
+      versions: null,
+      overview: null,
+    });
     const packages = await fetch(`${base}/api/workbench/packages`, { headers: { cookie } });
     expect(packages.status).toBe(200);
     expect((await packages.json()) as { installed: unknown[] }).toMatchObject({ installed: [] });
@@ -180,11 +189,23 @@ describe("the Workbench of CustosHome", () => {
 describe("versions in the Workbench", () => {
   let server: Server;
   let base: string;
+  let folder: string;
 
   beforeAll(() => setPasswordTestParameters({ m: 64, t: 1, p: 1 }));
   afterAll(() => setPasswordTestParameters(null));
 
   beforeEach(async () => {
+    // The list the image build leaves in /app/components.csv (made-up rows).
+    folder = mkdtempSync(join(tmpdir(), "custoshome-components-"));
+    writeFileSync(
+      join(folder, "components.csv"),
+      [
+        "kind,name,version,licence,level,source",
+        "app,CustosHome,1.0.0,Apache-2.0,0,https://github.com/motom001/custoshome",
+        "npm,demo-router,2.0.1,MIT,1,",
+        "apk,musl,1.2.5-r9,MIT,2,",
+      ].join("\n"),
+    );
     server = createServer();
     await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -193,6 +214,7 @@ describe("versions in the Workbench", () => {
       key: randomBytes(32),
       issuer: base,
       latestVersion: async () => "9.9.9",
+      componentsFile: join(folder, "components.csv"),
     });
     server.on("request", nodeListener(gateway.handler));
     const system = { account: null, via: "system", viaId: null } as const;
@@ -205,6 +227,7 @@ describe("versions in the Workbench", () => {
   });
   afterEach(async () => {
     await new Promise<void>((done) => server.close(() => done()));
+    rmSync(folder, { recursive: true, force: true });
   });
 
   it("says that a newer version is out and lists what this one is made of", async () => {
@@ -224,6 +247,10 @@ describe("versions in the Workbench", () => {
     expect(JSON.stringify(await overview.json())).toContain(
       "workbench.overview.card.version.newer",
     );
+    const frame = await fetch(`${base}/api/workbench/frame`, { headers: { cookie } });
+    expect(((await frame.json()) as { counts: unknown }).counts).toMatchObject({
+      versions: { hint: true },
+    });
 
     const versions = await fetch(`${base}/api/workbench/versions`, { headers: { cookie } });
     expect(versions.status).toBe(200);
@@ -231,10 +258,19 @@ describe("versions in the Workbench", () => {
       build: { name: string };
       libraries: Record<string, string | null>;
       packages: unknown[];
+      components: { count: number; licences: { licence: string; count: number }[] } | null;
     };
     expect(answer.build.name).toBe("CustosHome");
     expect(Object.keys(answer.libraries)).toContain("@basis-app/workbench");
     expect(answer.libraries["@basis-app/workbench"]).toMatch(/^\d+\.\d+\.\d+/u);
     expect(answer.packages).toEqual([]);
+    expect(answer.components?.count).toBe(3);
+    expect(answer.components?.licences[0]).toEqual({ licence: "MIT", count: 2 });
+
+    const csv = await fetch(`${base}/api/workbench/versions/components.csv`, {
+      headers: { cookie },
+    });
+    expect(csv.status).toBe(200);
+    expect(await csv.text()).toContain("npm,demo-router,2.0.1,MIT,1,");
   });
 });

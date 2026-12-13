@@ -23,11 +23,20 @@ import {
   createPackagesServer,
   createVersionsServer,
   createWorkbenchServer,
+  componentsFromFile,
   installedVersion,
+  newerVersionCounter,
   registryLatestVersion,
   rule,
 } from "@basis-app/workbench/server";
-import { ACCOUNT_BASE, AREAS, GROUPS, MANUAL_URL, WORKBENCH_BASE } from "./areas.ts";
+import {
+  ACCOUNT_BASE,
+  AREAS,
+  GROUPS,
+  MANUAL_URL,
+  OVERVIEW_COUNT,
+  WORKBENCH_BASE,
+} from "./areas.ts";
 import type { Discovery } from "./discovery.ts";
 import { COMMIT, IMAGE, NAME, VERSION } from "./version.ts";
 
@@ -57,10 +66,17 @@ export function workbenchRoutes(options: {
   site?: string;
   /** For tests: where the newest version comes from; by default the image registry, only in the image. */
   latestVersion?: () => Promise<string | null>;
+  /** For tests: the component list of the build; by default /app/components.csv of the image. */
+  componentsFile?: string;
 }): Handler {
   const { store, log, clock, sessions } = options;
   const adminAreas = new AdminAreas(store, log, clock);
-  const areas = createAreaList({ base: WORKBENCH_BASE, groups: GROUPS, areas: AREAS });
+  const areas = createAreaList({
+    base: WORKBENCH_BASE,
+    groups: GROUPS,
+    areas: AREAS,
+    overviewCount: OVERVIEW_COUNT,
+  });
 
   // The JSON routes of the Workbench get only the request; the session also needs to know about https.
   const infos = new WeakMap<Request, RequestInfo>();
@@ -105,7 +121,7 @@ export function workbenchRoutes(options: {
         "@basis-app/packages",
         "@basis-app/workbench",
         "@basis-app/ui",
-        "@modelcontextprotocol/sdk",
+        "@modelcontextprotocol/client",
       ].map((name) => [name, installedVersion(name, libraryRoots)]),
     ),
     packages: async () =>
@@ -114,11 +130,23 @@ export function workbenchRoutes(options: {
         name: p.name,
         version: p.version,
       })),
+    // Made while the image is built (Dockerfile, basis-components); an own build without it shows no list.
+    components: componentsFromFile(
+      options.componentsFile ?? resolve(import.meta.dirname, "../../components.csv"),
+    ),
     ...(latestVersion ? { latestVersion } : {}),
   });
   const workbench = createWorkbenchServer({
     areas,
     store: store.settings,
+    counters: {
+      packages: () => packages.installedCounter(),
+      connections: () => packages.connectionsCounter(),
+      "ai-assistants": () => options.oauth.connectionCount(),
+      ...(latestVersion ? { versions: newerVersionCounter(VERSION, latestVersion) } : {}),
+      // Only from the last search: the navigation never starts one (the overview does).
+      found: async () => ({ todo: options.packages.discovery?.open() ?? 0 }),
+    },
     app: {
       name: NAME,
       version: VERSION,

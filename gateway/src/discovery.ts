@@ -463,6 +463,11 @@ export class Discovery {
     return out;
   }
 
+  /** Findings of the last search still to set up (suggested and maybe), for the count beside the overview; 0 before. */
+  open(): number {
+    return this.last ? this.last.suggested.length + this.last.maybe.length : 0;
+  }
+
   /** Hides a suggestion ("not now"), or shows it again. */
   async hide(key: string, hidden: boolean): Promise<DiscoveryView> {
     const list = new Set((await this.o.settings.get<string[]>(HIDDEN_KEY)) ?? []);
