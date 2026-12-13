@@ -1,7 +1,7 @@
 # CustosHome as an image (#4). Build from the repository root: docker build -t custoshome .
 # Run it with docker-compose.yml: one container; Docker only through its reading list of the mounted socket (#32).
 
-FROM node:24-alpine AS build
+FROM node:26-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY gateway/package.json gateway/
@@ -12,7 +12,7 @@ COPY gateway/web gateway/web
 RUN npm run build --workspace gateway \
   && npm prune --omit=dev --workspace gateway --include-workspace-root=false --no-audit --no-fund
 
-FROM node:24-alpine
+FROM node:26-alpine
 LABEL org.opencontainers.image.title="CustosHome" \
       org.opencontainers.image.description="One secured MCP gateway between your AI assistant and all systems of your home" \
       org.opencontainers.image.source="https://github.com/motom001/custoshome" \

@@ -20,4 +20,5 @@ jobs:
     name: CI
     uses: motom001/basis-app/.github/workflows/node-ci.yml@main
     with:
+      node-version: "26"
       command: npm run check

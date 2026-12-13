@@ -41,7 +41,7 @@ Early. The gateway in [`gateway/`](gateway) signs Claude in by OAuth. In its Wor
 
 ## Try it
 
-Node 22.18 or newer:
+Node 26 or newer:
 
 ```sh
 npm install
