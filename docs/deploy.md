@@ -26,7 +26,7 @@ CustosHome runs as one container. It gets the Docker socket mounted and passes o
 
 ## Connect Docker
 
-1. Sign in at `https://custoshome.example.org/workbench` and open **Systems**.
+1. Sign in at `https://custoshome.example.org/workbench` and open **Packages**.
 2. Install the package `docker`. Until the catalogue of [custoshome-registry](https://github.com/motom001/custoshome-registry) is signed and published, use **Upload a package file** with an archive built there (`npx basis-registry catalogue` writes `site/archives/docker-<version>.zip`). The preview lists what its code may do; install after confirming.
 3. There is nothing to enter: the package finds the Docker socket of the CustosHome container by itself. Only for Docker on another host enter its address under **Settings**.
 4. Claude now sees the tools of the package (containers, their logs and resources, compose stacks, images, volumes, networks, system), all reading. Who may use them is set under **Rights**.
@@ -43,7 +43,7 @@ The container starts as root only to give its unprivileged user the group that o
 
 1. In Home Assistant add the integration **Model Context Protocol Server** and choose its tools. Create a long-lived access token (profile, Security), best for an own user with only the rights the assistant needs.
 2. In CustosHome install the package `home_assistant` (as for Docker), and enter under **Settings** the address that CustosHome reaches Home Assistant at, for example `http://192.168.1.20:8123` (inside Docker an IP address works better than `homeassistant.local`), and the token. The token is stored sealed.
-3. CustosHome connects and offers Home Assistant's tools as `home_assistant.<group>.<tool>`. Reading tools are open to a new connection; switching and changing tools stay hidden until you allow them under **Rights**, and then each call asks for your confirmation. The status tool `custoshome_gateway_status` tells whether the connection stands.
+3. CustosHome connects and offers Home Assistant's tools as `home_assistant.<group>.<tool>`. Reading tools are open to a newly connected assistant; switching and changing tools stay hidden until you allow them under **Rights**, and then each call asks for your confirmation. The status tool `custoshome_gateway_status` tells whether the connection stands.
 
 ## What the compose file does
 
