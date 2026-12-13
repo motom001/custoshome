@@ -23,6 +23,7 @@ import {
   createPackagesServer,
   createVersionsServer,
   createWorkbenchServer,
+  componentsFromFile,
   installedVersion,
   registryLatestVersion,
   rule,
@@ -57,6 +58,8 @@ export function workbenchRoutes(options: {
   site?: string;
   /** For tests: where the newest version comes from; by default the image registry, only in the image. */
   latestVersion?: () => Promise<string | null>;
+  /** For tests: the component list of the build; by default /app/components.csv of the image. */
+  componentsFile?: string;
 }): Handler {
   const { store, log, clock, sessions } = options;
   const adminAreas = new AdminAreas(store, log, clock);
@@ -105,7 +108,7 @@ export function workbenchRoutes(options: {
         "@basis-app/packages",
         "@basis-app/workbench",
         "@basis-app/ui",
-        "@modelcontextprotocol/sdk",
+        "@modelcontextprotocol/client",
       ].map((name) => [name, installedVersion(name, libraryRoots)]),
     ),
     packages: async () =>
@@ -114,6 +117,10 @@ export function workbenchRoutes(options: {
         name: p.name,
         version: p.version,
       })),
+    // Made while the image is built (Dockerfile, basis-components); an own build without it shows no list.
+    components: componentsFromFile(
+      options.componentsFile ?? resolve(import.meta.dirname, "../../components.csv"),
+    ),
     ...(latestVersion ? { latestVersion } : {}),
   });
   const workbench = createWorkbenchServer({

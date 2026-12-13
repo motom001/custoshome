@@ -67,6 +67,8 @@ export function createGateway(options: {
   site?: string;
   /** For tests: the newest version of CustosHome on its channel, instead of the image registry. */
   latestVersion?: () => Promise<string | null>;
+  /** For tests: the component list of the build; by default /app/components.csv of the image. */
+  componentsFile?: string;
   /** Services inside this container that packages reach without an address in their settings (#32). */
   local?: LocalServices;
   logger?: Logger;
@@ -171,6 +173,7 @@ export function createGateway(options: {
     account: { accounts, passwords: password, secondFactor, links },
     ...(options.site ? { site: options.site } : {}),
     ...(options.latestVersion ? { latestVersion: options.latestVersion } : {}),
+    ...(options.componentsFile ? { componentsFile: options.componentsFile } : {}),
   });
 
   const mcp = mcpRoutes({
