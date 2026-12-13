@@ -8,19 +8,19 @@ CustosHome runs as one container. It gets the Docker socket mounted and passes o
 
 1. Copy [`docker-compose.yml`](../docker-compose.yml) to your server.
 2. Point a host name of your reverse proxy at `127.0.0.1:3000` of that server, with https.
-3. Start it with that address, the admin's mail address and the group of the Docker socket (made-up values here):
+3. Start it. Nothing needs to be set:
 
    ```sh
-   DOCKER_GID=$(stat -c %g /var/run/docker.sock) \
-   PUBLIC_URL=https://custoshome.example.org ADMIN_EMAIL=admin@example.org \
    docker compose up -d
    ```
 
-4. On the first start the log shows a link to set the admin password, once, valid 7 days:
+4. On the first start the log shows a one-time setup link:
 
    ```sh
    docker compose logs custoshome
    ```
+
+   Open it through your reverse proxy (`https://custoshome.example.org/setup/…`) or on the server itself. The page asks for the admin's e-mail address and the public address (prefilled with the address you opened it at), then leads on to the page that sets the password. Until the setup is done, the link is new on every start.
 
 5. In claude.ai add a custom connector with the address `https://custoshome.example.org/mcp` and sign in. A new connection may only read.
 
@@ -37,7 +37,7 @@ CustosHome passes on only a fixed list of reading requests to the socket (GET of
 
 **Be clear about what this means.** `:ro` on the socket does not make the Docker API read-only: whoever can open the socket can start a container with the host's disk mounted, which is root on the host. The reading list of CustosHome is the guard; a mistake in CustosHome would be root on your server or NAS.
 
-Without Docker in CustosHome, leave out the socket line, `DOCKER_SOCKET` and `group_add` in the compose file.
+The container starts as root only to give its unprivileged user the group that owns the socket, read from the socket itself; then it drops root for good, before CustosHome runs. That is why the compose file allows `SETUID` and `SETGID` and nothing else. Without Docker in CustosHome, leave out the socket line.
 
 ## Connect Home Assistant
 
@@ -47,13 +47,31 @@ Without Docker in CustosHome, leave out the socket line, `DOCKER_SOCKET` and `gr
 
 ## What the compose file does
 
-| Setting                                           | Why                                                               |
-| ------------------------------------------------- | ----------------------------------------------------------------- |
-| socket mounted, `DOCKER_SOCKET`                   | Docker for the docker package, through CustosHome's reading list  |
-| `group_add` with `DOCKER_GID`                     | the unprivileged user of CustosHome may open the socket           |
-| port `127.0.0.1:3000`                             | only the reverse proxy on this server reaches CustosHome          |
-| `read_only`, `cap_drop: [ALL]`, no new privileges | the container cannot change itself; data lives only in the volume |
-| volume `custoshome-data`                          | database and server key; back it up                               |
+| Setting                                           | Why                                                                       |
+| ------------------------------------------------- | ------------------------------------------------------------------------- |
+| socket mounted                                    | Docker for the docker package, through CustosHome's reading list          |
+| `cap_add: [SETUID, SETGID]`                       | the start gives the unprivileged user the socket's group, then drops root |
+| port `127.0.0.1:3000`                             | only the reverse proxy on this server reaches CustosHome                  |
+| `read_only`, `cap_drop: [ALL]`, no new privileges | the container cannot change itself; data lives only in the volume         |
+| volume `custoshome-data`                          | database and server key; back it up                                       |
+
+## Settings
+
+None is required. Each one only overrides; all start with `CUSTOSHOME_`. The old names without prefix still work for a while, with a warning in the log.
+
+| Variable                        | Default                                   | What                                                                 |
+| ------------------------------- | ----------------------------------------- | -------------------------------------------------------------------- |
+| `CUSTOSHOME_PUBLIC_URL`         | the address from the setup page           | the https address claude.ai reaches CustosHome at                    |
+| `CUSTOSHOME_ADMIN_EMAIL`        | asked on the setup page                   | the first admin; with it and a public address there is no setup page |
+| `CUSTOSHOME_DOCKER_SOCKET`      | `/var/run/docker.sock` when it is mounted | another path, or `off` for no Docker                                 |
+| `CUSTOSHOME_DOCKER_BRIDGE_PORT` | `2375`                                    | port of the reading list inside the container                        |
+| `CUSTOSHOME_TRUST_PROXY`        | `auto`                                    | which proxies may set the client address (see basis-app)             |
+| `CUSTOSHOME_PORT`               | `3000`                                    | port inside the container                                            |
+| `CUSTOSHOME_DATA_DIR`           | `/data`                                   | database, server key, `RESCUE` file                                  |
+
+The public address is not read from each request's Host header: it goes into the sign-in answers for claude.ai (OAuth), and a forged header must not change it. It is confirmed once on the setup page and kept.
+
+For working on CustosHome, [`compose.dev.yml`](../compose.dev.yml) builds the image from the source instead of pulling it: `docker compose -f docker-compose.yml -f compose.dev.yml up -d --build`.
 
 ## Emergency access
 

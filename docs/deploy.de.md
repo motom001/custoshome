@@ -8,19 +8,19 @@ CustosHome läuft als ein Container. Es bekommt den Docker-Socket gemountet und 
 
 1. Kopiere [`docker-compose.yml`](../docker-compose.yml) auf deinen Server.
 2. Leite einen Hostnamen deines Reverse Proxys mit https auf `127.0.0.1:3000` dieses Servers.
-3. Starte mit dieser Adresse, der Mail-Adresse des Admins und der Gruppe des Docker-Sockets (hier ausgedachte Werte):
+3. Starte. Einzustellen ist nichts:
 
    ```sh
-   DOCKER_GID=$(stat -c %g /var/run/docker.sock) \
-   PUBLIC_URL=https://custoshome.example.org ADMIN_EMAIL=admin@example.org \
    docker compose up -d
    ```
 
-4. Beim ersten Start zeigt das Protokoll einmal einen Link, mit dem du das Admin-Passwort setzt, 7 Tage gültig:
+4. Beim ersten Start zeigt das Protokoll einen einmaligen Einrichtungslink:
 
    ```sh
    docker compose logs custoshome
    ```
+
+   Öffne ihn über deinen Reverse Proxy (`https://custoshome.example.org/setup/…`) oder auf dem Server selbst. Die Seite fragt nach der E-Mail-Adresse des Admins und der öffentlichen Adresse (vorausgefüllt mit der Adresse, unter der du sie geöffnet hast) und führt dann zur Seite, auf der du das Passwort setzt. Bis die Einrichtung erledigt ist, ist der Link bei jedem Start neu.
 
 5. Füge in claude.ai einen eigenen Connector mit der Adresse `https://custoshome.example.org/mcp` hinzu und melde dich an. Eine neue Verbindung darf nur lesen.
 
@@ -37,7 +37,7 @@ CustosHome reicht nur eine feste Liste lesender Anfragen an den Socket weiter (G
 
 **Was das bedeutet:** `:ro` am Socket macht die Docker-API nicht schreibgeschützt. Wer den Socket öffnen kann, kann einen Container mit der Festplatte des Hosts starten, also Root auf dem Host. Die Leseliste von CustosHome ist der Schutz; ein Fehler in CustosHome wäre Root auf deinem Server oder NAS.
 
-Ohne Docker in CustosHome lässt du in der Compose-Datei die Socket-Zeile, `DOCKER_SOCKET` und `group_add` weg.
+Der Container startet nur als Root, um seinem Benutzer ohne Rechte die Gruppe des Sockets zu geben, ausgelesen am Socket selbst; dann gibt er Root endgültig ab, bevor CustosHome läuft. Deshalb erlaubt die Compose-Datei `SETUID` und `SETGID` und sonst nichts. Ohne Docker in CustosHome lässt du die Socket-Zeile weg.
 
 ## Home Assistant anbinden
 
@@ -47,13 +47,31 @@ Ohne Docker in CustosHome lässt du in der Compose-Datei die Socket-Zeile, `DOCK
 
 ## Was die Compose-Datei tut
 
-| Einstellung                                        | Warum                                                                   |
-| -------------------------------------------------- | ----------------------------------------------------------------------- |
-| Socket gemountet, `DOCKER_SOCKET`                  | Docker für das Paket docker, durch die Leseliste von CustosHome         |
-| `group_add` mit `DOCKER_GID`                       | der Benutzer ohne Rechte von CustosHome darf den Socket öffnen          |
-| Port `127.0.0.1:3000`                              | nur der Reverse Proxy auf diesem Server erreicht CustosHome             |
-| `read_only`, `cap_drop: [ALL]`, keine neuen Rechte | der Container kann sich nicht selbst ändern; Daten liegen nur im Volume |
-| Volume `custoshome-data`                           | Datenbank und Server-Schlüssel; sichere es                              |
+| Einstellung                                        | Warum                                                                                |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Socket gemountet                                   | Docker für das Paket docker, durch die Leseliste von CustosHome                      |
+| `cap_add: [SETUID, SETGID]`                        | der Start gibt dem Benutzer ohne Rechte die Gruppe des Sockets, dann gibt er Root ab |
+| Port `127.0.0.1:3000`                              | nur der Reverse Proxy auf diesem Server erreicht CustosHome                          |
+| `read_only`, `cap_drop: [ALL]`, keine neuen Rechte | der Container kann sich nicht selbst ändern; Daten liegen nur im Volume              |
+| Volume `custoshome-data`                           | Datenbank und Server-Schlüssel; sichere es                                           |
+
+## Einstellungen
+
+Keine ist Pflicht. Jede überschreibt nur; alle beginnen mit `CUSTOSHOME_`. Die alten Namen ohne Präfix gehen übergangsweise noch, mit einer Warnung im Protokoll.
+
+| Variable                        | Standard                                      | Was                                                                                    |
+| ------------------------------- | --------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `CUSTOSHOME_PUBLIC_URL`         | die Adresse von der Einrichtungsseite         | die https-Adresse, unter der claude.ai CustosHome erreicht                             |
+| `CUSTOSHOME_ADMIN_EMAIL`        | wird auf der Einrichtungsseite gefragt        | der erste Admin; mit ihr und einer öffentlichen Adresse entfällt die Einrichtungsseite |
+| `CUSTOSHOME_DOCKER_SOCKET`      | `/var/run/docker.sock`, wenn er gemountet ist | ein anderer Pfad, oder `off` für kein Docker                                           |
+| `CUSTOSHOME_DOCKER_BRIDGE_PORT` | `2375`                                        | Port der Leseliste im Container                                                        |
+| `CUSTOSHOME_TRUST_PROXY`        | `auto`                                        | welche Proxys die Client-Adresse setzen dürfen (siehe basis-app)                       |
+| `CUSTOSHOME_PORT`               | `3000`                                        | Port im Container                                                                      |
+| `CUSTOSHOME_DATA_DIR`           | `/data`                                       | Datenbank, Server-Schlüssel, Datei `RESCUE`                                            |
+
+Die öffentliche Adresse wird nicht bei jeder Anfrage aus dem Host-Header gelesen: Sie steht in den Anmelde-Antworten für claude.ai (OAuth), und ein gefälschter Header darf sie nicht ändern. Sie wird einmal auf der Einrichtungsseite bestätigt und gespeichert.
+
+Wer an CustosHome arbeitet: [`compose.dev.yml`](../compose.dev.yml) baut das Image aus dem Quellcode, statt es zu laden: `docker compose -f docker-compose.yml -f compose.dev.yml up -d --build`.
 
 ## Notfallzugang
 

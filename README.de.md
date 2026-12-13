@@ -47,10 +47,10 @@ Node 22.18 oder neuer:
 npm install
 npm run build
 cd gateway
-PUBLIC_URL=https://custoshome.example.org ADMIN_EMAIL=admin@example.org npm start
+npm start
 ```
 
-Beim ersten Start legt CustosHome das Admin-Konto an und zeigt einmal einen Link, mit dem du sein Passwort setzt, 7 Tage gültig. In claude.ai fügst du einen eigenen Connector mit der Adresse `<PUBLIC_URL>/mcp` hinzu. Eine neue Verbindung darf nur lesen; mehr entscheidet die Rechte-Matrix. Ohne `PUBLIC_URL` läuft es auf `http://localhost:3000`, das claude.ai nicht erreicht. Die Daten bleiben in `DATA_DIR` (Standard `.custoshome-data`).
+Beim ersten Start zeigt das Protokoll einen einmaligen Einrichtungslink: Die Seite fragt nach der E-Mail-Adresse des Admins und der öffentlichen Adresse und führt dann zum Setzen des Passworts. In claude.ai fügst du einen eigenen Connector mit der Adresse `<öffentliche Adresse>/mcp` hinzu. Eine neue Verbindung darf nur lesen; mehr entscheidet die Rechte-Matrix. Die Daten bleiben in `.custoshome-data`. Optionale Einstellungen, alle mit `CUSTOSHOME_`: [docs/deploy.de.md](docs/deploy.de.md#einstellungen).
 
 Nach der Anmeldung landest du in der Werkbank: Unter **Systeme** installierst du Pakete, unter **Rechte** liegt die Matrix.
 

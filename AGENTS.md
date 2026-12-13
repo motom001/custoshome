@@ -10,3 +10,4 @@ The rules of the family hold here: [basis-app/AGENTS.md](https://github.com/moto
 - Personas, labels and milestones follow once the first issues are written.
 - Every package starts read-only. A tool that changes something always asks for confirmation first, and every call is logged.
 - Secrets of the connected systems never reach the assistant and never appear in logs, issues or examples.
+- Every environment variable of CustosHome starts with `CUSTOSHOME_`, and none is required: CustosHome finds what it can (the Docker socket) and asks for the rest on its setup page. A variable only overrides.

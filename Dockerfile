@@ -17,7 +17,7 @@ LABEL org.opencontainers.image.title="CustosHome" \
       org.opencontainers.image.description="One secured MCP gateway between your AI assistant and all systems of your home" \
       org.opencontainers.image.source="https://github.com/motom001/custoshome" \
       org.opencontainers.image.licenses="Apache-2.0"
-ENV NODE_ENV=production PORT=3000 DATA_DIR=/data NODE_NO_WARNINGS=1
+ENV NODE_ENV=production CUSTOSHOME_PORT=3000 CUSTOSHOME_DATA_DIR=/data NODE_NO_WARNINGS=1
 WORKDIR /app
 COPY --from=build /app/node_modules node_modules
 COPY package.json ./
@@ -25,10 +25,10 @@ COPY gateway/package.json gateway/
 COPY gateway/src gateway/src
 COPY --from=build /app/gateway/web/dist gateway/web/dist
 RUN rm -f gateway/src/*.test.ts && mkdir -p /data && chown node:node /data
-USER node
 VOLUME /data
 EXPOSE 3000
 WORKDIR /app/gateway
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
   CMD wget -q -O /dev/null http://127.0.0.1:3000/signin || exit 1
-CMD ["node", "src/main.ts"]
+# Starts as root only to give "node" the group of the Docker socket, then drops root before CustosHome runs (#37).
+CMD ["node", "src/launch.ts"]

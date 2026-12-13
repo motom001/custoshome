@@ -1,0 +1,6 @@
+# For working on CustosHome: builds the image from this folder instead of pulling it.
+#   docker compose -f docker-compose.yml -f compose.dev.yml up -d --build
+services:
+  custoshome:
+    image: custoshome:dev
+    build: .
