@@ -20,40 +20,119 @@ body {
   min-height: 0;
 }
 
-/* The area "Found" (ADR 0002): list and page come from @basis-app/ui; only quiet lines and the copy row are own. */
+/* What CustosHome found (ADR 0002), at the bottom of the overview: cards per finding, grouped per package. */
+.ch-found {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ba-space-4, 16px);
+  margin-top: var(--ba-space-6, 32px);
+  padding-top: var(--ba-space-5, 20px);
+  border-top: 1px solid var(--ba-line, #dde2e8);
+}
+.ch-found > * {
+  margin: 0;
+}
+.ch-found__head,
+.ch-found__group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ba-space-2, 8px);
+}
+.ch-found__title {
+  margin: 0;
+  font-size: 1.375rem;
+}
+.ch-found__count {
+  color: var(--ba-muted, #4b5565);
+  font-weight: 500;
+}
+.ch-found__look {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ba-space-2, 8px);
+}
+.ch-found__group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ba-space-3, 12px);
+}
+.ch-found__group-title {
+  margin: 0;
+  font-size: 1.0625rem;
+}
+.ch-found__cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr));
+  gap: var(--ba-space-3, 12px);
+}
+.ch-found__card,
+.ch-found__install {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ba-space-2, 8px);
+  padding: var(--ba-space-4, 16px);
+  border: 1px solid var(--ba-line, #dde2e8);
+  border-radius: var(--ba-radius-lg, 12px);
+  background: var(--ba-surface, #fff);
+}
+.ch-found__card > *,
+.ch-found__install > * {
+  margin: 0;
+}
+.ch-found__install {
+  border-color: var(--ba-accent, #1d4e89);
+}
+.ch-found__card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--ba-space-2, 8px);
+  overflow-wrap: anywhere;
+}
 .ch-found__quiet {
   color: var(--ba-muted, #4b5565);
-  margin: var(--ba-space-2, 8px) 0;
 }
 .ch-found__value {
-  display: inline-flex;
+  display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--ba-space-2, 8px);
   overflow-wrap: anywhere;
 }
-.ch-found-page {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: var(--ba-space-4, 16px);
-}
-.ch-found-page > * {
-  margin-top: 0;
-  margin-bottom: 0;
-}
-.ch-found-page .ch-found__quiet {
-  margin: 0;
-}
 .ch-found__tags {
   display: flex;
   flex-wrap: wrap;
+  align-items: baseline;
   gap: var(--ba-space-2, 8px);
 }
-.ch-found__steps {
-  margin: 0;
-  padding-left: var(--ba-space-5, 20px);
+.ch-found__actions {
   display: flex;
   flex-direction: column;
   gap: var(--ba-space-1, 4px);
+  margin-top: auto;
+}
+.ch-found__rights {
+  margin: 0;
+  padding-left: var(--ba-space-5, 20px);
+}
+.ch-found__unknown-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ba-space-3, 12px);
+  margin-top: var(--ba-space-2, 8px);
+}
+
+/* While findings are set up one after the other: which one, and the way to the next. */
+.ch-setup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ba-space-2, 8px) var(--ba-space-4, 16px);
+  padding: var(--ba-space-2, 8px) var(--ba-space-5, 20px);
+  background: var(--ba-info-ground, #eef4fb);
+  border-bottom: 1px solid var(--ba-line, #dde2e8);
 }

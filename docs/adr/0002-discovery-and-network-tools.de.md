@@ -107,6 +107,8 @@ Alles ist nur lesend; nichts installiert sich oder meldet sich selbst an. Dazu:
 
 ### 5. Die Seite „Gefunden“
 
+> **Geändert nach dem Test auf einem echten NAS:** Funde sind kein eigener Bereich. Sie stehen unten in der Übersicht, eine Karte pro Fund, Funde desselben Pakets gruppiert („AdGuard Home, 3× gefunden“). Die Aktion heißt „Verbindung einrichten“, nicht „Installieren“: Ein fehlendes Paket wird unterwegs aus dem Katalog installiert, nachdem der Besitzer gesehen hat, was es darf; dann öffnet sich das Formular „Verbindung hinzufügen“ mit der gefundenen Adresse. Eine Gruppe wird Fund für Fund eingerichtet; eine Leiste führt zum nächsten. Eingerichtete Funde verschwinden, „Nicht jetzt“ blendet einen aus, Funde ohne Paket klappen für ihre Angaben auf. Der Text unten ist der erste Plan.
+
 Ein neuer Bereich in der Werkbank unter „Aufbauen“: Der Abgleich ruft die Finder (beim Start, stündlich und mit dem Knopf „Erneut suchen“), vergleicht die Funde mit den Merkmalen des Katalogs und zeigt:
 
 - **Vorgeschlagen:** Pakete mit einem sicheren Merkmal, mit was gefunden wurde, wo, und welche Adresse es nehmen würde. „Installieren“ öffnet die normale Installations-Vorschau des Paketmanagers mit vorausgefüllter Adresse; es fehlt nur der Zugang.

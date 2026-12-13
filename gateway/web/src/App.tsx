@@ -28,14 +28,12 @@ import {
   type AreaContent,
 } from "@basis-app/workbench";
 import { AREAS, GROUPS, WORKBENCH_BASE } from "../../src/areas.ts";
-import { FoundList, FoundPage, useFound } from "./FoundPage.tsx";
+import { FoundSection, SetupBar, useFound, useSetup } from "./Found.tsx";
 import { go, useWhere } from "./router.ts";
 
 const TEXTS = {
   en: {
     "custoshome.name": "CustosHome",
-    "workbench.area.found.name": "Found",
-    "workbench.area.found.when": "see what CustosHome found in your home and which package fits",
     "custoshome.kind.discovery": "How CustosHome recognises it",
     "workbench.area.packages.name": "Packages",
     "workbench.area.packages.when": "connect a system of your home: Docker, the network, the NAS …",
@@ -43,9 +41,6 @@ const TEXTS = {
   },
   de: {
     "custoshome.name": "CustosHome",
-    "workbench.area.found.name": "Gefunden",
-    "workbench.area.found.when":
-      "sehen, was CustosHome in deinem Zuhause gefunden hat und welches Paket passt",
     "custoshome.kind.discovery": "Woran CustosHome es erkennt",
     "custoshome.kind.mcpUpstream": "Durchreichen an einen MCP-Server",
     "workbench.area.packages.name": "Pakete",
@@ -92,9 +87,14 @@ export function App() {
   const { area } = location;
   const packages = usePackages({ visible: area === "packages" || area === "connections" });
   const connections = useConnections(packages, area === "connections");
-  const found = useFound(area === "found");
-  // The package page knows only packages of a fetched catalogue. A suggestion of "Found" links there directly, so
-  // the official catalogue is fetched once when the area opens, not only by the button "Fetch catalogue".
+  // What CustosHome found stands at the bottom of the overview (ADR 0002); while findings are being set up, it stays
+  // loaded, so the bar above the Workbench can lead to the next one from the connection form.
+  const [setupOpen, setSetupOpen] = useState(false);
+  const found = useFound(area === "overview" || setupOpen);
+  const setup = useSetup(found, language, go);
+  useEffect(() => setSetupOpen(setup.queue !== null), [setup.queue]);
+  // The package page knows only packages of a fetched catalogue, so the official catalogue is fetched once when the
+  // area opens, not only by the button "Fetch catalogue".
   const fetched = useRef(false);
   useEffect(() => {
     if (area !== "packages" || fetched.current || !packages.answer || packages.catalogues) return;
@@ -119,7 +119,21 @@ export function App() {
     const at = entry === undefined ? {} : { id: entry };
     switch (current) {
       case "overview":
-        return { list: <Overview state={overview} texts={texts} /> };
+        return {
+          list: (
+            <>
+              <Overview state={overview} texts={texts} />
+              <FoundSection
+                found={found}
+                language={language}
+                pending={setup.pending}
+                onSetup={setup.begin}
+                onInstall={setup.install}
+                onCancel={setup.cancel}
+              />
+            </>
+          ),
+        };
       case "packages":
         return {
           list: (
@@ -163,27 +177,6 @@ export function App() {
             />
           ),
         };
-      case "found":
-        return {
-          list: (
-            <FoundList
-              found={found}
-              language={language}
-              {...cur}
-              hrefOf={(key) => href("found", key)}
-            />
-          ),
-          page: (
-            <FoundPage
-              found={found}
-              texts={texts}
-              language={language}
-              narrow={narrow}
-              {...cur}
-              packageHref={(p) => href("packages", p)}
-            />
-          ),
-        };
       case "rights":
         return { page: <RightsPage texts={texts} narrow={narrow} /> };
       default:
@@ -211,6 +204,16 @@ export function App() {
           : {})}
         texts={language === "de" ? APP_BAR_TEXTS_DE : APP_BAR_TEXTS_EN}
       />
+      {setup.queue && !setup.pending && (
+        <SetupBar
+          language={language}
+          name={setup.queue.name}
+          index={setup.queue.index}
+          total={setup.queue.keys.length}
+          onNext={setup.next}
+          onEnd={setup.end}
+        />
+      )}
       <main className="ch-main">
         <Workbench
           areas={areas}

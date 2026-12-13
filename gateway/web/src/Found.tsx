@@ -1,0 +1,633 @@
+/**
+ * What CustosHome found in the home (ADR 0002), at the bottom of the overview: one card per finding, findings of
+ * the same package grouped ("AdGuard Home, 3× found"). The way forward is a connection, not a package: "Set up
+ * connection" installs the package from the catalogue first when it is missing (after the person has seen what it
+ * may do), then opens the form "Add connection" with the found address filled in. A group is set up one finding
+ * after the other; the bar `SetupBar` leads from one to the next. Set-up findings disappear, "Not now" hides one.
+ */
+import { useCallback, useEffect, useId, useState } from "react";
+import { Button, ButtonRow, Disclosure, Facts, Notice, SectionTitle, Tag } from "@basis-app/ui";
+import type { DiscoveryView, Suggestion } from "../../src/found.ts";
+
+const WORDS = {
+  en: {
+    title: "Found",
+    lead: "What CustosHome recognised in your home and is not connected yet. Set-up findings disappear here, new ones come in, until nothing new is left.",
+    again: "Look again",
+    looking: "Looking …",
+    searched: "Last looked",
+    nothingNew:
+      "Nothing new found. Everything CustosHome recognises is connected or hidden. It looks again when you install a package or a container comes along.",
+    times: (n: number) => `${n}× found`,
+    all: (n: number) => `Set up all ${n}, one after the other`,
+    setup: "Set up connection",
+    withPackage: "including downloading and installing the package",
+    notNow: "Not now",
+    sure: "clear match",
+    hint: "hint only",
+    via: "via",
+    address: "Address",
+    answers: "answers",
+    guess: "guessed",
+    unknown: (n: number) =>
+      n === 1 ? "1 finding no package fits" : `${n} findings no package fits`,
+    unknownLead:
+      "No package of the catalogue knows these. Tell us if you wish for one; the details help.",
+    sign: "Sign",
+    source: "Found by",
+    hidden: (n: number) =>
+      n === 1
+        ? "1 finding hidden; it stays hidden when you look again."
+        : `${n} findings hidden; they stay hidden when you look again.`,
+    showHidden: "Show again",
+    loadError: "Could not load the findings.",
+    catalogue: "The catalogue cannot be read right now; only installed packages are matched.",
+    install: (name: string, version: string) =>
+      `This needs the package ${name} ${version}. CustosHome downloads it from the signed catalogue and installs it.`,
+    may: "What it may do",
+    mayNothing: "It brings no code; it only describes how to reach the system.",
+    installGo: "Install package and continue",
+    installing: "Installing …",
+    cancel: "Cancel",
+    planning: "Getting the package ready …",
+    failed: "The package could not be installed.",
+    step: (i: number, n: number) => `Connection ${i} of ${n}`,
+    barLead: "Add the connection and save its settings: the address is filled in.",
+    next: (i: number, n: number) => `Continue with ${i} of ${n}`,
+    done: "Done",
+  },
+  de: {
+    title: "Gefunden",
+    lead: "Was CustosHome in deinem Zuhause erkannt hat und noch nicht verbunden ist. Eingerichtete Funde verschwinden hier, neue kommen dazu, bis nichts Neues mehr da ist.",
+    again: "Erneut suchen",
+    looking: "Sucht …",
+    searched: "Zuletzt gesucht",
+    nothingNew:
+      "Nichts Neues gefunden. Alles, was CustosHome erkennt, ist verbunden oder ausgeblendet. Es sucht weiter, wenn du ein Paket installierst oder ein Container dazukommt.",
+    times: (n: number) => `${n}× gefunden`,
+    all: (n: number) => `Alle ${n} nacheinander einrichten`,
+    setup: "Verbindung einrichten",
+    withPackage: "inkl. Paket herunterladen und installieren",
+    notNow: "Nicht jetzt",
+    sure: "eindeutig erkannt",
+    hint: "nur Hinweis",
+    via: "über",
+    address: "Adresse",
+    answers: "antwortet",
+    guess: "vermutet",
+    unknown: (n: number) =>
+      n === 1 ? "1 Fund ohne passendes Paket" : `${n} Funde ohne passendes Paket`,
+    unknownLead:
+      "Diese kennt noch kein Paket im Katalog. Sag Bescheid, wenn du dir eins wünschst; die Angaben helfen dabei.",
+    sign: "Merkmal",
+    source: "Gefunden von",
+    hidden: (n: number) =>
+      n === 1
+        ? "1 Fund ausgeblendet; er bleibt es auch bei neuer Suche."
+        : `${n} Funde ausgeblendet; sie bleiben es auch bei neuer Suche.`,
+    showHidden: "Wieder anzeigen",
+    loadError: "Die Funde konnten nicht geladen werden.",
+    catalogue: "Der Katalog ist gerade nicht lesbar; abgeglichen werden nur installierte Pakete.",
+    install: (name: string, version: string) =>
+      `Dazu fehlt noch das Paket ${name} ${version}. CustosHome lädt es aus dem signierten Katalog und installiert es.`,
+    may: "Was es darf",
+    mayNothing: "Es bringt keinen Code mit; es beschreibt nur, wie das System zu erreichen ist.",
+    installGo: "Paket installieren und weiter",
+    installing: "Installiert …",
+    cancel: "Abbrechen",
+    planning: "Paket wird vorbereitet …",
+    failed: "Das Paket ließ sich nicht installieren.",
+    step: (i: number, n: number) => `Verbindung ${i} von ${n}`,
+    barLead:
+      "Leg die Verbindung an und speichere ihre Einstellungen: Die Adresse ist schon eingetragen.",
+    next: (i: number, n: number) => `Weiter mit ${i} von ${n}`,
+    done: "Fertig",
+  },
+};
+type Words = (typeof WORDS)["en"];
+
+async function call(path: string, init?: RequestInit): Promise<DiscoveryView> {
+  const r = await fetch(path, {
+    ...init,
+    headers: { "content-type": "application/json" },
+    credentials: "same-origin",
+  });
+  if (!r.ok) throw new Error(String(r.status));
+  return (await r.json()) as DiscoveryView;
+}
+
+/** The findings, as the overview shows them. */
+export interface FoundView {
+  readonly view: DiscoveryView | null;
+  readonly busy: boolean;
+  readonly failed: boolean;
+  readonly look: () => void;
+  readonly hide: (keys: string[], hidden: boolean) => void;
+  /** Loads the findings again (after an install they are searched anew) and returns them. */
+  readonly reload: () => Promise<DiscoveryView | null>;
+}
+
+export function useFound(visible: boolean): FoundView {
+  const [view, setView] = useState<DiscoveryView | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const load = useCallback(async (path: string, init?: RequestInit) => {
+    setBusy(true);
+    try {
+      const next = await call(path, init);
+      setView(next);
+      setFailed(false);
+      return next;
+    } catch {
+      setFailed(true);
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+  useEffect(() => {
+    if (visible) void load("/api/discovery");
+  }, [visible, load]);
+  return {
+    view,
+    busy,
+    failed,
+    look: () => void load("/api/discovery?again=1"),
+    hide: (keys, hidden) =>
+      void (async () => {
+        for (const key of keys)
+          await load("/api/discovery/hidden", {
+            method: "POST",
+            body: JSON.stringify({ key, hidden }),
+          });
+      })(),
+    reload: () => load("/api/discovery"),
+  };
+}
+
+/** Name and description in the person's language, when the catalogue has them. */
+export const nameOf = (s: Suggestion, language: "en" | "de") =>
+  language === "de" && s.de ? s.de.name : s.name;
+
+const finderName = (finder: string) =>
+  finder === "custoshome" ? "CustosHome" : finder === "docker" ? "Docker" : finder;
+
+/** What tells the findings of one package apart: the container's name, else the address. */
+export function labelOf(s: Suggestion): string {
+  const m = /^container (.+)$/u.exec(s.finding.source);
+  return m?.[1] ?? (s.finding.where || s.finding.value);
+}
+
+/** The suggestions of the overview, in groups per package, in the order the search found them. */
+export function groupsOf(view: DiscoveryView): Array<{ package: string; items: Suggestion[] }> {
+  const groups: Array<{ package: string; items: Suggestion[] }> = [];
+  for (const s of [...view.suggested, ...view.maybe]) {
+    const g = groups.find((x) => x.package === s.package);
+    if (g) g.items.push(s);
+    else groups.push({ package: s.package, items: [s] });
+  }
+  return groups;
+}
+
+/** A package to install before the connection, as the overview asks for it. */
+export interface PendingInstall {
+  package: string;
+  name: string;
+  version: string;
+  rights: string[];
+  hasCode: boolean;
+  problems: string[];
+  busy: boolean;
+  error: string;
+}
+
+/** The section of the overview. `onSetup` starts the connections for the given findings, one after the other. */
+export function FoundSection({
+  found,
+  language,
+  pending,
+  onSetup,
+  onInstall,
+  onCancel,
+}: {
+  found: FoundView;
+  language: "en" | "de";
+  pending: PendingInstall | null;
+  onSetup: (keys: string[]) => void;
+  onInstall: () => void;
+  onCancel: () => void;
+}) {
+  const w = WORDS[language];
+  const { view } = found;
+  if (!view && !found.failed) return null;
+  const time = view
+    ? new Date(view.searched).toLocaleString(language === "de" ? "de-DE" : "en-GB", {
+        dateStyle: "short",
+        timeStyle: "short",
+      })
+    : "";
+  const groups = view ? groupsOf(view) : [];
+  const unknown = view?.unknown.filter((u) => !u.hidden) ?? [];
+  const hiddenKeys = [
+    ...(view?.hidden.map((s) => s.key) ?? []),
+    ...(view?.unknown.filter((u) => u.hidden).map((u) => u.key) ?? []),
+  ];
+  return (
+    <section className="ch-found" aria-labelledby="ch-found-title">
+      <div className="ch-found__head">
+        <h2 id="ch-found-title" className="ch-found__title">
+          {w.title} {groups.length > 0 && <span className="ch-found__count">{count(groups)}</span>}
+        </h2>
+        <div className="ch-found__look">
+          {view && (
+            <span className="ch-found__quiet">
+              {w.searched}: {time}
+            </span>
+          )}
+          <Button small busy={found.busy} busyText={w.looking} onClick={found.look}>
+            {w.again}
+          </Button>
+        </div>
+      </div>
+      <p className="ch-found__quiet">{w.lead}</p>
+      {found.failed && <Notice tone="bad">{w.loadError}</Notice>}
+      {view && !view.catalogue.ok && <Notice tone="warn">{w.catalogue}</Notice>}
+      {view && groups.length === 0 && <Notice tone="good">{w.nothingNew}</Notice>}
+      {groups.map((g) => (
+        <div key={g.package} className="ch-found__group">
+          <div className="ch-found__group-head">
+            <h3 className="ch-found__group-title">
+              {nameOf(g.items[0]!, language)}
+              {g.items.length > 1 && `, ${w.times(g.items.length)}`}
+            </h3>
+            {g.items.length > 1 && (
+              <Button small onClick={() => onSetup(g.items.map((s) => s.key))}>
+                {w.all(g.items.length)}
+              </Button>
+            )}
+          </div>
+          {pending?.package === g.package && (
+            <InstallPanel p={pending} w={w} onInstall={onInstall} onCancel={onCancel} />
+          )}
+          <div className="ch-found__cards">
+            {g.items.map((s) => (
+              <FindingCard
+                key={s.key}
+                s={s}
+                w={w}
+                onSetup={() => onSetup([s.key])}
+                onHide={() => found.hide([s.key], true)}
+              />
+            ))}
+          </div>
+        </div>
+      ))}
+      {unknown.length > 0 && <Unknown list={unknown} w={w} />}
+      {hiddenKeys.length > 0 && (
+        <p className="ch-found__quiet">
+          {w.hidden(hiddenKeys.length)}{" "}
+          <Button kind="link" small onClick={() => found.hide(hiddenKeys, false)}>
+            {w.showHidden}
+          </Button>
+        </p>
+      )}
+    </section>
+  );
+}
+
+const count = (groups: Array<{ items: unknown[] }>) =>
+  groups.reduce((n, g) => n + g.items.length, 0);
+
+function FindingCard({
+  s,
+  w,
+  onSetup,
+  onHide,
+}: {
+  s: Suggestion;
+  w: Words;
+  onSetup: () => void;
+  onHide: () => void;
+}) {
+  return (
+    <article className="ch-found__card">
+      <div className="ch-found__card-head">
+        <strong>{labelOf(s)}</strong>
+        <Tag tone={s.hint ? "warn" : "good"} small>
+          {s.hint ? w.hint : w.sure}
+        </Tag>
+      </div>
+      <p className="ch-found__tags">
+        <Tag tone="info" small>
+          {w.via} {finderName(s.finding.finder)}
+        </Tag>
+        {s.status && <span className="ch-found__quiet">{s.status}</span>}
+      </p>
+      {s.finding.where && (
+        <p className="ch-found__value">
+          {w.address} <code>{s.finding.where}</code>
+          {s.reachable !== null && (
+            <Tag tone={s.reachable ? "good" : "warn"} small>
+              {s.reachable ? w.answers : w.guess}
+            </Tag>
+          )}
+        </p>
+      )}
+      <div className="ch-found__actions">
+        <ButtonRow>
+          <Button kind="primary" onClick={onSetup}>
+            {w.setup}
+          </Button>
+          <Button kind="link" onClick={onHide}>
+            {w.notNow}
+          </Button>
+        </ButtonRow>
+        {!s.installed && <span className="ch-found__quiet">{w.withPackage}</span>}
+      </div>
+    </article>
+  );
+}
+
+/** Before a missing package is installed: what it is and what it may do. The button is the confirmation. */
+function InstallPanel({
+  p,
+  w,
+  onInstall,
+  onCancel,
+}: {
+  p: PendingInstall;
+  w: Words;
+  onInstall: () => void;
+  onCancel: () => void;
+}) {
+  if (!p.version && !p.error)
+    return (
+      <div className="ch-found__install" role="status">
+        {w.planning}
+      </div>
+    );
+  return (
+    <div className="ch-found__install" role="group" aria-label={p.name}>
+      {p.version && <p>{w.install(p.name, p.version)}</p>}
+      {p.version && (
+        <>
+          <strong>{w.may}</strong>
+          {p.hasCode && p.rights.length > 0 ? (
+            <ul className="ch-found__rights">
+              {p.rights.map((r) => (
+                <li key={r}>{r}</li>
+              ))}
+            </ul>
+          ) : (
+            <p className="ch-found__quiet">{w.mayNothing}</p>
+          )}
+        </>
+      )}
+      {(p.error || p.problems.length > 0) && (
+        <Notice tone="bad">{[w.failed, p.error, ...p.problems].filter(Boolean).join(" ")}</Notice>
+      )}
+      <ButtonRow>
+        {p.version && p.problems.length === 0 && (
+          <Button kind="primary" busy={p.busy} busyText={w.installing} onClick={onInstall}>
+            {w.installGo}
+          </Button>
+        )}
+        <Button onClick={onCancel}>{w.cancel}</Button>
+      </ButtonRow>
+    </div>
+  );
+}
+
+/** Findings no package knows: closed by default, open for the details. */
+function Unknown({ list, w }: { list: DiscoveryView["unknown"]; w: Words }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <div className="ch-found__unknown">
+      <Disclosure open={open} onToggle={() => setOpen(!open)} controls={id}>
+        {w.unknown(list.length)}
+      </Disclosure>
+      {open && (
+        <div id={id} className="ch-found__unknown-list">
+          <p className="ch-found__quiet">{w.unknownLead}</p>
+          {list.map((u) => (
+            <div key={u.key}>
+              <SectionTitle>{u.value}</SectionTitle>
+              <Facts
+                rows={[
+                  { label: w.sign, value: `${u.type}:${u.value}` },
+                  { label: w.address, value: u.where },
+                  { label: w.source, value: u.source },
+                ]}
+              />
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Shown above the Workbench while findings are being set up: which one, and the way to the next. */
+export function SetupBar({
+  language,
+  name,
+  index,
+  total,
+  onNext,
+  onEnd,
+}: {
+  language: "en" | "de";
+  name: string;
+  index: number;
+  total: number;
+  onNext: () => void;
+  onEnd: () => void;
+}) {
+  const w = WORDS[language];
+  const last = index + 1 >= total;
+  return (
+    <div className="ch-setup" role="region" aria-label={name}>
+      <span>
+        <strong>
+          {name}
+          {total > 1 && `: ${w.step(index + 1, total)}`}
+        </strong>{" "}
+        <span className="ch-found__quiet">{w.barLead}</span>
+      </span>
+      <ButtonRow>
+        {!last && (
+          <Button kind="primary" small onClick={onNext}>
+            {w.next(index + 2, total)}
+          </Button>
+        )}
+        <Button small onClick={onEnd}>
+          {last ? w.done : w.cancel}
+        </Button>
+      </ButtonRow>
+    </div>
+  );
+}
+
+/** The form "Add connection" of basis-app (ADR 0004), with package, name and the found values filled in. */
+export function connectionLink(s: Suggestion, language: "en" | "de"): string {
+  const q = new URLSearchParams({
+    package: s.package,
+    name: `${nameOf(s, language)} (${labelOf(s)})`,
+  });
+  if (s.values && Object.keys(s.values).length > 0) q.set("values", JSON.stringify(s.values));
+  return `/workbench/connections/new?${q.toString()}`;
+}
+
+/** The findings being set up, one after the other. Kept for the tab, so a reload does not lose the place. */
+export interface SetupQueue {
+  keys: string[];
+  index: number;
+  name: string;
+}
+
+const QUEUE_KEY = "custoshome:setup";
+const API = "/api/workbench/packages";
+
+function readQueue(): SetupQueue | null {
+  try {
+    const q = JSON.parse(sessionStorage.getItem(QUEUE_KEY) ?? "null") as SetupQueue | null;
+    return q && Array.isArray(q.keys) && typeof q.index === "number" ? q : null;
+  } catch {
+    return null;
+  }
+}
+
+async function post<T>(path: string, body: unknown): Promise<T> {
+  const r = await fetch(path, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    credentials: "same-origin",
+    body: JSON.stringify(body),
+  });
+  if (!r.ok) throw new Error(String(r.status));
+  return (await r.json()) as T;
+}
+
+interface Plan {
+  id: string;
+  problems: string[];
+  items: Array<{
+    id: string;
+    name: string;
+    de?: { name: string };
+    version: string;
+    code: { rights: Array<{ text: string }> } | null;
+  }>;
+}
+
+/**
+ * Leads through setting up findings: installs a missing package from the catalogue once the person has confirmed
+ * it on the overview (its plan, with what the code may do), then opens the connection form with the found values.
+ */
+export function useSetup(found: FoundView, language: "en" | "de", go: (to: string) => void) {
+  const [queue, setQueueState] = useState<SetupQueue | null>(readQueue);
+  const [pending, setPending] = useState<(PendingInstall & { plan: string; key: string }) | null>(
+    null,
+  );
+  const setQueue = (q: SetupQueue | null) => {
+    setQueueState(q);
+    if (q) sessionStorage.setItem(QUEUE_KEY, JSON.stringify(q));
+    else sessionStorage.removeItem(QUEUE_KEY);
+  };
+  const find = (view: DiscoveryView | null, key: string) =>
+    view ? ([...view.suggested, ...view.maybe].find((s) => s.key === key) ?? null) : null;
+
+  const open = (s: Suggestion, keys: string[], index: number) => {
+    setPending(null);
+    setQueue({ keys, index, name: nameOf(s, language) });
+    go(connectionLink(s, language));
+  };
+
+  const start = async (keys: string[], index: number, fresh: DiscoveryView | null) => {
+    // A finding that is set up or gone by now is skipped.
+    let i = index;
+    while (i < keys.length && !find(fresh, keys[i]!)) i += 1;
+    const s = i < keys.length ? find(fresh, keys[i]!) : null;
+    if (!s) {
+      setQueue(null);
+      setPending(null);
+      return;
+    }
+    if (s.installed) return open(s, keys, i);
+    setQueue({ keys, index: i, name: nameOf(s, language) });
+    go("/workbench");
+    const base = {
+      package: s.package,
+      name: nameOf(s, language),
+      version: "",
+      rights: [],
+      hasCode: false,
+      problems: [],
+      busy: false,
+      error: "",
+      plan: "",
+      key: s.key,
+    };
+    setPending(base);
+    try {
+      const plan = await post<Plan>(`${API}/plan`, {
+        kind: "install",
+        requests: [{ id: s.package }],
+      });
+      const item = plan.items.find((x) => x.id === s.package) ?? plan.items[0];
+      setPending({
+        ...base,
+        name: (language === "de" && item?.de?.name) || item?.name || base.name,
+        version: item?.version ?? "",
+        rights: plan.items.flatMap((x) => x.code?.rights.map((r) => r.text) ?? []),
+        hasCode: plan.items.some((x) => x.code),
+        problems: plan.problems,
+        plan: plan.id,
+      });
+    } catch (e) {
+      setPending({ ...base, error: (e as Error).message });
+    }
+  };
+
+  const install = async () => {
+    if (!pending?.plan || !queue) return;
+    setPending({ ...pending, busy: true, error: "" });
+    try {
+      // The person confirmed origin, rights and publisher with the button, after seeing them in the panel.
+      const result = await post<{ packages: Array<{ ok: boolean; message?: string }> }>(
+        `${API}/run`,
+        { plan: pending.plan, origin: true, rights: true, publisher: true },
+      );
+      const bad = result.packages.find((p) => !p.ok);
+      if (bad) throw new Error(bad.message ?? "");
+      const fresh = await found.reload();
+      const s = find(fresh, pending.key);
+      if (s) open(s, queue.keys, queue.index);
+      else setPending(null);
+    } catch (e) {
+      setPending({ ...pending, busy: false, error: (e as Error).message });
+    }
+  };
+
+  return {
+    queue,
+    pending,
+    begin: (keys: string[]) => void start(keys, 0, found.view),
+    install: () => void install(),
+    cancel: () => {
+      setPending(null);
+      setQueue(null);
+    },
+    next: () =>
+      void (async () => {
+        if (!queue) return;
+        await start(queue.keys, queue.index + 1, await found.reload());
+      })(),
+    end: () => {
+      setPending(null);
+      setQueue(null);
+      void found.reload();
+    },
+  };
+}

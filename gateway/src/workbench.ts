@@ -87,7 +87,7 @@ export function workbenchRoutes(options: {
     rules: [
       ...packages.rules,
       rule("*", "/api/rights*", "rights"),
-      rule("*", "/api/discovery*", "found"),
+      rule("*", "/api/discovery*", "packages"),
     ],
   });
   const rightsApi = rightsRoutes({
@@ -97,7 +97,7 @@ export function workbenchRoutes(options: {
     authenticate: actorOf,
   });
 
-  // The page "Found" (ADR 0002): what the finders found and which package fits.
+  // What the finders found and which package fits (ADR 0002), shown at the bottom of the overview.
   const discoveryApi = async (request: Request): Promise<Response | null> => {
     const { discovery } = options.packages;
     const url = new URL(request.url);
