@@ -69,6 +69,37 @@ export function mcpTool(tool: PackageToolHandle): McpTool {
   };
 }
 
+/**
+ * Services inside the CustosHome container, by package id: the setting that holds the address, and the address used
+ * when that setting is empty. The docker package reaches the mounted socket this way without anything to enter (#32).
+ */
+export type LocalServices = Record<string, { setting: string; url: string }>;
+
+/**
+ * Fills in local services (#32): an empty address setting of such a package becomes the local address, and that
+ * address counts as confirmed. An address the admin entered always wins.
+ */
+export function useLocalServices(runner: PackageRunner, local: LocalServices): void {
+  const filled = (id: string, values: Record<string, unknown>) => {
+    const l = Object.hasOwn(local, id) ? local[id] : undefined;
+    const v = l ? values[l.setting] : undefined;
+    return l && (typeof v !== "string" || v.trim() === "")
+      ? { ...values, [l.setting]: l.url }
+      : values;
+  };
+  const useSettings = runner.useSettings.bind(runner);
+  runner.useSettings = (read) => useSettings(async (id) => filled(id, await read(id)));
+  const load = runner.load.bind(runner);
+  runner.load = (list) =>
+    load(
+      list.map((p) => {
+        const l = Object.hasOwn(local, p.id) ? local[p.id] : undefined;
+        if (!l || !p.code?.addresses.includes(l.setting) || p.confirmed?.length) return p;
+        return { ...p, confirmed: [l.url] };
+      }),
+    );
+}
+
 /** A logger on the console, for what the package manager and the runner report. */
 export const consoleLogger: Logger = {
   debug: () => {},
@@ -87,6 +118,8 @@ export function createPackages(options: {
   key: ServerKey;
   tools: McpTools;
   blobs: Blobs;
+  /** Services inside this container that packages reach without an address in their settings (#32). */
+  local?: LocalServices;
   logger?: Logger;
   /** For tests: the fetch of the MCP client towards upstream servers. */
   fetch?: typeof fetch;
@@ -111,6 +144,7 @@ export function createPackages(options: {
     store,
     logger,
   });
+  if (options.local) useLocalServices(runner, options.local);
   runner.onTools(
     toolSync<PackageToolHandle>({
       add: (tool) => options.tools.add(mcpTool(tool)),

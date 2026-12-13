@@ -22,7 +22,7 @@ import {
   sessionOf,
 } from "@basis-app/server";
 import { type Blobs, type Logger, memoryBlobs } from "@basis-app/packages";
-import { createPackages } from "./packages.ts";
+import { createPackages, type LocalServices } from "./packages.ts";
 import { NAME, VERSION } from "./version.ts";
 import { workbenchRoutes } from "./workbench.ts";
 
@@ -64,6 +64,8 @@ export function createGateway(options: {
   blobs?: Blobs;
   /** Folder of the built Workbench page; without it only its JSON routes answer. */
   site?: string;
+  /** Services inside this container that packages reach without an address in their settings (#32). */
+  local?: LocalServices;
   logger?: Logger;
   /** For tests: the fetch of the MCP client towards upstream servers (Home Assistant …). */
   fetch?: typeof fetch;
@@ -150,6 +152,7 @@ export function createGateway(options: {
     key,
     tools,
     blobs: options.blobs ?? memoryBlobs(),
+    ...(options.local ? { local: options.local } : {}),
     ...(options.logger ? { logger: options.logger } : {}),
     ...(options.fetch ? { fetch: options.fetch } : {}),
   });
