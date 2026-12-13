@@ -41,7 +41,7 @@ Früh. Das Gateway in [`gateway/`](gateway) meldet Claude per OAuth an. In seine
 
 ## Ausprobieren
 
-Node 22.18 oder neuer:
+Node 26 oder neuer:
 
 ```sh
 npm install
