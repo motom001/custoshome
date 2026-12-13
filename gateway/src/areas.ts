@@ -7,6 +7,7 @@
  * - `connections`: one per device or host of a package, each with its own name, address and sign-in (basis-app ADR
  *   0004); the routes are those of `packages`, so the same right covers both.
  * - `rights`: the rights matrix, connections in the columns, systems with their groups and tools in the rows (#6).
+ * - `versions`: the running version, whether a newer one is on its channel, basis-app, libraries and packages.
  */
 export const WORKBENCH_BASE = "/workbench";
 /** "My account": `MyAccount` of basis-app in the same page, `/account/<group>/<item>`. */
@@ -17,4 +18,5 @@ export const AREAS = [
   { path: "packages", group: "build", middle: true, onTheGo: 1, sensitive: true },
   { path: "connections", group: "build", middle: true, sensitive: true },
   { path: "rights", group: "settings", onTheGo: 2 },
+  { path: "versions", group: "maintenance" },
 ] as const;

@@ -165,3 +165,66 @@ describe("the Workbench of CustosHome", () => {
     expect(wrong.status).toBe(400);
   });
 });
+
+/** The version overview (#65): the running version, a newer one on its channel, libraries and packages. */
+describe("versions in the Workbench", () => {
+  let server: Server;
+  let base: string;
+
+  beforeAll(() => setPasswordTestParameters({ m: 64, t: 1, p: 1 }));
+  afterAll(() => setPasswordTestParameters(null));
+
+  beforeEach(async () => {
+    server = createServer();
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const gateway = createGateway({
+      store: memoryStore(),
+      key: randomBytes(32),
+      issuer: base,
+      latestVersion: async () => "9.9.9",
+    });
+    server.on("request", nodeListener(gateway.handler));
+    const system = { account: null, via: "system", viaId: null } as const;
+    const account = await gateway.accounts.create(system, {
+      email: "sam@example.org",
+      name: "Demo",
+      role: "admin",
+    });
+    await gateway.password.setPassword(system, account.id, "demo-password-admin");
+  });
+  afterEach(async () => {
+    await new Promise<void>((done) => server.close(() => done()));
+  });
+
+  it("says that a newer version is out and lists what this one is made of", async () => {
+    const signIn = await fetch(`${base}/signin`, {
+      method: "POST",
+      redirect: "manual",
+      headers: { "content-type": "application/x-www-form-urlencoded", origin: base },
+      body: new URLSearchParams({
+        email: "sam@example.org",
+        password: "demo-password-admin",
+        next: "/",
+      }).toString(),
+    });
+    const cookie = signIn.headers.get("set-cookie")!.split(";")[0]!;
+    const overview = await fetch(`${base}/api/workbench/overview`, { headers: { cookie } });
+    expect(overview.status).toBe(200);
+    expect(JSON.stringify(await overview.json())).toContain(
+      "workbench.overview.card.version.newer",
+    );
+
+    const versions = await fetch(`${base}/api/workbench/versions`, { headers: { cookie } });
+    expect(versions.status).toBe(200);
+    const answer = (await versions.json()) as {
+      build: { name: string };
+      libraries: Record<string, string | null>;
+      packages: unknown[];
+    };
+    expect(answer.build.name).toBe("CustosHome");
+    expect(Object.keys(answer.libraries)).toContain("@basis-app/workbench");
+    expect(answer.libraries["@basis-app/workbench"]).toMatch(/^\d+\.\d+\.\d+/u);
+    expect(answer.packages).toEqual([]);
+  });
+});
