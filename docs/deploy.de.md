@@ -1,0 +1,41 @@
+# CustosHome mit Docker betreiben
+
+[English](deploy.md) · **Deutsch**
+
+CustosHome läuft als ein Container neben einem [Socket-Proxy](https://github.com/Tecnativa/docker-socket-proxy). CustosHome bekommt nie den Docker-Socket: Es fragt den Proxy, und der beantwortet nur die lesenden Teile der Docker-API, die eingeschaltet sind. Dein Reverse Proxy (Nginx Proxy Manager, Caddy, Traefik …) gibt ihm eine https-Adresse, die claude.ai braucht.
+
+## Schritte
+
+1. Kopiere [`docker-compose.yml`](../docker-compose.yml) auf deinen Server.
+2. Leite einen Hostnamen deines Reverse Proxys mit https auf `127.0.0.1:3000` dieses Servers.
+3. Starte mit dieser Adresse und der Mail-Adresse des Admins (hier ausgedachte Werte):
+
+   ```sh
+   PUBLIC_URL=https://custoshome.example.org ADMIN_EMAIL=admin@example.org docker compose up -d
+   ```
+
+4. Beim ersten Start zeigt das Protokoll einmal einen Link, mit dem du das Admin-Passwort setzt, 7 Tage gültig:
+
+   ```sh
+   docker compose logs custoshome
+   ```
+
+5. Füge in claude.ai einen eigenen Connector mit der Adresse `https://custoshome.example.org/mcp` hinzu und melde dich an. Eine neue Verbindung darf nur lesen.
+
+## Was die Compose-Datei tut
+
+| Einstellung                                        | Warum                                                                   |
+| -------------------------------------------------- | ----------------------------------------------------------------------- |
+| `docker-proxy` mit `POST: 0`                       | die Docker-API nur zum Lesen: Container, Images, Netzwerke, Volumes     |
+| Netzwerk `docker` ist `internal`                   | nur CustosHome erreicht den Proxy, und der Proxy erreicht sonst nichts  |
+| Port `127.0.0.1:3000`                              | nur der Reverse Proxy auf diesem Server erreicht CustosHome             |
+| `read_only`, `cap_drop: [ALL]`, keine neuen Rechte | der Container kann sich nicht selbst ändern; Daten liegen nur im Volume |
+| Volume `custoshome-data`                           | Datenbank und Server-Schlüssel; sichere es                              |
+
+## Notfallzugang
+
+Kann sich niemand mehr anmelden, schreib `EMERGENCY_ACCESS` in die Datei `RESCUE` im Daten-Volume; ein einmaliger Link erscheint dann in dieser Datei.
+
+```sh
+docker compose exec custoshome sh -c 'echo EMERGENCY_ACCESS > /data/RESCUE'
+```

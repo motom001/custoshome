@@ -1,0 +1,41 @@
+name: Image
+
+# The CustosHome image (#4), built by the shared image workflow of basis-app (docs/guides/ci.md).
+# Pull requests build only (once ready or labelled "preview"); main pushes ghcr.io/motom001/custoshome:next.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
+    paths:
+      - "gateway/**"
+      - "package.json"
+      - "package-lock.json"
+      - "Dockerfile"
+      - ".dockerignore"
+      - ".github/workflows/image.yml"
+  push:
+    branches: [main]
+    paths:
+      - "gateway/**"
+      - "package.json"
+      - "package-lock.json"
+      - "Dockerfile"
+      - ".dockerignore"
+      - ".github/workflows/image.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  image:
+    name: Image
+    uses: motom001/basis-app/.github/workflows/image.yml@main
+    with:
+      image: custoshome
+    permissions:
+      contents: read
+      packages: write

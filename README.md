@@ -50,6 +50,8 @@ PUBLIC_URL=https://custoshome.example.org ADMIN_EMAIL=admin@example.org npm star
 
 On the first start CustosHome creates the admin account and prints a link to set its password, once, valid 7 days. In claude.ai add a custom connector with the address `<PUBLIC_URL>/mcp`. A new connection may only read; the rights matrix decides more. Without `PUBLIC_URL` it runs on `http://localhost:3000`, which claude.ai cannot reach. Data stays in `DATA_DIR` (default `.custoshome-data`).
 
+With Docker and a read-only socket proxy: [docs/deploy.md](docs/deploy.md).
+
 ## Rules
 
 - Code and docs in English, German is the first further language of every text.
