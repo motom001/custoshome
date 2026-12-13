@@ -88,7 +88,8 @@ export function workbenchRoutes(options: {
   const latestVersion =
     options.latestVersion ??
     (COMMIT ? registryLatestVersion({ image: IMAGE, version: VERSION }) : undefined);
-  const libraryRoots = [process.cwd(), resolve(import.meta.dirname, "..")];
+  // gateway/node_modules first, then the workspace root (in the image /app/gateway and /app).
+  const libraryRoots = [resolve(import.meta.dirname, ".."), resolve(import.meta.dirname, "../..")];
   const versions = createVersionsServer({
     build: {
       name: NAME,
