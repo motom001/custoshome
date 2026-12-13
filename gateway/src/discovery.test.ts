@@ -14,6 +14,9 @@ import {
   parseSignKey,
   patternPort,
   privateAddress,
+  rankPorts,
+  sameService,
+  addressOf,
   readFindings,
 } from "./discovery.ts";
 
@@ -327,6 +330,62 @@ describe("Discovery", () => {
       false,
       ["172.20.0.7:8080", "ablago.example.org"],
     ]);
+  });
+
+  it("tries the host's own address and a web port first for a container on the host network", async () => {
+    const v = await setup({
+      installed: ["docker", "ablago"],
+      ablago: {
+        type: "docker.image",
+        value: "ghcr.io/motom001/ablago:2.4",
+        source: "container ablago.example.org",
+        mode: "host",
+        networks: [],
+        private: [53, 3000, 80],
+        domains: ["ablago.example.org"],
+      },
+      answer: ["172.18.0.1:53", "172.18.0.1:80", "ablago.example.org:443"],
+    }).discovery.view();
+    const s = v.suggested.find((x) => x.package === "ablago")!;
+    expect([s.finding.where, s.values, s.tried]).toEqual([
+      "172.18.0.1:80",
+      { address: "http://172.18.0.1:80" },
+      ["172.18.0.1:80"],
+    ]);
+    expect(rankPorts([8043], [53, 3000, 80, 443, 22])).toEqual([8043, 80, 443, 3000]);
+    expect(fill("http://{host}:{port}", "192.168.1.30", 8443)).toBe("https://192.168.1.30:8443");
+  });
+
+  it("drops a finding as soon as a connection holds its address, without asking the finders", async () => {
+    const settings: Record<string, Record<string, string>> = {};
+    const { discovery, runs } = setup({ installed: ["docker", "ablago"], settings });
+    expect((await discovery.view()).suggested.map((s) => s.package)).toEqual(["ablago", "npm"]);
+    settings.ablago = { address: "http://172.18.0.1:8080" };
+    expect((await discovery.view()).suggested.map((s) => s.package)).toEqual(["npm"]);
+    expect(runs()).toBe(1);
+  });
+
+  it("knows a finding on the Docker host from the address of the host in the home", async () => {
+    const v = await setup({
+      installed: ["docker", "ablago"],
+      settings: { ablago: { address: "http://192.168.1.30:8080/" } },
+    }).discovery.view();
+    expect(v.suggested.map((s) => s.package)).toEqual(["npm"]);
+    expect(addressOf("https://omada.example.org")).toEqual({
+      host: "omada.example.org",
+      port: 443,
+    });
+    expect(addressOf("192.168.1.30:8043")).toEqual({ host: "192.168.1.30", port: 8043 });
+    const onHost = { host: "172.18.0.1", port: 8043, kind: "published" } as const;
+    expect(sameService(onHost, "https://192.168.1.30:8043")).toBe(true);
+    expect(sameService(onHost, "https://192.168.1.30:8443")).toBe(false);
+    expect(sameService({ ...onHost, kind: "network" }, "https://192.168.1.30:8043")).toBe(false);
+    expect(
+      sameService(
+        { host: "omada.example.org", port: 443, kind: "domain" },
+        "https://OMADA.example.org/",
+      ),
+    ).toBe(true);
   });
 
   it("knocks only on private addresses", () => {

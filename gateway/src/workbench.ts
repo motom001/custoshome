@@ -13,6 +13,7 @@ import {
   type Sessions,
   type Store as ServerStore,
   accountRoutes,
+  assistantsRoutes,
   rightsRoutes,
   sessionOf,
   signInRedirect,
@@ -137,6 +138,7 @@ export function workbenchRoutes(options: {
       ...packages.rules,
       ...versions.rules,
       rule("*", "/api/rights*", "rights"),
+      rule("*", "/api/assistants*", "ai-assistants"),
       rule("*", "/api/discovery*", "packages"),
     ],
   });
@@ -157,6 +159,8 @@ export function workbenchRoutes(options: {
     store,
     authenticate: actorOf,
   });
+  // AI assistants (#74): the address to connect and every approved one, to disconnect.
+  const assistantsApi = assistantsRoutes({ oauth: options.oauth, store, authenticate: actorOf });
 
   // What the finders found and which package fits (ADR 0002), shown at the bottom of the overview.
   const discoveryApi = async (request: Request): Promise<Response | null> => {
@@ -206,6 +210,7 @@ export function workbenchRoutes(options: {
       (await packages.handle(request)) ??
       (await versions.handle(request)) ??
       (await rightsApi(request)) ??
+      (await assistantsApi(request)) ??
       (await discoveryApi(request)) ??
       null
     );

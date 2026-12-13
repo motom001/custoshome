@@ -43,7 +43,7 @@ Der Container startet nur als Root, um seinem Benutzer ohne Rechte die Gruppe de
 
 1. Füge in Home Assistant die Integration **Model Context Protocol Server** hinzu und wähle ihre Werkzeuge. Leg ein langlebiges Zugriffstoken an (Profil, Sicherheit), am besten für einen eigenen Benutzer mit nur den Rechten, die der Assistent braucht.
 2. Installiere in CustosHome das Paket `home_assistant` (wie bei Docker) und trag unter **Einstellungen** die Adresse ein, unter der CustosHome Home Assistant erreicht, zum Beispiel `http://192.168.1.20:8123` (in Docker klappt eine IP-Adresse besser als `homeassistant.local`), dazu das Token. Das Token wird versiegelt gespeichert.
-3. CustosHome verbindet sich und bietet die Werkzeuge von Home Assistant als `home_assistant.<gruppe>.<werkzeug>` an. Lesende Werkzeuge sind für einen neu verbundenen Assistenten offen; schaltende und ändernde bleiben verborgen, bis du sie unter **Berechtigungen** erlaubst, und dann fragt jeder Aufruf nach deiner Bestätigung. Das Status-Werkzeug `custoshome_gateway_status` sagt, ob die Verbindung steht.
+3. CustosHome verbindet sich und bietet die Werkzeuge von Home Assistant als `home_assistant.<gruppe>.<werkzeug>` an. Lesende Werkzeuge sind für einen neu zugelassenen KI-Assistenten offen; schaltende und ändernde bleiben verborgen, bis du sie unter **Berechtigungen** erlaubst, und dann fragt jeder Aufruf nach deiner Bestätigung. Das Status-Werkzeug `custoshome_gateway_status` sagt, ob die Verbindung steht.
 
 ## Was die Compose-Datei tut
 

@@ -95,6 +95,16 @@ describe("the Workbench of CustosHome", () => {
     expect(rights.rows.map((r) => r.name)).toContain("custoshome.gateway.status");
   });
 
+  it("shows the address for AI assistants and the approved ones (#74)", async () => {
+    expect((await fetch(`${base}/api/assistants`)).status).toBe(401);
+    const cookie = await signIn("sam@example.org", "demo-password-admin");
+    const res = await fetch(`${base}/api/assistants`, { headers: { cookie } });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { mcp: string; assistants: unknown[] };
+    expect(body.mcp).toMatch(/\/mcp$/u);
+    expect(body.assistants).toEqual([]);
+  });
+
   it("refuses the Workbench to people without admin rights", async () => {
     const cookie = await signIn("kim@example.org", "demo-password-person");
     expect((await fetch(`${base}/api/workbench/packages`, { headers: { cookie } })).status).toBe(

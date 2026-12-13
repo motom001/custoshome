@@ -7,6 +7,7 @@
  * item), so a package matches before it is installed. Its `values` (patterns for settings) are read from the
  * installed content, to show the address to enter.
  */
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { connect } from "node:net";
 import type {
@@ -92,6 +93,52 @@ export function patternPort(pattern: string): number | undefined {
   return n > 0 && n < 65536 ? n : undefined;
 }
 
+/** Host and port of an address in a setting ("https://192.168.1.30:8043/", "192.168.1.30:8043"), or null. */
+export function addressOf(text: string): { host: string; port: number } | null {
+  const t = text.trim();
+  let url: URL;
+  try {
+    url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(t) ? t : `tcp://${t}`);
+  } catch {
+    return null;
+  }
+  const host = url.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  const fallback: Record<string, number> = { "http:": 80, "https:": 443, "ws:": 80, "wss:": 443 };
+  const port = url.port ? Number(url.port) : fallback[url.protocol];
+  return host && port ? { host, port } : null;
+}
+
+/**
+ * Whether a setting already points at this way to the service. The same host and port, or a domain by name. A way
+ * on the Docker host (a published port, the host's network) also counts when the setting names the same port on any
+ * private address: the host's own address in the home and the Docker gateway CustosHome sees are the same machine.
+ */
+export function sameService(c: Candidate, text: string): boolean {
+  if (text.includes(show(c))) return true;
+  const a = addressOf(text);
+  if (!a) return false;
+  if (c.kind === "domain") return a.host === c.host.toLowerCase();
+  if (a.port !== c.port) return false;
+  if (a.host === c.host.toLowerCase()) return true;
+  return (c.kind === "published" || c.kind === "host") && privateAddress(a.host);
+}
+
+/** Ports a web interface usually listens on, the likeliest first. */
+const WEB_PORTS = [80, 443, 8080, 8443, 3000, 8000, 8123, 5000, 9000, 8081, 8888];
+
+/**
+ * The ports worth a knock, at most four: those the package's patterns name, then the container's ports that look
+ * like a web interface, then the rest. So a DNS server is reached on 80 or 3000, not on 53.
+ */
+export function rankPorts(pattern: number[], own: number[]): number[] {
+  const web = (p: number) => {
+    const i = WEB_PORTS.indexOf(p);
+    return i < 0 ? WEB_PORTS.length : i;
+  };
+  const rest = [...own].sort((a, b) => web(a) - web(b) || a - b);
+  return [...new Set([...pattern, ...rest])].slice(0, 4);
+}
+
 /**
  * The ways to reach a finding (ADR 0002): a published port on the Docker host, the container's address on its
  * Docker networks with the ports it listens on, the host itself with the host's network, then names that look like a
@@ -102,7 +149,7 @@ export function candidates(f: Finding, dockerHost: string, ports: number[]): Can
   const add = (c: Candidate) => {
     if (out.length < 8 && !out.some((o) => o.host === c.host && o.port === c.port)) out.push(c);
   };
-  const listen = [...new Set([...(f.private ?? []), ...ports])].slice(0, 4);
+  const listen = rankPorts(ports, f.private ?? []);
   if (f.port) add({ host: f.host || dockerHost, port: f.port, kind: "published" });
   for (const n of f.networks ?? [])
     for (const port of listen) add({ host: n.ip, port, kind: "network" });
@@ -216,7 +263,12 @@ export function matches(sign: { type: string; value: string }, f: Finding): bool
 export function fill(pattern: string, host: string, port?: number): string | null {
   if (pattern.includes("{port}") && !port) return null;
   const h = host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
-  return pattern.replaceAll("{host}", h).replaceAll("{port}", port ? String(port) : "");
+  // A pattern "http://{host}:{port}" on a TLS port means https.
+  const scheme =
+    port && (port === 443 || port === 8443) && pattern.startsWith("http://{host}:{port}")
+      ? pattern.replace("http://", "https://")
+      : pattern;
+  return scheme.replaceAll("{host}", h).replaceAll("{port}", port ? String(port) : "");
 }
 
 /**
@@ -331,7 +383,7 @@ export interface DiscoveryOptions {
 
 export class Discovery {
   private last: DiscoveryView | null = null;
-  private lastState = "";
+  private lastState = { packages: "", settings: "" };
 
   private readonly o: DiscoveryOptions;
 
@@ -363,23 +415,52 @@ export class Discovery {
   /** The last search, or a new one if there was none or `again`. */
   async view(again = false): Promise<DiscoveryView> {
     // An install, update or removal, or a new finder, makes the last search stale: then it runs again by itself.
+    // Changed settings (a new connection) only need the findings matched again, without asking the finders.
     const state = await this.state();
-    if (!this.last || again || state !== this.lastState) {
+    if (!this.last || again || state.packages !== this.lastState.packages) {
       this.last = await this.search();
-      this.lastState = state;
+    } else if (state.settings !== this.lastState.settings) {
+      this.last = await this.search(this.last);
     }
+    this.lastState = state;
     return this.last;
   }
 
-  /** What the last search depends on besides the home: installed packages and finders. */
-  private async state(): Promise<string> {
-    const installed = (await this.o.manager.installed()).map((p) => `${p.id}@${p.version}`).sort();
+  /**
+   * What the last search depends on besides the home: installed packages and finders, and the settings of every
+   * connection. A new connection makes its finding known, so it disappears from the suggestions at once. The settings
+   * go in only as a hash: they may hold secrets.
+   */
+  private async state(): Promise<{ packages: string; settings: string }> {
+    const installed = await this.o.manager.installed();
     const finders = this.o
       .tools()
       .filter((t) => t.name === `${t.package}.${FINDINGS_TOOL}`)
       .map((t) => t.package)
       .sort();
-    return JSON.stringify([installed, finders]);
+    const texts = await this.settingTexts(installed);
+    return {
+      packages: JSON.stringify([installed.map((p) => `${p.id}@${p.version}`).sort(), finders]),
+      settings: createHash("sha256")
+        .update(JSON.stringify(texts.map((t) => [t.id, t.text])))
+        .digest("hex"),
+    };
+  }
+
+  /** Every text value in the settings of every connection of the installed packages. */
+  private async settingTexts(
+    installed: Array<{ id: string; name: string }>,
+  ): Promise<Array<{ id: string; name: string; text: string }>> {
+    const out: Array<{ id: string; name: string; text: string }> = [];
+    for (const p of installed) {
+      const instances = (await this.o.manager.instances?.(p.id).catch(() => null)) ?? null;
+      for (const instance of instances?.map((i) => i.id) ?? [undefined]) {
+        const values = await this.o.manager.settingValues(p.id, instance).catch(() => ({}));
+        for (const v of Object.values(values))
+          if (typeof v === "string" && v) out.push({ id: p.id, name: p.name, text: v });
+      }
+    }
+    return out;
   }
 
   /** Hides a suggestion ("not now"), or shows it again. */
@@ -442,15 +523,7 @@ export class Discovery {
     }
 
     // Addresses that are already in the settings of an installed package, in any of its connections (ADR 0004).
-    const settingTexts: Array<{ id: string; name: string; text: string }> = [];
-    for (const p of installed) {
-      const instances = (await this.o.manager.instances?.(p.id).catch(() => null)) ?? null;
-      for (const instance of instances?.map((i) => i.id) ?? [undefined]) {
-        const values = await this.o.manager.settingValues(p.id, instance).catch(() => ({}));
-        for (const v of Object.values(values))
-          if (typeof v === "string" && v) settingTexts.push({ id: p.id, name: p.name, text: v });
-      }
-    }
+    const settingTexts = await this.settingTexts(installed);
 
     const hiddenKeys = new Set((await this.o.settings.get<string[]>(HIDDEN_KEY)) ?? []);
     const view: DiscoveryView = {
@@ -517,7 +590,7 @@ export class Discovery {
           patterns.map(patternPort).filter((n): n is number => !!n),
         );
         const known = ways.find((c) =>
-          settingTexts.some((t) => t.id === p.id && t.text.includes(show(c))),
+          settingTexts.some((t) => t.id === p.id && sameService(c, t.text)),
         );
         if (known) {
           view.known.push({ package: p.id, name: p.name, where: show(known) });
