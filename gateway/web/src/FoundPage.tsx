@@ -3,10 +3,11 @@
  * finders found, grouped; the right column shows the chosen finding with the package that fits. Only shows and
  * links: the install itself runs on the package's page, with its usual preview.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import {
   Button,
   ButtonRow,
+  Disclosure,
   EntryList,
   Facts,
   ListEntry,
@@ -43,12 +44,18 @@ const WORDS = {
     sure: "sure",
     hint: "hint",
     installed: "installed",
-    foundBy: "Found by",
     at: "at",
     enter: "Enter in the package's settings",
     copy: "Copy",
     copied: "Copied",
-    afterInstall: "The address to enter shows here once the package is installed.",
+    via: "via",
+    recognised: "Recognised by",
+    next: "Next steps",
+    stepInstall: "Install the package.",
+    stepAddress: "Enter the address above in its settings; it shows here to copy once installed.",
+    stepSettings: "Enter the access in its settings.",
+    source: "Container",
+    details: "Technical details",
     catalogue: "The catalogue cannot be read right now; only installed packages are matched.",
     failed: "did not answer",
     loadError: "Could not load the findings.",
@@ -85,12 +92,19 @@ const WORDS = {
     sure: "sicher",
     hint: "Hinweis",
     installed: "installiert",
-    foundBy: "Gefunden von",
     at: "bei",
     enter: "In den Einstellungen des Pakets eintragen",
     copy: "Kopieren",
     copied: "Kopiert",
-    afterInstall: "Die Adresse zum Eintragen steht hier, sobald das Paket installiert ist.",
+    via: "über",
+    recognised: "Erkannt an",
+    next: "So geht es weiter",
+    stepInstall: "Paket installieren.",
+    stepAddress:
+      "Die Adresse oben in seinen Einstellungen eintragen; nach der Installation steht sie hier zum Kopieren.",
+    stepSettings: "Den Zugang in seinen Einstellungen eintragen.",
+    source: "Container",
+    details: "Technische Details",
     catalogue: "Der Katalog ist gerade nicht lesbar; abgeglichen werden nur installierte Pakete.",
     failed: "hat nicht geantwortet",
     loadError: "Die Funde konnten nicht geladen werden.",
@@ -170,7 +184,12 @@ function entryOf(view: DiscoveryView, key: string): Entry | null {
   return null;
 }
 
-const finderName = (finder: string) => (finder === "custoshome" ? "CustosHome" : finder);
+const finderName = (finder: string) =>
+  finder === "custoshome" ? "CustosHome" : finder === "docker" ? "Docker" : finder;
+
+/** Name and description in the person's language, when the catalogue has them. */
+const textsOf = (s: Suggestion, language: "en" | "de") =>
+  language === "de" && s.de ? s.de : { name: s.name, description: s.description };
 
 function SuggestionTag({ s, w }: { s: Suggestion; w: Words }) {
   return (
@@ -201,9 +220,13 @@ export function FoundList({
       })
     : "";
   const finders = view?.finders.length
-    ? view.finders.map((f) => (f.ok ? f.package : `${f.package} (${w.failed})`)).join(", ")
+    ? view.finders
+        .map((f) => (f.ok ? finderName(f.package) : `${finderName(f.package)} (${w.failed})`))
+        .join(", ")
     : w.noFinder;
-  const suggestions = (title: string, list: Suggestion[], hidden = false) =>
+  const unknown = view?.unknown.filter((u) => !u.hidden) ?? [];
+  const hiddenUnknown = view?.unknown.filter((u) => u.hidden) ?? [];
+  const suggestions = (title: string, list: Suggestion[]) =>
     list.length > 0 && (
       <>
         <SectionTitle>{title}</SectionTitle>
@@ -213,8 +236,8 @@ export function FoundList({
               key={s.key}
               href={hrefOf(s.key)}
               current={s.key === current}
-              title={s.name}
-              tag={hidden ? undefined : <SuggestionTag s={s} w={w} />}
+              title={textsOf(s, language).name}
+              tag={<SuggestionTag s={s} w={w} />}
               sub={s.finding.where || `${s.finding.type}:${s.finding.value}`}
             />
           ))}
@@ -247,11 +270,11 @@ export function FoundList({
         <>
           {suggestions(w.suggested, view.suggested)}
           {suggestions(w.maybe, view.maybe)}
-          {view.unknown.length > 0 && (
+          {unknown.length > 0 && (
             <>
               <SectionTitle>{w.unknown}</SectionTitle>
               <EntryList label={w.unknown}>
-                {view.unknown.map((u) => (
+                {unknown.map((u) => (
                   <ListEntry
                     key={u.key}
                     href={hrefOf(u.key)}
@@ -279,7 +302,31 @@ export function FoundList({
               </EntryList>
             </>
           )}
-          {suggestions(w.hidden, view.hidden, true)}
+          {(view.hidden.length > 0 || hiddenUnknown.length > 0) && (
+            <>
+              <SectionTitle>{w.hidden}</SectionTitle>
+              <EntryList label={w.hidden}>
+                {view.hidden.map((s) => (
+                  <ListEntry
+                    key={s.key}
+                    href={hrefOf(s.key)}
+                    current={s.key === current}
+                    title={textsOf(s, language).name}
+                    sub={s.finding.where || `${s.finding.type}:${s.finding.value}`}
+                  />
+                ))}
+                {hiddenUnknown.map((u) => (
+                  <ListEntry
+                    key={u.key}
+                    href={hrefOf(u.key)}
+                    current={u.key === current}
+                    title={u.value}
+                    sub={u.where}
+                  />
+                ))}
+              </EntryList>
+            </>
+          )}
         </>
       )}
     </div>
@@ -317,16 +364,25 @@ export function FoundPage({
     const { u } = entry;
     return (
       <div className="ba-wb-page ch-found-page">
-        <PageHead over={w.unknown} title={u.value} narrow={narrow} texts={texts}>
+        <PageHead
+          over={u.hidden ? w.hidden : w.unknown}
+          title={u.value}
+          narrow={narrow}
+          texts={texts}
+        >
           {w.unknownLead}
         </PageHead>
         <Facts
           rows={[
-            { label: w.finding, value: <code>{`${u.type}:${u.value}`}</code> },
             { label: w.where, value: u.where },
-            { label: w.foundBy, value: u.source },
+            { label: w.source, value: u.source },
           ]}
         />
+        <ButtonRow>
+          <Button onClick={() => found.hide(u.key, !u.hidden)}>
+            {u.hidden ? w.showAgain : w.notNow}
+          </Button>
+        </ButtonRow>
       </div>
     );
   }
@@ -349,6 +405,7 @@ export function FoundPage({
       s={entry.s}
       hidden={entry.hidden}
       w={w}
+      language={language}
       texts={texts}
       narrow={narrow}
       over={entry.hidden ? w.hidden : entry.s.hint ? w.maybe : w.suggested}
@@ -362,6 +419,7 @@ function SuggestionDetail({
   s,
   hidden,
   w,
+  language,
   texts,
   narrow,
   over,
@@ -371,6 +429,7 @@ function SuggestionDetail({
   s: Suggestion;
   hidden: boolean;
   w: Words;
+  language: "en" | "de";
   texts: Texts;
   narrow: boolean;
   over: string;
@@ -384,25 +443,33 @@ function SuggestionDetail({
       ?.writeText(v)
       .then(() => setCopied(v))
       .catch(() => {});
+  const { name, description } = textsOf(s, language);
   return (
     <div className="ba-wb-page ch-found-page">
-      <PageHead over={over} title={s.name} narrow={narrow} texts={texts}>
-        {s.description || undefined}
+      <PageHead over={over} title={name} narrow={narrow} texts={texts}>
+        {description || undefined}
       </PageHead>
+      <p className="ch-found__tags">
+        <SuggestionTag s={s} w={w} />
+        <Tag tone="info" small>
+          {w.via} {finderName(s.finding.finder)}
+        </Tag>
+      </p>
       <Facts
         rows={[
-          { label: w.state, value: <SuggestionTag s={s} w={w} /> },
-          { label: w.finding, value: <code>{`${s.finding.type}:${s.finding.value}`}</code> },
           { label: w.where, value: s.finding.where },
-          {
-            label: w.foundBy,
-            value:
-              finderName(s.finding.finder) +
-              (s.finding.source !== "CustosHome" ? ` (${s.finding.source})` : ""),
-          },
-          { label: w.fits, value: s.sign.name },
+          { label: w.recognised, value: s.sign.name },
         ]}
       />
+      {!s.installed && (
+        <>
+          <SectionTitle>{w.next}</SectionTitle>
+          <ol className="ch-found__steps">
+            <li>{w.stepInstall}</li>
+            <li>{s.finding.where ? w.stepAddress : w.stepSettings}</li>
+          </ol>
+        </>
+      )}
       {s.installed && values.length > 0 && (
         <>
           <SectionTitle>{w.toEnter}</SectionTitle>
@@ -412,7 +479,7 @@ function SuggestionDetail({
               label: k,
               value: (
                 <span className="ch-found__value">
-                  <code>{v}</code>
+                  {v}
                   <Button kind="link" small onClick={() => void copy(v)}>
                     {copied === v ? w.copied : w.copy}
                   </Button>
@@ -422,13 +489,37 @@ function SuggestionDetail({
           />
         </>
       )}
-      {!s.installed && s.finding.where && <p className="ch-found__quiet">{w.afterInstall}</p>}
       <ButtonRow>
         <Button kind="primary" onClick={() => go(href)}>
           {s.installed ? w.open : w.install}
         </Button>
         <Button onClick={() => onHide(!hidden)}>{hidden ? w.showAgain : w.notNow}</Button>
       </ButtonRow>
+      <Details
+        w={w}
+        rows={[
+          { label: w.finding, value: `${s.finding.type}:${s.finding.value}` },
+          { label: w.source, value: s.finding.source },
+        ]}
+      />
+    </div>
+  );
+}
+
+/** The raw finding, closed by default: for checking, not needed to act. */
+function Details({ w, rows }: { w: Words; rows: Array<{ label: string; value: string }> }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <div>
+      <Disclosure open={open} onToggle={() => setOpen(!open)} controls={id}>
+        {w.details}
+      </Disclosure>
+      {open && (
+        <div id={id}>
+          <Facts rows={rows} />
+        </div>
+      )}
     </div>
   );
 }
