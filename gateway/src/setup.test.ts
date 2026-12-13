@@ -5,7 +5,7 @@ const CODE = "ABCD-EFGH-JKMN";
 const info = { address: "127.0.0.1", origin: "http://localhost:3000", https: false };
 
 function make() {
-  const calls: { email: string; publicUrl: string }[] = [];
+  const calls: { email: string; publicUrl: string; locale: string }[] = [];
   let removed = false;
   const code = {
     check: (input: unknown) =>
@@ -66,7 +66,7 @@ describe("setup page of the first start (#37, #50)", () => {
     expect(r!.status).toBe(303);
     expect(r!.headers.get("location")).toBe("https://custoshome.example.org/password/once");
     expect(calls).toEqual([
-      { email: "admin@example.org", publicUrl: "https://custoshome.example.org" },
+      { email: "admin@example.org", publicUrl: "https://custoshome.example.org", locale: "en" },
     ]);
     expect(removed()).toBe(true);
     expect((await post(good))!.status).toBe(410);
