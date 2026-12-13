@@ -14,13 +14,13 @@ CustosHome runs as one container. It gets the Docker socket mounted and passes o
    docker compose up -d
    ```
 
-4. On the first start the log shows a one-time setup link:
+4. On the first start the log shows a setup code; it is also in the file `SETUP_CODE` in the data folder:
 
    ```sh
    docker compose logs custoshome
    ```
 
-   Open it through your reverse proxy (`https://custoshome.example.org/setup/…`) or on the server itself. The page asks for the admin's e-mail address and the public address (prefilled with the address you opened it at), then leads on to the page that sets the password. Until the setup is done, the link is new on every start.
+   Open CustosHome at its usual address, through your reverse proxy (`https://custoshome.example.org`) or on the server itself. The page asks for the setup code, the admin's e-mail address and the public address (prefilled with the address you opened it at), then leads on to the page that sets the password. The code stays the same over restarts until the setup is done.
 
 5. In claude.ai add a custom connector with the address `https://custoshome.example.org/mcp` and sign in. A new connection may only read.
 

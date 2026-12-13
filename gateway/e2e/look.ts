@@ -1,0 +1,193 @@
+/**
+ * The look check (#50): starts CustosHome as on the first start and walks setup page, password page, sign-in and
+ * Workbench in a real browser, light and dark. Fails when a page lacks its styles:
+ *
+ *   - a style sheet does not load,
+ *   - the text does not use the font of the basis-app tokens (`--ba-font`), so the browser's serif fallback shows,
+ *   - heading, text or an input is hard to read on its background (contrast below 4.5:1),
+ *   - the Workbench has no AppBar of basis-app,
+ *   - Enter in a field does not send its form (setup, password, sign-in).
+ *
+ * Run: npm run build, then npm run look --workspace gateway. Screenshots go to gateway/e2e/out/ (not committed).
+ * CUSTOSHOME_LOOK_CHROMIUM uses another Chromium binary.
+ */
+import { spawn } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { chromium, type Browser, type Page } from "playwright";
+
+const PORT = 39_000 + Math.floor(Math.random() * 1000);
+const BASE = `http://localhost:${PORT}`;
+const EMAIL = "admin@example.org";
+const PASSWORD = "Lange-Passphrase-nur-zum-Testen-2026";
+const OUT = new URL("./out/", import.meta.url).pathname;
+const SCHEMES = ["light", "dark"] as const;
+
+const problems: string[] = [];
+const data = mkdtempSync(join(tmpdir(), "custoshome-look-"));
+mkdirSync(OUT, { recursive: true });
+
+const server = spawn(process.execPath, ["src/main.ts"], {
+  cwd: new URL("..", import.meta.url).pathname,
+  env: { ...process.env, CUSTOSHOME_DATA_DIR: data, CUSTOSHOME_PORT: String(PORT) },
+  stdio: ["ignore", "pipe", "pipe"],
+});
+let log = "";
+server.stdout.on("data", (b: Buffer) => (log += b.toString()));
+server.stderr.on("data", (b: Buffer) => (log += b.toString()));
+
+/** The setup code from the log (#50); the page itself is at every address. */
+async function setupCode(): Promise<string> {
+  for (let i = 0; i < 300; i++) {
+    const m = /Setup code for CustosHome:\s+([A-Z0-9-]{14})/u.exec(log);
+    if (m) return m[1]!;
+    if (server.exitCode !== null) break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error(`CustosHome showed no setup code:\n${log}`);
+}
+
+/** What the browser computes for the page: font, token, contrast of the text that matters. */
+async function measure(page: Page) {
+  return page.evaluate(() => {
+    const rgba = (c: string) => {
+      const m = /rgba?\(([^)]+)\)/u.exec(c);
+      const [r = 0, g = 0, b = 0, a = 1] = (m?.[1] ?? "0,0,0,0")
+        .split(/[\s,/]+/u)
+        .filter(Boolean)
+        .map(Number);
+      return { r, g, b, a: m ? a : 0 };
+    };
+    const background = (el: Element | null): ReturnType<typeof rgba> => {
+      for (let e = el; e; e = e.parentElement) {
+        const c = rgba(getComputedStyle(e).backgroundColor);
+        if (c.a > 0.5) return c;
+      }
+      return { r: 255, g: 255, b: 255, a: 1 };
+    };
+    const lum = ({ r, g, b }: { r: number; g: number; b: number }) => {
+      const f = (v: number) => {
+        const s = v / 255;
+        return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+      };
+      return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+    };
+    const contrast = (el: Element) => {
+      const a = lum(rgba(getComputedStyle(el).color));
+      const b = lum(background(el));
+      return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    };
+    const targets = [
+      ...document.querySelectorAll("h1, h2, p, label, input:not([type=hidden]), button"),
+    ].filter((el) => (el as HTMLElement).offsetParent !== null);
+    return {
+      font: getComputedStyle(document.body).fontFamily,
+      token: getComputedStyle(document.documentElement).getPropertyValue("--ba-font").trim(),
+      sheets: document.styleSheets.length,
+      appBar: document.querySelector(".ba-appbar") !== null,
+      low: targets
+        .map((el) => ({
+          what: `${el.tagName.toLowerCase()} "${(el.textContent || (el as HTMLInputElement).name || "").trim().slice(0, 30)}"`,
+          ratio: contrast(el),
+        }))
+        .filter((t) => t.ratio < 4.5)
+        .map((t) => `${t.what} ${t.ratio.toFixed(1)}:1`),
+    };
+  });
+}
+
+async function check(page: Page, name: string, options: { appBar?: boolean } = {}) {
+  await page.waitForLoadState("networkidle");
+  const m = await measure(page);
+  const where = `${name} (${await page.evaluate(() => (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"))})`;
+  if (m.sheets === 0) problems.push(`${where}: no style sheet`);
+  if (!m.token) problems.push(`${where}: --ba-font is not defined, tokens.css is missing`);
+  else if (m.font.replace(/\s/gu, "") !== m.token.replace(/\s/gu, ""))
+    problems.push(`${where}: font is ${m.font}, not --ba-font`);
+  if (/times|^serif$/iu.test(m.font)) problems.push(`${where}: serif fallback font ${m.font}`);
+  for (const low of m.low) problems.push(`${where}: hard to read: ${low}`);
+  if (options.appBar && !m.appBar) problems.push(`${where}: no AppBar`);
+  await page.screenshot({
+    path: join(OUT, `${name}-${where.includes("dark") ? "dark" : "light"}.png`),
+  });
+}
+
+function watch(page: Page) {
+  page.on("response", (r) => {
+    const type = r.request().resourceType();
+    if ((type === "stylesheet" || type === "font") && r.status() >= 400)
+      problems.push(`${r.url()}: ${type} answers ${r.status()}`);
+  });
+  page.on("requestfailed", (r) => {
+    const type = r.resourceType();
+    if (type === "stylesheet" || type === "font") problems.push(`${r.url()}: ${type} failed`);
+  });
+}
+
+let browser: Browser | undefined;
+try {
+  const code = await setupCode();
+  browser = await chromium.launch(
+    process.env.CUSTOSHOME_LOOK_CHROMIUM
+      ? { executablePath: process.env.CUSTOSHOME_LOOK_CHROMIUM }
+      : {},
+  );
+  const contexts = await Promise.all(
+    SCHEMES.map((colorScheme) =>
+      browser!.newContext({ colorScheme, locale: "de-DE", viewport: { width: 1280, height: 800 } }),
+    ),
+  );
+  const pages = await Promise.all(contexts.map((c) => c.newPage()));
+  pages.forEach(watch);
+  const [light, dark] = pages as [Page, Page];
+
+  for (const p of pages) {
+    await p.goto(BASE);
+    await check(p, "setup");
+  }
+
+  // Setup done in the light browser, sent with Enter: on to the page that sets the password.
+  await light.fill("input[name=code]", code.toLowerCase());
+  await light.fill("input[name=email]", EMAIL);
+  await light.fill("input[name=url]", BASE);
+  await Promise.all([light.waitForURL(/\/password\//u), light.press("input[name=email]", "Enter")]);
+  const passwordLink = light.url();
+  await check(light, "password");
+  await dark.goto(passwordLink);
+  await check(dark, "password");
+
+  await light.fill("input[name=password]", PASSWORD);
+  await light.fill("input[name=repeat]", PASSWORD);
+  await light.press("input[name=repeat]", "Enter");
+  await light.waitForLoadState("networkidle");
+
+  for (const p of pages) {
+    await p.goto(`${BASE}/signin`);
+    await check(p, "signin");
+    await p.fill("input[name=email]", EMAIL);
+    await p.fill("input[name=password]", PASSWORD);
+    await Promise.all([
+      p.waitForURL((u) => !u.pathname.startsWith("/signin")),
+      p.press("input[name=password]", "Enter"),
+    ]);
+    await p.goto(`${BASE}/workbench`);
+    await p.waitForSelector("main", { timeout: 15_000 });
+    await check(p, "workbench", { appBar: true });
+  }
+} catch (e) {
+  problems.push(`The walk stopped: ${e instanceof Error ? e.message : String(e)}`);
+} finally {
+  await browser?.close();
+  server.kill();
+  rmSync(data, { recursive: true, force: true });
+}
+
+if (problems.length) {
+  console.error(`Look check failed (#50):\n${problems.map((p) => `  - ${p}`).join("\n")}`);
+  console.error(`Screenshots: ${OUT}`);
+  process.exit(1);
+}
+console.log(
+  `Look check passed: setup, password, sign-in and Workbench, light and dark. Screenshots: ${OUT}`,
+);

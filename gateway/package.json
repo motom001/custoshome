@@ -11,8 +11,9 @@
   "scripts": {
     "start": "node src/main.ts",
     "build": "vite build --config web/vite.config.ts",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p web/tsconfig.json",
-    "test": "vitest run"
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p web/tsconfig.json && tsc -p e2e/tsconfig.json",
+    "test": "vitest run",
+    "look": "node e2e/look.ts"
   },
   "dependencies": {
     "@basis-app/packages": "0.11.1-next.202612131622",
@@ -27,6 +28,7 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "playwright": "^1.66.0",
     "vite": "^8.4.2",
     "zod": "^4.6.7"
   }

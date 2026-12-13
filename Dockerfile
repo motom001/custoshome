@@ -17,6 +17,10 @@ LABEL org.opencontainers.image.title="CustosHome" \
       org.opencontainers.image.description="One secured MCP gateway between your AI assistant and all systems of your home" \
       org.opencontainers.image.source="https://github.com/motom001/custoshome" \
       org.opencontainers.image.licenses="Apache-2.0"
+# The build the Workbench names (#50): the shared image workflow of basis-app passes these; empty for an own build.
+ARG APP_VERSION=""
+ARG APP_COMMIT=""
+ENV CUSTOSHOME_VERSION=$APP_VERSION CUSTOSHOME_COMMIT=$APP_COMMIT
 ENV NODE_ENV=production CUSTOSHOME_PORT=3000 CUSTOSHOME_DATA_DIR=/data NODE_NO_WARNINGS=1
 WORKDIR /app
 COPY --from=build /app/node_modules node_modules

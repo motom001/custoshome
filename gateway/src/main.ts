@@ -1,8 +1,8 @@
-import { randomBytes } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
   type Handler,
+  SetupCode,
   Startup,
   chain,
   listenEarly,
@@ -149,10 +149,12 @@ const listener = nodeListener((req, info) => current(req, info), {
 });
 
 if (firstStart && !(adminEmail && (envUrl || savedUrl))) {
-  // First start without the values: the setup page asks for them (#37).
-  const token = randomBytes(24).toString("base64url");
+  // First start without the values: the setup page asks for them, protected by the setup code (#37, #50).
+  const code = new SetupCode({ folder: dir });
+  await code.provide();
   current = setupHandler({
-    token,
+    code,
+    dataDir: dir,
     ...(adminEmail ? { email: adminEmail } : {}),
     ...((envUrl ?? savedUrl) ? { publicUrl: (envUrl ?? savedUrl)! } : {}),
     async finish({ email, publicUrl }) {
@@ -169,10 +171,9 @@ if (firstStart && !(adminEmail && (envUrl || savedUrl))) {
   early.serve(listener);
   console.log(
     [
-      `${NAME} starts for the first time. Set it up once, in the browser:`,
-      `  http://localhost:${early.port}/setup/${token}`,
-      `  or through your reverse proxy: https://<your address>/setup/${token}`,
-      "The link is new on every start until the setup is done.",
+      `${NAME} starts for the first time. Open it in the browser, through your reverse proxy`,
+      `or at http://localhost:${early.port}, and set it up once with this code:`,
+      ...code.logLines(NAME),
     ].join("\n"),
   );
 } else {
