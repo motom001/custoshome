@@ -16,11 +16,12 @@
     "look": "node e2e/look.ts"
   },
   "dependencies": {
-    "@basis-app/packages": "0.11.1-next.202612131622",
-    "@basis-app/server": "0.0.1-next.202612131439",
-    "@basis-app/ui": "0.6.1-next.202612130702",
-    "@basis-app/workbench": "0.7.1-next.202612131439",
+    "@basis-app/packages": "0.11.1-next.202612131845",
+    "@basis-app/server": "0.0.1-next.202612131845",
+    "@basis-app/ui": "0.6.1-next.202612131845",
+    "@basis-app/workbench": "0.7.1-next.202612131845",
     "@modelcontextprotocol/client": "^2.5.0",
+    "playwright": "1.66.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
@@ -28,7 +29,6 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "playwright": "^1.66.0",
     "vite": "^8.4.2",
     "zod": "^4.6.7"
   }
