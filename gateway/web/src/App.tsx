@@ -1,11 +1,14 @@
 /**
- * The Workbench of CustosHome: the overview, packages (one per system of the home) and the rights matrix
+ * The Workbench of CustosHome: the overview, packages (one per system of the home), connections (one per device or
+ * host of a package, basis-app ADR 0004) and the rights matrix
  * (connections in the columns, systems with their groups and tools in the rows).
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { APP_BAR_TEXTS_DE, APP_BAR_TEXTS_EN, AppBar } from "@basis-app/ui";
 import {
   BrandMark,
+  ConnectionList,
+  ConnectionPage,
   Overview,
   PHONE_UP_TO,
   PackageList,
@@ -19,6 +22,7 @@ import {
   parseLocation,
   useFrame,
   useNarrow,
+  useConnections,
   useOverview,
   usePackages,
   type AreaContent,
@@ -33,7 +37,7 @@ const TEXTS = {
     "workbench.area.found.name": "Found",
     "workbench.area.found.when": "see what CustosHome found in your home and which package fits",
     "custoshome.kind.discovery": "How CustosHome recognises it",
-    "workbench.area.packages.name": "Systems",
+    "workbench.area.packages.name": "Packages",
     "workbench.area.packages.when": "connect a system of your home: Docker, the network, the NAS …",
     "custoshome.kind.mcpUpstream": "Pass-through to an MCP server",
   },
@@ -44,7 +48,7 @@ const TEXTS = {
       "sehen, was CustosHome in deinem Zuhause gefunden hat und welches Paket passt",
     "custoshome.kind.discovery": "Woran CustosHome es erkennt",
     "custoshome.kind.mcpUpstream": "Durchreichen an einen MCP-Server",
-    "workbench.area.packages.name": "Systeme",
+    "workbench.area.packages.name": "Pakete",
     "workbench.area.packages.when":
       "ein System deines Zuhauses anbinden: Docker, das Netzwerk, das NAS …",
   },
@@ -86,7 +90,8 @@ export function App() {
   const overview = useOverview(overviewApi());
   const location = parseLocation(areas, where.pathname, where.search);
   const { area } = location;
-  const packages = usePackages({ visible: area === "packages" });
+  const packages = usePackages({ visible: area === "packages" || area === "connections" });
+  const connections = useConnections(packages, area === "connections");
   const found = useFound(area === "found");
   // The package page knows only packages of a fetched catalogue. A suggestion of "Found" links there directly, so
   // the official catalogue is fetched once when the area opens, not only by the button "Fetch catalogue".
@@ -132,6 +137,29 @@ export function App() {
               {...at}
               narrow={narrow}
               hrefOf={(p) => href("packages", p)}
+            />
+          ),
+        };
+      case "connections":
+        return {
+          list: (
+            <ConnectionList
+              connections={connections}
+              texts={texts}
+              {...cur}
+              hrefOf={(e) => href("connections", e)}
+            />
+          ),
+          page: (
+            <ConnectionPage
+              view={packages}
+              connections={connections}
+              texts={texts}
+              entry={entry}
+              narrow={narrow}
+              hrefOf={(e) => href("connections", e)}
+              packageHref={(p) => href("packages", p)}
+              go={(to) => go(to)}
             />
           ),
         };

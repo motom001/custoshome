@@ -4,6 +4,8 @@
  *
  * - `found`: what CustosHome found in the home and which package fits it (ADR 0002).
  * - `packages`: install and set up a package per system (Docker, the network, the NAS …), ADR 0001 section 2.
+ * - `connections`: one per device or host of a package, each with its own name, address and sign-in (basis-app ADR
+ *   0004); the routes are those of `packages`, so the same right covers both.
  * - `rights`: the rights matrix, connections in the columns, systems with their groups and tools in the rows (#6).
  */
 export const WORKBENCH_BASE = "/workbench";
@@ -11,5 +13,6 @@ export const GROUPS = ["build", "accounts", "data", "settings", "maintenance"] a
 export const AREAS = [
   { path: "found", group: "build", middle: true },
   { path: "packages", group: "build", middle: true, onTheGo: 1, sensitive: true },
+  { path: "connections", group: "build", middle: true, sensitive: true },
   { path: "rights", group: "settings", onTheGo: 2 },
 ] as const;

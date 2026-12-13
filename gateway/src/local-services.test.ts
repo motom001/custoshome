@@ -5,11 +5,11 @@ import { connectLocalServices } from "./packages.ts";
 /** Only the two methods connectLocalServices wraps, recording what reaches them. */
 function fakeRunner() {
   const seen: {
-    read?: (id: string) => Promise<Record<string, unknown>>;
+    read?: (id: string, instance?: string) => Promise<Record<string, unknown>>;
     loaded?: readonly RunnablePackage[];
   } = {};
   const runner = {
-    useSettings(read: (id: string) => Promise<Record<string, unknown>>) {
+    useSettings(read: (id: string, instance?: string) => Promise<Record<string, unknown>>) {
       seen.read = read;
     },
     async load(list: readonly RunnablePackage[]) {
@@ -51,5 +51,26 @@ describe("local services (#32)", () => {
     expect(await seen.read!("omada")).toEqual({ proxy: "http://192.168.1.20:2375" });
     await runner.load([pkg("docker", ["http://192.168.1.20:2375"])]);
     expect(seen.loaded![0]!.confirmed).toEqual(["http://192.168.1.20:2375"]);
+  });
+
+  it("gives only the first instance the mounted socket, every further one is a host of its own", async () => {
+    const { runner, seen } = fakeRunner();
+    connectLocalServices(runner, local);
+    runner.useSettings(async () => ({ proxy: "" }));
+    expect(await seen.read!("docker", "default")).toEqual({ proxy: "http://127.0.0.1:2375" });
+    expect(await seen.read!("docker", "nas")).toEqual({ proxy: "" });
+    await runner.load([
+      {
+        ...pkg("docker"),
+        instances: [
+          { id: "default", name: "This host" },
+          { id: "nas", name: "NAS", confirmed: ["http://192.0.2.20:2375"] },
+        ],
+      } as RunnablePackage,
+    ]);
+    expect(seen.loaded![0]!.instances).toEqual([
+      { id: "default", name: "This host", confirmed: ["http://127.0.0.1:2375"] },
+      { id: "nas", name: "NAS", confirmed: ["http://192.0.2.20:2375"] },
+    ]);
   });
 });
