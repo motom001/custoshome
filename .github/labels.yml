@@ -49,6 +49,8 @@
 - {name: "system:ugreen", color: "d4c5f9", description: "UGREEN NAS"}
 - {name: "system:home-assistant", color: "d4c5f9", description: "Home Assistant, passing its MCP server through"}
 - {name: "system:homey", color: "d4c5f9", description: "Homey, passing its MCP server through"}
+- {name: "system:zigbee2mqtt", color: "d4c5f9", description: "Zigbee2MQTT, read over the WebSocket of its frontend"}
+- {name: "system:printer", color: "d4c5f9", description: "Printers in the home network, over IPP"}
 
 # Status
 - {name: "status:needs-decision", color: "d93f0b", description: "Waits for a decision by the maintainer"}
