@@ -1,0 +1,54 @@
+# Labels as code. .github/workflows/labels.yml syncs this file to GitHub on every push to main, with the script of
+# basis-app. Change labels here, not in the UI. Labels not in this file are left alone.
+#
+# Every issue carries (basis-app AGENTS.md, "Issues"):
+#   - at least one persona:*   who is it for (docs/personas.md)
+#   - exactly one type:*       what kind of work
+#   - exactly one size:*       how big
+#   - severity:*               how bad (bugs and security only)
+#   - a milestone              which goal it serves
+# Recommended in addition: area:* or system:*.
+#
+# One entry per line, in this flow form. "aliases" renames an existing label instead of creating a second one.
+
+# Personas: who the issue is for (docs/personas.md)
+- {name: "persona:sam", color: "1d76db", description: "Sam, who runs the home: installs CustosHome, connects systems, sets the rights"}
+- {name: "persona:lea", color: "1d76db", description: "Lea, who lives there too: has an account and her own assistant"}
+- {name: "persona:assistant", color: "1d76db", description: "The AI assistant: connects once, sees only the tools it may use"}
+- {name: "persona:dana", color: "1d76db", description: "Dana, who writes a package for one more system"}
+- {name: "persona:mo", color: "1d76db", description: "Mo, the maintainer: image, CI, releases"}
+
+# Type: what kind of work
+- {name: "type:feature", color: "0e8a16", description: "New capability for a persona", aliases: ["enhancement"]}
+- {name: "type:bug", color: "d73a4a", description: "Something does not work as described", aliases: ["bug"]}
+- {name: "type:docs", color: "0075ca", description: "Guides, ADRs, README", aliases: ["documentation"]}
+- {name: "type:security", color: "b60205", description: "Hardening, privacy or a security fix"}
+- {name: "type:chore", color: "c5def5", description: "Build, CI, dependencies, housekeeping"}
+
+# Size: how much work
+- {name: "size:S", color: "e6f4ea", description: "Up to about a day"}
+- {name: "size:M", color: "a2d9b1", description: "A few days"}
+- {name: "size:L", color: "57ab5a", description: "A week or more; consider splitting"}
+
+# Severity: how bad (bugs and security only)
+- {name: "severity:critical", color: "b60205", description: "Security hole, a secret leaks, or the gate lets through what it should not"}
+- {name: "severity:high", color: "d93f0b", description: "Important function broken, no workaround"}
+- {name: "severity:medium", color: "fbca04", description: "Function impaired, workaround exists"}
+- {name: "severity:low", color: "fef2c0", description: "Cosmetic or minor"}
+
+# Area: where in CustosHome
+- {name: "area:gateway", color: "bfdadc", description: "MCP endpoint, sign-in, rights, log"}
+- {name: "area:workbench", color: "bfdadc", description: "The pages for the owner"}
+- {name: "area:deploy", color: "bfdadc", description: "Docker image, compose, reverse proxy"}
+- {name: "area:repo", color: "bfdadc", description: "Repository, CI, releases"}
+
+# System: which connected system
+- {name: "system:docker", color: "d4c5f9", description: "Docker, through a socket proxy"}
+- {name: "system:npm", color: "d4c5f9", description: "Nginx Proxy Manager"}
+- {name: "system:omada", color: "d4c5f9", description: "TP-Link Omada, through the Open API"}
+- {name: "system:ugreen", color: "d4c5f9", description: "UGREEN NAS"}
+- {name: "system:home-assistant", color: "d4c5f9", description: "Home Assistant, passing its MCP server through"}
+- {name: "system:homey", color: "d4c5f9", description: "Homey, passing its MCP server through"}
+
+# Status
+- {name: "status:needs-decision", color: "d93f0b", description: "Waits for a decision by the maintainer"}
