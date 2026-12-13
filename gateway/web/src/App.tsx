@@ -2,8 +2,10 @@
  * The Workbench of CustosHome: the overview, packages (one per system of the home) and the rights matrix
  * (connections in the columns, systems with their groups and tools in the rows).
  */
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { APP_BAR_TEXTS_DE, APP_BAR_TEXTS_EN, AppBar } from "@basis-app/ui";
 import {
+  BrandMark,
   Overview,
   PHONE_UP_TO,
   PackageList,
@@ -28,8 +30,6 @@ import { go, useWhere } from "./router.ts";
 const TEXTS = {
   en: {
     "custoshome.name": "CustosHome",
-    "custoshome.bar.account": "Account",
-    "custoshome.bar.label": "CustosHome",
     "workbench.area.found.name": "Found",
     "workbench.area.found.when": "see what CustosHome found in your home and which package fits",
     "custoshome.kind.discovery": "How CustosHome recognises it",
@@ -39,8 +39,6 @@ const TEXTS = {
   },
   de: {
     "custoshome.name": "CustosHome",
-    "custoshome.bar.account": "Konto",
-    "custoshome.bar.label": "CustosHome",
     "workbench.area.found.name": "Gefunden",
     "workbench.area.found.when":
       "sehen, was CustosHome in deinem Zuhause gefunden hat und welches Paket passt",
@@ -54,6 +52,31 @@ const TEXTS = {
 
 const areas = createAreaList({ base: WORKBENCH_BASE, groups: GROUPS, areas: AREAS });
 
+interface Me {
+  name: string;
+  email: string;
+}
+
+/** The person signed in, for the account menu of the AppBar. */
+function useMe(): Me | null {
+  const [me, setMe] = useState<Me | null>(null);
+  useEffect(() => {
+    void fetch("/api/me", { credentials: "same-origin" })
+      .then((r) => (r.ok ? (r.json() as Promise<Me>) : null))
+      .then(setMe, () => setMe(null));
+  }, []);
+  return me;
+}
+
+/** Signs out through the server's page: a form POST, as the sign-out button there does. */
+function signOut() {
+  const form = document.createElement("form");
+  form.method = "post";
+  form.action = "/signout";
+  document.body.append(form);
+  form.submit();
+}
+
 export function App() {
   const where = useWhere();
   const language = navigator.language.toLowerCase().startsWith("de") ? "de" : "en";
@@ -66,6 +89,7 @@ export function App() {
   const packages = usePackages({ visible: area === "packages" });
   const narrow = useNarrow(PHONE_UP_TO);
   const href = (to: string, entry?: string) => areas.href(to, entry);
+  const me = useMe();
 
   useEffect(() => {
     if (location.redirect) go(location.redirect, true);
@@ -122,14 +146,24 @@ export function App() {
 
   return (
     <div className="ch">
-      <header className="ch-bar">
-        <a className="ch-bar__name" href={WORKBENCH_BASE}>
-          {t("custoshome.name")}
-        </a>
-        <nav className="ch-bar__links" aria-label={t("custoshome.bar.label")}>
-          <a href="/account">{t("custoshome.bar.account")}</a>
-        </nav>
-      </header>
+      <AppBar
+        brand={<BrandMark brand={undefined} name={t("custoshome.name")} />}
+        home={WORKBENCH_BASE}
+        appName={t("custoshome.name")}
+        areas={[{ id: "workbench", label: t("workbench.name"), href: WORKBENCH_BASE }]}
+        current="workbench"
+        {...(me
+          ? {
+              account: {
+                name: me.name,
+                detail: me.email,
+                accountHref: "/account",
+                signOut,
+              },
+            }
+          : {})}
+        texts={language === "de" ? APP_BAR_TEXTS_DE : APP_BAR_TEXTS_EN}
+      />
       <main className="ch-main">
         <Workbench
           areas={areas}

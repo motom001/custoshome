@@ -126,6 +126,13 @@ export function workbenchRoutes(options: {
     const changes = !["GET", "HEAD", "OPTIONS"].includes(request.method.toUpperCase());
     if (changes && sent !== null && sent !== origin && sent !== new URL(request.url).origin)
       return Response.json({ error: "other-origin" }, { status: 403 });
+    // The person signed in, for the account menu of the AppBar.
+    if (path === "/api/me" && request.method === "GET") {
+      const account = (await actorOf(request))?.account;
+      return account
+        ? Response.json({ name: account.name, email: account.email })
+        : Response.json({ error: "signed-out" }, { status: 401 });
+    }
     const look = path.startsWith("/api/look") ? await workbench.handle(request) : null;
     if (look) return look;
     const refused = await workbench.guard(request);
