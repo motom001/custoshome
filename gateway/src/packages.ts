@@ -33,11 +33,14 @@ MCowBQYDK2VwAyEAp37y5vCw8W/SbBlYAbyucQYBdYQFD1kr2vdRc4BDtTQ=
 -----END PUBLIC KEY-----
 `;
 
-/** The package manager's small settings in the server's store (`null` there is "not set" here). */
+/**
+ * The package manager's small settings in the server's store (`null` there is "not set" here). The manager
+ * removes a setting with `undefined`, which the SQLite store cannot save (#51, basis-app #247): it becomes `null`.
+ */
 export function packageStore(store: Store): PackageStore {
   return {
     get: async <T>(key: string) => (await store.settings.get<T>(key)) ?? undefined,
-    set: async (key, value) => store.settings.set(key, value),
+    set: async (key, value) => store.settings.set(key, value ?? null),
   };
 }
 
