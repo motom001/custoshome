@@ -14,8 +14,9 @@ describe("data folder owner (#42)", () => {
     });
   });
 
-  it("hands a folder of root to the image's user", () => {
+  it("hands a folder of root to the image's user, and never takes group root", () => {
     expect(chooseOwner({ uid: 0, gid: 0 }, image)).toEqual({ user: image, handOver: true });
+    expect(chooseOwner({ uid: 1026, gid: 0 }, image)).toEqual({ user: image, handOver: true });
   });
 
   it("explains a folder it cannot write, with the fix", () => {

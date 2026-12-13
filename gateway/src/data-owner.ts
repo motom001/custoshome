@@ -28,9 +28,13 @@ export interface DataOwner {
   handOver: boolean;
 }
 
-/** Owner of the folder when it is a normal user; the image's user when the folder belongs to root. */
+/**
+ * Owner of the folder when it is a normal user; the image's user when the folder belongs to root, by user or by group
+ * (never root, not even through the group, as in Ablago's start).
+ */
 export function chooseOwner(owner: User, imageUser: User): DataOwner {
-  if (owner.uid !== 0) return { user: { uid: owner.uid, gid: owner.gid }, handOver: false };
+  if (owner.uid !== 0 && owner.gid !== 0)
+    return { user: { uid: owner.uid, gid: owner.gid }, handOver: false };
   return { user: imageUser, handOver: true };
 }
 
