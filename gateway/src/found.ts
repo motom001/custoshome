@@ -4,6 +4,8 @@ export interface Suggestion {
   package: string;
   name: string;
   description: string;
+  /** German name and description, when the catalogue has them. */
+  de: { name: string; description: string } | null;
   sign: { type: string; value: string; name: string };
   finding: { type: string; value: string; source: string; finder: string; where: string };
   installed: boolean;
@@ -18,7 +20,15 @@ export interface DiscoveryView {
   catalogue: { ok: boolean; error?: string };
   suggested: Suggestion[];
   maybe: Suggestion[];
-  unknown: Array<{ key: string; type: string; value: string; source: string; where: string }>;
+  /** Findings no package knows; `hidden` ones were set aside ("not now"). */
+  unknown: Array<{
+    key: string;
+    type: string;
+    value: string;
+    source: string;
+    where: string;
+    hidden: boolean;
+  }>;
   known: Array<{ package: string; name: string; where: string }>;
   hidden: Suggestion[];
 }

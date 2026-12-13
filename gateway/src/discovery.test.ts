@@ -115,6 +115,8 @@ describe("Discovery", () => {
         id: "ablago",
         name: "Ablago",
         description: "Reads Ablago.",
+        de: { name: "Ablago", description: "Liest Ablago." },
+        current: "0.2.0",
         versions: [
           {
             version: "0.2.0",
@@ -124,6 +126,7 @@ describe("Discovery", () => {
               ],
             },
           },
+          { version: "0.1.0", contents: {} },
         ],
       },
       {
@@ -180,6 +183,11 @@ describe("Discovery", () => {
                 host: "",
               },
               { type: "docker.image", value: "example/weather:1.0", source: "container weather" },
+              {
+                type: "docker.image",
+                value: "ghcr.io/motom001/custoshome:next",
+                source: "container custoshome",
+              },
             ],
           },
         };
@@ -213,7 +221,7 @@ describe("Discovery", () => {
       dockerHost: () => "172.18.0.1",
       clock: () => Date.parse("2026-12-13T18:00:00Z"),
     });
-    return { discovery, runs: () => runs };
+    return { discovery, runs: () => runs, installed };
   };
 
   it("suggests Docker first when the socket is mounted and no finder runs", async () => {
@@ -221,6 +229,31 @@ describe("Discovery", () => {
     const v = await discovery.view();
     expect(v.finders).toEqual([]);
     expect(v.suggested.map((s) => s.package)).toEqual(["docker"]);
+  });
+
+  it("looks again by itself once Docker is installed, and lists it as set up", async () => {
+    const { discovery, installed } = setup({ installed: [] });
+    expect((await discovery.view()).suggested.map((s) => s.package)).toEqual(["docker"]);
+    installed.push("docker");
+    const v = await discovery.view();
+    expect(v.finders.map((f) => f.package)).toEqual(["docker"]);
+    expect(v.suggested.map((s) => s.package)).not.toContain("docker");
+    expect(v.known).toContainEqual({
+      package: "docker",
+      name: "docker",
+      where: "/var/run/docker.sock",
+    });
+  });
+
+  it("reads the signs of the current version, with the German texts", async () => {
+    const v = await setup().discovery.view();
+    const ablago = v.suggested.find((s) => s.package === "ablago")!;
+    expect(ablago.de).toEqual({ name: "Ablago", description: "Liest Ablago." });
+  });
+
+  it("leaves out the container of CustosHome itself", async () => {
+    const v = await setup().discovery.view();
+    expect(JSON.stringify(v)).not.toContain("motom001/custoshome");
   });
 
   it("matches the containers against the catalogue, with where they were found", async () => {
@@ -245,7 +278,10 @@ describe("Discovery", () => {
       settings: { ablago: { address: "http://172.18.0.1:8080", api_key: "made-up" } },
     }).discovery.view();
     expect(set.suggested.map((s) => s.package)).toEqual(["npm"]);
-    expect(set.known).toEqual([{ package: "ablago", name: "Ablago", where: "172.18.0.1:8080" }]);
+    expect(set.known).toEqual([
+      { package: "docker", name: "docker", where: "/var/run/docker.sock" },
+      { package: "ablago", name: "Ablago", where: "172.18.0.1:8080" },
+    ]);
   });
 
   it("hides a suggestion and shows it again, without asking the finders again", async () => {

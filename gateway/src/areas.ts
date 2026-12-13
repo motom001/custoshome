@@ -9,7 +9,7 @@
 export const WORKBENCH_BASE = "/workbench";
 export const GROUPS = ["build", "accounts", "data", "settings", "maintenance"] as const;
 export const AREAS = [
-  { path: "found", group: "build" },
+  { path: "found", group: "build", middle: true },
   { path: "packages", group: "build", middle: true, onTheGo: 1, sensitive: true },
   { path: "rights", group: "settings", onTheGo: 2 },
 ] as const;
