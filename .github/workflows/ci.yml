@@ -22,3 +22,5 @@ jobs:
     with:
       node-version: "26"
       command: npm run check
+      # The look check (#50): setup, password, sign-in and Workbench in Chromium, light and dark.
+      slow-command: npm run build && npx playwright install --with-deps chromium && npm run look --workspace gateway
