@@ -114,6 +114,8 @@ Ein neuer Bereich in der Werkbank unter „Aufbauen“: Der Abgleich ruft die Fi
 - **Unbekannt:** Funde, die kein Paket kennt, zum Beispiel als Anlass für ein neues Paket.
 - **Schon installiert** und **Ausgeblendet** („nicht jetzt“, „nie“).
 
+Neue Funde stehen nur hier und als Zahl auf der Übersicht, nie in der Instanzliste eines Pakets. Die Seite eines Pakets zeigt nur seine Instanzen; eine, die aus einem Fund entstand, sagt, wo sie gefunden wurde.
+
 Bevor der erste Finder installiert ist, bietet die Seite `docker` (wenn der Socket gemountet ist) und `network_discovery` an.
 
 ### 6. Container und Netzwerk

@@ -114,6 +114,8 @@ A new area in the Workbench, under "Build": the matcher calls the finders (at st
 - **Unknown:** findings no package knows, for example to write a new package.
 - **Already installed** and **Hidden** ("not now", "never").
 
+New findings appear only here and as a count on the overview, never in a package's list of instances. A package's page lists only its instances; one that came from a finding says where it was found.
+
 Before the first finder is installed the page offers `docker` (if the socket is mounted) and `network_discovery`.
 
 ### 6. Container and network
