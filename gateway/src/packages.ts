@@ -20,6 +20,7 @@ import {
   seal,
   unseal,
 } from "@basis-app/server";
+import { Discovery, finderTools } from "./discovery.ts";
 import { Upstreams } from "./upstream.ts";
 import { NAME, VERSION } from "./version.ts";
 
@@ -145,18 +146,34 @@ export function createPackages(options: {
     logger,
   });
   if (options.local) connectLocalServices(runner, options.local);
+  // Finders (`<package>.discovery.findings`) are kept for the page "Found" too (ADR 0002).
+  const finders = finderTools();
   runner.onTools(
     toolSync<PackageToolHandle>({
-      add: (tool) => options.tools.add(mcpTool(tool)),
-      remove: (name) => options.tools.remove(name),
+      add: (tool) => {
+        options.tools.add(mcpTool(tool));
+        finders.add(tool);
+      },
+      remove: (name) => {
+        options.tools.remove(name);
+        finders.remove(name);
+      },
     }),
   );
   const catalogues = new Catalogues({ store, logger, app });
   // Pass-through packages (Home Assistant …) bring the content kind `mcpUpstream`; CustosHome connects to them.
   // oxlint-disable-next-line prefer-const -- set below, after the manager that may already ask for its kinds
   let upstreams: Upstreams | undefined;
+  // Packages name the signs they are recognised by (content kind `discovery`, ADR 0002).
+  // oxlint-disable-next-line prefer-const -- set below, after the manager it reads
+  let discovery: Discovery | undefined;
   const manager = new PackageManager({
-    contents: { kinds: () => (upstreams ? [upstreams.kind()] : []) },
+    contents: {
+      kinds: () => [
+        ...(upstreams ? [upstreams.kind()] : []),
+        ...(discovery ? [discovery.kind()] : []),
+      ],
+    },
     store,
     blobs: options.blobs,
     logger,
@@ -175,7 +192,15 @@ export function createPackages(options: {
     logger,
     ...(options.fetch ? { fetch: options.fetch } : {}),
   });
+  discovery = new Discovery({
+    manager,
+    catalogue: async () => (await catalogues.recentCatalogue()).catalogue,
+    tools: () => finders.list(),
+    settings: options.store.settings,
+    dockerSocket: !!options.local?.docker,
+    logger,
+  });
   const connected = upstreams;
   manager.onSettings((id) => void connected.refresh(id));
-  return { manager, catalogues, runner, store, upstreams: connected };
+  return { manager, catalogues, runner, store, upstreams: connected, discovery };
 }

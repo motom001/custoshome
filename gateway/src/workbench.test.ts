@@ -115,4 +115,31 @@ describe("the Workbench of CustosHome", () => {
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({ error: "other-origin" });
   });
+
+  it("shows the admin what was found, and keeps others out", async () => {
+    expect((await fetch(`${base}/api/discovery`)).status).toBe(401);
+    const kim = await signIn("kim@example.org", "demo-password-person");
+    expect((await fetch(`${base}/api/discovery`, { headers: { cookie: kim } })).status).not.toBe(
+      200,
+    );
+    const cookie = await signIn("sam@example.org", "demo-password-admin");
+    const res = await fetch(`${base}/api/discovery`, { headers: { cookie } });
+    expect(res.status).toBe(200);
+    const view = (await res.json()) as { finders: unknown[]; suggested: unknown[] };
+    // No finder installed and no Docker socket in this test: nothing to suggest yet.
+    expect(view.finders).toEqual([]);
+    expect(view.suggested).toEqual([]);
+    const hide = await fetch(`${base}/api/discovery/hidden`, {
+      method: "POST",
+      headers: { cookie, origin: base, "content-type": "application/json" },
+      body: JSON.stringify({ key: "npm|192.0.2.30:81", hidden: true }),
+    });
+    expect(hide.status).toBe(200);
+    const wrong = await fetch(`${base}/api/discovery/hidden`, {
+      method: "POST",
+      headers: { cookie, origin: base, "content-type": "application/json" },
+      body: JSON.stringify({ key: 1 }),
+    });
+    expect(wrong.status).toBe(400);
+  });
 });
