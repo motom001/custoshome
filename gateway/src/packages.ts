@@ -27,6 +27,12 @@ import { NAME, VERSION } from "./version.ts";
 /** The signed catalogue of custoshome-registry. Its key comes into the app once the registry signs (ADR 0001). */
 export const CATALOGUE_URL = "https://motom001.github.io/custoshome-registry/catalogue.json";
 
+/** Public key of the official catalogue (key id aea643bd7552f00b); the private key lives only in the registry's CI secret. */
+export const CATALOGUE_KEY = `-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEAp37y5vCw8W/SbBlYAbyucQYBdYQFD1kr2vdRc4BDtTQ=
+-----END PUBLIC KEY-----
+`;
+
 /** The package manager's small settings in the server's store (`null` there is "not set" here). */
 export function packageStore(store: Store): PackageStore {
   return {
@@ -132,7 +138,7 @@ export function createPackages(options: {
     version: VERSION,
     repository: "https://github.com/motom001/custoshome",
     catalogueUrl: CATALOGUE_URL,
-    catalogueKeys: [],
+    catalogueKeys: [{ role: "signing" as const, pem: CATALOGUE_KEY }],
     publisher: "de.custoshome",
   };
   // CustosHome offers package code no events and no rights of its own API: packages bring MCP tools.
