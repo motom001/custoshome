@@ -5,7 +5,9 @@ FROM node:26-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY gateway/package.json gateway/
-RUN npm ci --workspace gateway --include-workspace-root=false --no-audit --no-fund
+# npm may keep a dependency inside gateway/node_modules (another version than the root's); both folders go along.
+RUN npm ci --workspace gateway --include-workspace-root=false --no-audit --no-fund \
+  && mkdir -p gateway/node_modules
 # The Workbench page, built once into gateway/web/dist; then only what runs on the server stays.
 COPY gateway/src gateway/src
 COPY gateway/web gateway/web
@@ -24,6 +26,7 @@ ENV CUSTOSHOME_VERSION=$APP_VERSION CUSTOSHOME_COMMIT=$APP_COMMIT
 ENV NODE_ENV=production CUSTOSHOME_PORT=3000 CUSTOSHOME_DATA_DIR=/data NODE_NO_WARNINGS=1
 WORKDIR /app
 COPY --from=build /app/node_modules node_modules
+COPY --from=build /app/gateway/node_modules gateway/node_modules
 COPY package.json ./
 COPY gateway/package.json gateway/
 COPY gateway/src gateway/src
