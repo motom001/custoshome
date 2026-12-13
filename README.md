@@ -21,10 +21,10 @@ CustosHome is one MCP server in front of all of them. The assistant connects onc
 
 | Package              | System                                         | Status         |
 | -------------------- | ---------------------------------------------- | -------------- |
-| `docker`             | Docker, through a socket proxy                 | reads          |
+| `docker`             | Docker, through the mounted socket             | reads          |
 | `npm`                | Nginx Proxy Manager                            | reads          |
 | `adguard_home`       | AdGuard Home                                   | reads          |
-| `@custoshome/omada`  | TP-Link Omada, through the Open API            | planned        |
+| `omada`              | TP-Link Omada, through the Open API            | reads          |
 | `@custoshome/ugreen` | UGREEN NAS                                     | planned        |
 | `home_assistant`     | Home Assistant, passing its MCP server through | passes through |
 | `@custoshome/homey`  | Homey, passing its MCP server through          | planned        |
@@ -58,7 +58,7 @@ After signing in you land in the Workbench: **Systems** installs packages, **Rig
 
 ![Rights matrix: connections in the columns, systems in the rows](docs/screenshots/workbench-rights-en.png)
 
-With Docker and a read-only socket proxy: [docs/deploy.md](docs/deploy.md).
+As one container with Docker: [docs/deploy.md](docs/deploy.md).
 
 ## Rules
 
