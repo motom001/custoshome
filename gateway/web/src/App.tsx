@@ -31,6 +31,7 @@ const TEXTS = {
     "custoshome.bar.label": "CustosHome",
     "workbench.area.packages.name": "Systems",
     "workbench.area.packages.when": "connect a system of your home: Docker, the network, the NAS …",
+    "custoshome.kind.mcpUpstream": "Pass-through to an MCP server",
   },
   de: {
     "custoshome.name": "CustosHome",
