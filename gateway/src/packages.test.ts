@@ -6,6 +6,7 @@ import { writeZip } from "@basis-app/packages";
 import { type Store, sqliteStore } from "@basis-app/server";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type Gateway, createGateway } from "./app.ts";
+import { mcpTool } from "./packages.ts";
 
 const enc = (s: string) => new Uint8Array(Buffer.from(s));
 
@@ -70,5 +71,25 @@ describe("installing and removing a package", () => {
     expect((await gateway.packages.manager.installed()).map((p) => p.id)).not.toContain(
       "demo_system",
     );
+  });
+});
+
+describe("tool titles for AI assistants (#78)", () => {
+  it("start with the package's name", () => {
+    const tool = mcpTool(
+      {
+        name: "omada.logs.list",
+        package: "omada",
+        title: { en: "Read alerts and events", de: "Warnungen und Ereignisse lesen" },
+        description: "Alerts of the last hours.",
+        kind: "read",
+        run: async () => ({ text: "" }),
+      } as Parameters<typeof mcpTool>[0],
+      "Omada",
+    );
+    expect(tool.title).toEqual({
+      en: "Omada: Read alerts and events",
+      de: "Omada: Warnungen und Ereignisse lesen",
+    });
   });
 });

@@ -67,10 +67,12 @@ export function folderBlobs(dir: string): Blobs {
 }
 
 /** A package's tool as an MCP tool; optional parts that are not set stay away. */
-export function mcpTool(tool: PackageToolHandle): McpTool {
+export function mcpTool(tool: PackageToolHandle, packageName?: string): McpTool {
+  // The title starts with the package, so Claude's question to allow a tool says which system it is (#78).
+  const named = (title: string) => (packageName ? `${packageName}: ${title}` : title);
   return {
     name: tool.name,
-    title: tool.title,
+    title: { en: named(tool.title.en), de: named(tool.title.de) },
     description: tool.description,
     kind: tool.kind,
     run: (input) => tool.run(input),
@@ -175,7 +177,8 @@ export function createPackages(options: {
   runner.onTools(
     toolSync<PackageToolHandle>({
       add: (tool) => {
-        options.tools.add(mcpTool(tool));
+        const name = runner.states().find((p) => p.id === tool.package)?.name;
+        options.tools.add(mcpTool(tool, name));
         finders.add(tool);
       },
       remove: (name) => {

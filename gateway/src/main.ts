@@ -118,9 +118,19 @@ async function start(publicUrl: string | undefined) {
 }
 
 /** Creates the first admin and returns the one-time link that sets the password (7 days); null when it was mailed. */
-async function firstAdmin(gateway: Awaited<ReturnType<typeof start>>["gateway"], email: string) {
+async function firstAdmin(
+  gateway: Awaited<ReturnType<typeof start>>["gateway"],
+  email: string,
+  locale?: "en" | "de",
+) {
   const system = { account: null, via: "system", viaId: null } as const;
-  const admin = await gateway.accounts.create(system, { email, name: "Admin", role: "admin" });
+  // The language of the setup page, so tool titles for AI assistants come in it too (#78).
+  const admin = await gateway.accounts.create(system, {
+    email,
+    name: "Admin",
+    role: "admin",
+    ...(locale ? { locale } : {}),
+  });
   const issued = await gateway.links.issue(system, admin.id, { show: true });
   return issued.sent ? null : issued.link;
 }
@@ -157,11 +167,11 @@ if (firstStart && !(adminEmail && (envUrl || savedUrl))) {
     dataDir: dir,
     ...(adminEmail ? { email: adminEmail } : {}),
     ...((envUrl ?? savedUrl) ? { publicUrl: (envUrl ?? savedUrl)! } : {}),
-    async finish({ email, publicUrl }) {
+    async finish({ email, publicUrl, locale }) {
       const chosen = envUrl ?? publicUrl;
       if (!envUrl) await store.settings.set(PUBLIC_URL_KEY, chosen);
       const { gateway, issuer } = await start(chosen);
-      const link = await firstAdmin(gateway, email);
+      const link = await firstAdmin(gateway, email, locale);
       current = chain(gateway.handler);
       ready(issuer, chosen);
       // Mailed instead (a mail module is set up): the sign-in page tells the rest.
