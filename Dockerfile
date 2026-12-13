@@ -5,7 +5,12 @@ FROM node:24-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY gateway/package.json gateway/
-RUN npm ci --omit=dev --workspace gateway --include-workspace-root=false --no-audit --no-fund
+RUN npm ci --workspace gateway --include-workspace-root=false --no-audit --no-fund
+# The Workbench page, built once into gateway/web/dist; then only what runs on the server stays.
+COPY gateway/src gateway/src
+COPY gateway/web gateway/web
+RUN npm run build --workspace gateway \
+  && npm prune --omit=dev --workspace gateway --include-workspace-root=false --no-audit --no-fund
 
 FROM node:24-alpine
 LABEL org.opencontainers.image.title="CustosHome" \
@@ -18,6 +23,7 @@ COPY --from=build /app/node_modules node_modules
 COPY package.json ./
 COPY gateway/package.json gateway/
 COPY gateway/src gateway/src
+COPY --from=build /app/gateway/web/dist gateway/web/dist
 RUN rm -f gateway/src/*.test.ts && mkdir -p /data && chown node:node /data
 USER node
 VOLUME /data

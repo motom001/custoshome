@@ -21,6 +21,10 @@ import {
   pageRoutes,
   sessionOf,
 } from "@basis-app/server";
+import { type Blobs, type Logger, memoryBlobs } from "@basis-app/packages";
+import { createPackages } from "./packages.ts";
+import { NAME, VERSION } from "./version.ts";
+import { workbenchRoutes } from "./workbench.ts";
 
 /**
  * The gateway (ADR 0001): one MCP endpoint for every system of the home. Everything it needs comes from
@@ -32,8 +36,7 @@ import {
  * rights matrix, and then still a confirmation per call.
  */
 
-export const NAME = "CustosHome";
-export const VERSION = "0.0.0";
+export { NAME, VERSION };
 
 export interface Gateway {
   handler: Handler;
@@ -46,6 +49,8 @@ export interface Gateway {
   log: AuditLog;
   /** Only with `rescueFile`. */
   rescue: Rescue | undefined;
+  /** Installs packages and runs their code; call `packages.manager.loadRunner()` once at the start. */
+  packages: ReturnType<typeof createPackages>;
 }
 
 export function createGateway(options: {
@@ -55,6 +60,11 @@ export function createGateway(options: {
   issuer: string;
   /** Path of the `RESCUE` file for the emergency access; without it there is none. */
   rescueFile?: string;
+  /** Where package archives and modules are kept; default in memory (lost on restart). */
+  blobs?: Blobs;
+  /** Folder of the built Workbench page; without it only its JSON routes answer. */
+  site?: string;
+  logger?: Logger;
   clock?: () => number;
 }): Gateway {
   const { store, key, issuer } = options;
@@ -107,14 +117,38 @@ export function createGateway(options: {
       description:
         "Tells which version of CustosHome answers and which systems of the home are connected to it.",
       kind: "read",
-      run: async () =>
-        [
+      run: async () => {
+        const installed = await packages.manager.installed();
+        return [
           `${NAME} ${VERSION}`,
-          // Packages for Docker, the network, the NAS, Home Assistant and Homey follow (custoshome #5 to #10).
-          "Connected systems: none yet.",
-        ].join("\n"),
+          installed.length === 0
+            ? "Connected systems: none yet. The admin installs a package per system in the Workbench."
+            : `Connected systems: ${installed.map((p) => `${p.name} ${p.version}`).join(", ")}.`,
+        ].join("\n");
+      },
     },
   ]);
+
+  // Each package brings the tools of one system; they join the list above while the server runs.
+  const packages = createPackages({
+    store,
+    log,
+    key,
+    tools,
+    blobs: options.blobs ?? memoryBlobs(),
+    ...(options.logger ? { logger: options.logger } : {}),
+  });
+  const workbench = workbenchRoutes({
+    store,
+    log,
+    clock,
+    sessions,
+    oauth,
+    rights,
+    packages,
+    issuer,
+    ...(options.site ? { site: options.site } : {}),
+  });
 
   const mcp = mcpRoutes({
     oauth,
@@ -128,20 +162,24 @@ export function createGateway(options: {
   const home: Handler = async (req, info) => {
     if (new URL(req.url).pathname !== "/") return null;
     const me = await sessionOf(sessions, req, info);
-    return new Response(null, { status: 303, headers: { Location: me ? "/account" : "/signin" } });
+    return new Response(null, {
+      status: 303,
+      headers: { Location: me ? "/workbench" : "/signin" },
+    });
   };
 
   return {
     handler: chain(
       oauthRoutes(oauth),
       mcp,
+      workbench,
       pageRoutes({
         site: NAME,
         flow,
         sessions,
         oauth,
         links,
-        home: "/account",
+        home: "/workbench",
         account: { accounts, passwords: password, secondFactor },
         ...(rescue ? { rescue } : {}),
       }),
@@ -155,5 +193,6 @@ export function createGateway(options: {
     tools,
     log,
     rescue,
+    packages,
   };
 }

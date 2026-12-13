@@ -1,0 +1,132 @@
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  type Blobs,
+  Catalogues,
+  type Logger,
+  PackageManager,
+  PackageRunner,
+  type PackageToolHandle,
+  type Store as PackageStore,
+  toolSync,
+} from "@basis-app/packages";
+import {
+  type AuditLog,
+  type McpTool,
+  type McpTools,
+  type ServerKey,
+  ServiceAccounts,
+  type Store,
+  seal,
+  unseal,
+} from "@basis-app/server";
+import { NAME, VERSION } from "./version.ts";
+
+/** The signed catalogue of custoshome-registry. Its key comes into the app once the registry signs (ADR 0001). */
+export const CATALOGUE_URL = "https://motom001.github.io/custoshome-registry/catalogue.json";
+
+/** The package manager's small settings in the server's store (`null` there is "not set" here). */
+export function packageStore(store: Store): PackageStore {
+  return {
+    get: async <T>(key: string) => (await store.settings.get<T>(key)) ?? undefined,
+    set: async (key, value) => store.settings.set(key, value),
+  };
+}
+
+/** Archives and modules as files in a folder of DATA_DIR; keys become file names. */
+export function folderBlobs(dir: string): Blobs {
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const file = (key: string) => join(dir, encodeURIComponent(key));
+  return {
+    async get(key) {
+      try {
+        return new Uint8Array(readFileSync(file(key)));
+      } catch {
+        return undefined;
+      }
+    },
+    async set(key, value) {
+      writeFileSync(file(key), value, { mode: 0o600 });
+    },
+    async delete(key) {
+      rmSync(file(key), { force: true });
+    },
+  };
+}
+
+/** A package's tool as an MCP tool; optional parts that are not set stay away. */
+export function mcpTool(tool: PackageToolHandle): McpTool {
+  return {
+    name: tool.name,
+    title: tool.title,
+    description: tool.description,
+    kind: tool.kind,
+    run: (input) => tool.run(input),
+    ...(tool.level ? { level: tool.level } : {}),
+    ...(tool.inputSchema ? { inputSchema: tool.inputSchema } : {}),
+    ...(tool.preview ? { preview: (input: Record<string, unknown>) => tool.preview!(input) } : {}),
+  };
+}
+
+/** A logger on the console, for what the package manager and the runner report. */
+export const consoleLogger: Logger = {
+  debug: () => {},
+  info: (message, fields) => console.log(message, fields ?? ""),
+  warn: (message, fields) => console.warn(message, fields ?? ""),
+  error: (message, fields) => console.error(message, fields ?? ""),
+};
+
+/**
+ * Packages (ADR 0001, section 2): the package manager installs them, the runner runs their code in the sandbox, and
+ * their tools join the MCP tools under `<package>.<group>.<tool>`. Settings secrets are sealed with the server key.
+ */
+export function createPackages(options: {
+  store: Store;
+  log: AuditLog;
+  key: ServerKey;
+  tools: McpTools;
+  blobs: Blobs;
+  logger?: Logger;
+}) {
+  const logger = options.logger ?? consoleLogger;
+  const store = packageStore(options.store);
+  const app = {
+    name: NAME,
+    version: VERSION,
+    repository: "https://github.com/motom001/custoshome",
+    catalogueUrl: CATALOGUE_URL,
+    catalogueKeys: [],
+    publisher: "de.custoshome",
+  };
+  // CustosHome offers package code no events and no rights of its own API: packages bring MCP tools.
+  const runnerApp = { events: {}, rights: {} };
+  const accounts = new ServiceAccounts({ store: options.store, log: options.log });
+  const runner = new PackageRunner({
+    app: runnerApp,
+    // Package code gets no API of CustosHome yet.
+    accounts: accounts.forRunner(async () => ({ status: 404, body: new Uint8Array() })),
+    store,
+    logger,
+  });
+  runner.onTools(
+    toolSync<PackageToolHandle>({
+      add: (tool) => options.tools.add(mcpTool(tool)),
+      remove: (name) => options.tools.remove(name),
+    }),
+  );
+  const catalogues = new Catalogues({ store, logger, app });
+  const manager = new PackageManager({
+    store,
+    blobs: options.blobs,
+    logger,
+    app,
+    catalogues,
+    runnerApp,
+    runner,
+    secrets: {
+      seal: (plain) => seal(options.key, "package-setting", Buffer.from(plain, "utf8")),
+      unseal: (sealed) => unseal(options.key, "package-setting", sealed).toString("utf8"),
+    },
+  });
+  return { manager, catalogues, runner, store };
+}

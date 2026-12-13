@@ -22,6 +22,13 @@ CustosHome runs as one container next to a [socket proxy](https://github.com/Tec
 
 5. In claude.ai add a custom connector with the address `https://custoshome.example.org/mcp` and sign in. A new connection may only read.
 
+## Connect Docker
+
+1. Sign in at `https://custoshome.example.org/workbench` and open **Systems**.
+2. Install the package `docker`. Until the catalogue of [custoshome-registry](https://github.com/motom001/custoshome-registry) is signed and published, use **Upload a package file** with an archive built there (`npx basis-registry catalogue` writes `site/archives/docker-<version>.zip`). The preview lists what its code may do; install after confirming.
+3. Under **Settings** of the package enter the socket proxy, `http://docker-proxy:2375`, and confirm the address.
+4. Claude now sees `docker_containers_list`, `docker_containers_inspect`, `docker_containers_logs`, `docker_images_list` and `docker_system_info`, all reading. Who may use them is set under **Rights**.
+
 ## What the compose file does
 
 | Setting                                           | Why                                                                    |

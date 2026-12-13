@@ -1,0 +1,33 @@
+/* The bar above the Workbench: name on the left, account and sign-out on the right. */
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+.ch {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.ch-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ba-space-3, 12px);
+  padding: var(--ba-space-2, 8px) var(--ba-space-4, 16px);
+  border-bottom: 1px solid var(--ba-border, #ddd);
+}
+.ch-bar__name {
+  font-weight: 600;
+  color: inherit;
+  text-decoration: none;
+}
+.ch-bar__links {
+  display: flex;
+  gap: var(--ba-space-3, 12px);
+}
+.ch-main {
+  flex: 1;
+  min-height: 0;
+}

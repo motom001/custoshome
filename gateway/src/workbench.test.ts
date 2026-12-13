@@ -1,0 +1,118 @@
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { type Server, createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { memoryStore, nodeListener, setPasswordTestParameters } from "@basis-app/server";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { type Gateway, createGateway } from "./app.ts";
+
+/** The Workbench: packages and the rights matrix, for signed-in admins only. Made-up data only. */
+describe("the Workbench of CustosHome", () => {
+  let server: Server;
+  let base: string;
+  let gateway: Gateway;
+  let site: string;
+
+  beforeAll(() => setPasswordTestParameters({ m: 64, t: 1, p: 1 }));
+  afterAll(() => setPasswordTestParameters(null));
+
+  beforeEach(async () => {
+    site = mkdtempSync(join(tmpdir(), "custoshome-site-"));
+    mkdirSync(join(site, "assets"));
+    writeFileSync(join(site, "index.html"), "<!doctype html><title>Workbench</title>");
+    writeFileSync(join(site, "assets", "app.js"), "console.log('made up');");
+    server = createServer();
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    gateway = createGateway({ store: memoryStore(), key: randomBytes(32), issuer: base, site });
+    server.on("request", nodeListener(gateway.handler));
+    const system = { account: null, via: "system", viaId: null } as const;
+    for (const [email, role] of [
+      ["sam@example.org", "admin"],
+      ["kim@example.org", "person"],
+    ] as const) {
+      const account = await gateway.accounts.create(system, { email, name: "Demo", role });
+      await gateway.password.setPassword(system, account.id, `demo-password-${role}`);
+    }
+  });
+  afterEach(async () => {
+    await new Promise<void>((done) => server.close(() => done()));
+    rmSync(site, { recursive: true, force: true });
+  });
+
+  async function signIn(email: string, password: string): Promise<string> {
+    const res = await fetch(`${base}/signin`, {
+      method: "POST",
+      redirect: "manual",
+      headers: { "content-type": "application/x-www-form-urlencoded", origin: base },
+      body: new URLSearchParams({ email, password, next: "/" }).toString(),
+    });
+    return res.headers.get("set-cookie")!.split(";")[0]!;
+  }
+
+  it("sends people without a session to the sign-in, and refuses the JSON routes", async () => {
+    const page = await fetch(`${base}/workbench/packages`, { redirect: "manual" });
+    expect(page.status).toBe(303);
+    expect(page.headers.get("location")).toBe(
+      `/signin?next=${encodeURIComponent("/workbench/packages")}`,
+    );
+    expect((await fetch(`${base}/api/workbench/frame`)).status).toBe(401);
+    expect((await fetch(`${base}/api/workbench/packages`)).status).toBe(401);
+    expect((await fetch(`${base}/api/rights`)).status).toBe(401);
+  });
+
+  it("leads the admin from the start to the Workbench and serves the page", async () => {
+    const cookie = await signIn("sam@example.org", "demo-password-admin");
+    const home = await fetch(`${base}/`, { redirect: "manual", headers: { cookie } });
+    expect(home.headers.get("location")).toBe("/workbench");
+    const page = await fetch(`${base}/workbench/rights`, { headers: { cookie } });
+    expect(page.status).toBe(200);
+    expect(await page.text()).toContain("<title>Workbench</title>");
+    const asset = await fetch(`${base}/workbench/assets/app.js`);
+    expect(asset.headers.get("content-type")).toContain("text/javascript");
+    expect((await fetch(`${base}/workbench/assets/missing.js`)).status).toBe(404);
+    expect((await fetch(`${base}/workbench/assets/..%2f..%2fetc%2fpasswd`)).status).toBe(404);
+  });
+
+  it("gives the admin packages and the rights matrix with the gateway's tool", async () => {
+    const cookie = await signIn("sam@example.org", "demo-password-admin");
+    const frame = (await (
+      await fetch(`${base}/api/workbench/frame`, { headers: { cookie } })
+    ).json()) as {
+      managed: unknown;
+    };
+    expect(frame.managed).toBeNull();
+    const packages = await fetch(`${base}/api/workbench/packages`, { headers: { cookie } });
+    expect(packages.status).toBe(200);
+    expect((await packages.json()) as { installed: unknown[] }).toMatchObject({ installed: [] });
+    const rights = (await (await fetch(`${base}/api/rights`, { headers: { cookie } })).json()) as {
+      connectionDefault: string;
+      rows: { name: string }[];
+    };
+    expect(rights.connectionDefault).toBe("read");
+    expect(rights.rows.map((r) => r.name)).toContain("custoshome.gateway.status");
+  });
+
+  it("refuses the Workbench to people without admin rights", async () => {
+    const cookie = await signIn("kim@example.org", "demo-password-person");
+    expect((await fetch(`${base}/api/workbench/packages`, { headers: { cookie } })).status).toBe(
+      401,
+    );
+    expect((await fetch(`${base}/api/rights`, { headers: { cookie } })).status).not.toBe(200);
+  });
+
+  it("refuses changes sent from another site", async () => {
+    const cookie = await signIn("sam@example.org", "demo-password-admin");
+    const res = await fetch(`${base}/api/rights`, {
+      method: "PUT",
+      headers: { cookie, origin: "https://other.example.org", "content-type": "application/json" },
+      body: JSON.stringify({
+        changes: [{ column: "connection-default", row: "custoshome", level: "write" }],
+      }),
+    });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "other-origin" });
+  });
+});

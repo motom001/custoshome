@@ -5,3 +5,4 @@ node_modules
 .custoshome-data
 docs
 *.md
+gateway/web/dist

@@ -22,6 +22,13 @@ CustosHome läuft als ein Container neben einem [Socket-Proxy](https://github.co
 
 5. Füge in claude.ai einen eigenen Connector mit der Adresse `https://custoshome.example.org/mcp` hinzu und melde dich an. Eine neue Verbindung darf nur lesen.
 
+## Docker anbinden
+
+1. Melde dich unter `https://custoshome.example.org/workbench` an und öffne **Systeme**.
+2. Installiere das Paket `docker`. Solange der Katalog von [custoshome-registry](https://github.com/motom001/custoshome-registry) noch nicht signiert und veröffentlicht ist, nimm **Paketdatei hochladen** mit einem dort gebauten Archiv (`npx basis-registry catalogue` schreibt `site/archives/docker-<version>.zip`). Die Vorschau zeigt, was sein Code darf; nach deiner Bestätigung wird installiert.
+3. Trag unter **Einstellungen** des Pakets den Socket-Proxy ein, `http://docker-proxy:2375`, und bestätige die Adresse.
+4. Claude sieht jetzt `docker_containers_list`, `docker_containers_inspect`, `docker_containers_logs`, `docker_images_list` und `docker_system_info`, alle nur lesend. Wer sie nutzen darf, legst du unter **Rechte** fest.
+
 ## Was die Compose-Datei tut
 
 | Einstellung                                        | Warum                                                                   |
