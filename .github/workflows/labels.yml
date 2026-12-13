@@ -1,0 +1,48 @@
+name: Labels
+
+# Syncs .github/labels.yml to the repository labels with the script of basis-app (no copy here).
+# Change labels in that file, not in the UI.
+on:
+  push:
+    branches: [main]
+    paths: [.github/labels.yml]
+  pull_request:
+    paths: [.github/labels.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sync:
+    name: Sync labels
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The sync script of basis-app
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: motom001/basis-app
+          path: basis
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Our labels for the script
+        run: mkdir -p basis/.github && cp .github/labels.yml basis/.github/labels.yml
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Sync (dry run on pull requests)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: node basis/scripts/sync-labels.mjs ${{ github.event_name == 'pull_request' && '--dry-run' || '' }}
