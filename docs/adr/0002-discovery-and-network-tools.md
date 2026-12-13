@@ -116,6 +116,8 @@ A new area in the Workbench, under "Build": the matcher calls the finders (at st
 
 New findings appear only here and as a count on the overview, never in a package's list of instances. A package's page lists only its instances; one that came from a finding says where it was found.
 
+The mockup shows one entry per package in the menu only for clicking through. In the app, packages stay one area of the three-column frame: the middle column lists all packages, the right one shows the chosen package with its instances.
+
 Before the first finder is installed the page offers `docker` (if the socket is mounted) and `network_discovery`.
 
 ### 6. Container and network

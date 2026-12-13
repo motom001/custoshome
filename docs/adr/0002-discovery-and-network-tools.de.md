@@ -116,6 +116,8 @@ Ein neuer Bereich in der Werkbank unter „Aufbauen“: Der Abgleich ruft die Fi
 
 Neue Funde stehen nur hier und als Zahl auf der Übersicht, nie in der Instanzliste eines Pakets. Die Seite eines Pakets zeigt nur seine Instanzen; eine, die aus einem Fund entstand, sagt, wo sie gefunden wurde.
 
+Das Mockup zeigt je Paket einen Menüeintrag nur zum Durchklicken. In der App bleiben Pakete ein Bereich des Dreispalten-Rahmens: Die mittlere Spalte listet alle Pakete, die rechte zeigt das gewählte Paket mit seinen Instanzen.
+
 Bevor der erste Finder installiert ist, bietet die Seite `docker` (wenn der Socket gemountet ist) und `network_discovery` an.
 
 ### 6. Container und Netzwerk
