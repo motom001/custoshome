@@ -11,6 +11,8 @@
  * routes need the right of `packages`, since setting up a finding installs a package and adds a connection.
  */
 export const WORKBENCH_BASE = "/workbench";
+/** "My account": `MyAccount` of basis-app in the same page, `/account/<group>/<item>`. */
+export const ACCOUNT_BASE = "/account";
 export const GROUPS = ["build", "accounts", "data", "settings", "maintenance"] as const;
 export const AREAS = [
   { path: "packages", group: "build", middle: true, onTheGo: 1, sensitive: true },

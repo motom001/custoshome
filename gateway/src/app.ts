@@ -165,6 +165,7 @@ export function createGateway(options: {
     rights,
     packages,
     issuer,
+    account: { accounts, passwords: password, secondFactor, links },
     ...(options.site ? { site: options.site } : {}),
   });
 

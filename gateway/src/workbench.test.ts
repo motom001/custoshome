@@ -103,6 +103,28 @@ describe("the Workbench of CustosHome", () => {
     expect((await fetch(`${base}/api/rights`, { headers: { cookie } })).status).not.toBe(200);
   });
 
+  it("serves my account to everyone signed in, the page and its JSON routes", async () => {
+    expect((await fetch(`${base}/api/account`)).status).toBe(401);
+    expect((await fetch(`${base}/account`, { redirect: "manual" })).status).toBe(303);
+    const cookie = await signIn("kim@example.org", "demo-password-person");
+    const page = await fetch(`${base}/account/security/password`, { headers: { cookie } });
+    expect(await page.text()).toContain("<title>Workbench</title>");
+    const me = await fetch(`${base}/api/account`, { headers: { cookie } });
+    expect(me.status).toBe(200);
+    expect(((await me.json()) as { account: { email: string } }).account.email).toBe(
+      "kim@example.org",
+    );
+    const renamed = await fetch(`${base}/api/account`, {
+      method: "PATCH",
+      headers: { cookie, origin: base, "content-type": "application/json" },
+      body: JSON.stringify({ name: "Kim" }),
+    });
+    expect(renamed.status).toBe(200);
+    // Setting up the second factor stays a page of the server.
+    const setup = await fetch(`${base}/account/second-factor`, { headers: { cookie } });
+    expect(await setup.text()).not.toContain("<title>Workbench</title>");
+  });
+
   it("refuses changes sent from another site", async () => {
     const cookie = await signIn("sam@example.org", "demo-password-admin");
     const res = await fetch(`${base}/api/rights`, {

@@ -1,11 +1,12 @@
 /**
- * The look check (#50): starts CustosHome as on the first start and walks setup page, password page, sign-in and
- * Workbench in a real browser, light and dark. Fails when a page lacks its styles:
+ * The look check (#50): starts CustosHome as on the first start and walks setup page, password page, sign-in,
+ * Workbench and "My account" (#58) in a real browser, light and dark. Fails when a page lacks its styles:
  *
  *   - a style sheet does not load,
  *   - the text does not use the font of the basis-app tokens (`--ba-font`), so the browser's serif fallback shows,
  *   - heading, text or an input is hard to read on its background (contrast below 4.5:1),
- *   - the Workbench has no AppBar of basis-app,
+ *   - the Workbench or "My account" has no AppBar of basis-app,
+ *   - "My account" does not stand in the three columns (groups, items, the chosen item),
  *   - Enter in a field does not send its form (setup, password, sign-in).
  *
  * Run: npm run build, then npm run look --workspace gateway. Screenshots go to gateway/e2e/out/ (not committed).
@@ -174,6 +175,16 @@ try {
     await p.goto(`${BASE}/workbench`);
     await p.waitForSelector("main", { timeout: 15_000 });
     await check(p, "workbench", { appBar: true });
+    await p.goto(`${BASE}/account`);
+    await p.waitForSelector(".ba-acc .ba-entry", { timeout: 15_000 });
+    const columns = await p.evaluate(
+      () =>
+        [".ba-acc__left", ".ba-acc__middle", ".ba-acc__right"].filter(
+          (c) => (document.querySelector(c) as HTMLElement | null)?.offsetParent,
+        ).length,
+    );
+    if (columns !== 3) problems.push(`account: ${String(columns)} of 3 columns show`);
+    await check(p, "account", { appBar: true });
   }
 } catch (e) {
   problems.push(`The walk stopped: ${e instanceof Error ? e.message : String(e)}`);
@@ -189,5 +200,5 @@ if (problems.length) {
   process.exit(1);
 }
 console.log(
-  `Look check passed: setup, password, sign-in and Workbench, light and dark. Screenshots: ${OUT}`,
+  `Look check passed: setup, password, sign-in, Workbench and my account, light and dark. Screenshots: ${OUT}`,
 );
