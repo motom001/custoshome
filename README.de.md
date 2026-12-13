@@ -19,14 +19,14 @@ CustosHome ist ein MCP-Server vor allen. Der Assistent verbindet sich einmal, pe
 
 ## Geplante Pakete
 
-| Paket                        | System                                             | Stand   |
-| ---------------------------- | -------------------------------------------------- | ------- |
-| `docker`                     | Docker, über einen Socket-Proxy                    | liest   |
-| `@custoshome/npm`            | Nginx Proxy Manager                                | geplant |
-| `@custoshome/omada`          | TP-Link Omada, über die Open API                   | geplant |
-| `@custoshome/ugreen`         | UGREEN NAS                                         | geplant |
-| `@custoshome/home-assistant` | Home Assistant, sein MCP-Server wird durchgereicht | geplant |
-| `@custoshome/homey`          | Homey, sein MCP-Server wird durchgereicht          | geplant |
+| Paket                | System                                             | Stand        |
+| -------------------- | -------------------------------------------------- | ------------ |
+| `docker`             | Docker, über einen Socket-Proxy                    | liest        |
+| `@custoshome/npm`    | Nginx Proxy Manager                                | geplant      |
+| `@custoshome/omada`  | TP-Link Omada, über die Open API                   | geplant      |
+| `@custoshome/ugreen` | UGREEN NAS                                         | geplant      |
+| `home_assistant`     | Home Assistant, sein MCP-Server wird durchgereicht | reicht durch |
+| `@custoshome/homey`  | Homey, sein MCP-Server wird durchgereicht          | geplant      |
 
 Die Paketnamen können sich noch ändern.
 

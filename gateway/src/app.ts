@@ -65,6 +65,8 @@ export function createGateway(options: {
   /** Folder of the built Workbench page; without it only its JSON routes answer. */
   site?: string;
   logger?: Logger;
+  /** For tests: the fetch of the MCP client towards upstream servers (Home Assistant …). */
+  fetch?: typeof fetch;
   clock?: () => number;
 }): Gateway {
   const { store, key, issuer } = options;
@@ -119,11 +121,23 @@ export function createGateway(options: {
       kind: "read",
       run: async () => {
         const installed = await packages.manager.installed();
+        const upstream = new Map(packages.upstreams.list().map((u) => [u.id, u.state]));
+        const line = (p: { id: string; name: string; version: string }) => {
+          const u = upstream.get(p.id);
+          const state = !u
+            ? ""
+            : u.state === "connected"
+              ? ` (connected, ${u.tools} tools)`
+              : u.state === "not-set-up"
+                ? " (not set up yet: address and token missing)"
+                : " (not reachable, trying again every minute)";
+          return `${p.name} ${p.version}${state}`;
+        };
         return [
           `${NAME} ${VERSION}`,
           installed.length === 0
             ? "Connected systems: none yet. The admin installs a package per system in the Workbench."
-            : `Connected systems: ${installed.map((p) => `${p.name} ${p.version}`).join(", ")}.`,
+            : `Connected systems: ${installed.map(line).join(", ")}.`,
         ].join("\n");
       },
     },
@@ -137,6 +151,7 @@ export function createGateway(options: {
     tools,
     blobs: options.blobs ?? memoryBlobs(),
     ...(options.logger ? { logger: options.logger } : {}),
+    ...(options.fetch ? { fetch: options.fetch } : {}),
   });
   const workbench = workbenchRoutes({
     store,
