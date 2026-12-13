@@ -10,6 +10,7 @@ import {
   sqliteStore,
 } from "@basis-app/server";
 import { NAME, createGateway } from "./app.ts";
+import { startDockerBridge } from "./docker-socket.ts";
 import { folderBlobs } from "./packages.ts";
 
 /**
@@ -22,6 +23,8 @@ import { folderBlobs } from "./packages.ts";
  *   DATA_DIR     default ./.custoshome-data
  *   TRUST_PROXY  default auto (see @basis-app/server)
  *   SITE_DIR     the built Workbench page; default ../web/dist
+ *   DOCKER_SOCKET  only without the socket proxy: the mounted Docker socket; CustosHome then passes a fixed list of
+ *                reading requests on at http://127.0.0.1:2375 (DOCKER_BRIDGE_PORT), the address for the docker package
  * Emergency access: write EMERGENCY_ACCESS into DATA_DIR/RESCUE, and the one-time link appears in that file.
  */
 const port = Number(process.env.PORT ?? 3000);
@@ -44,6 +47,16 @@ const publicUrl = process.env.PUBLIC_URL?.trim();
 const site = process.env.SITE_DIR ?? new URL("../web/dist", import.meta.url).pathname;
 if (!existsSync(site)) console.warn(`No Workbench page in ${site}: run npm run build first.`);
 const issuer = (publicUrl || `http://localhost:${port}`).replace(/\/+$/u, "");
+
+// Without the socket proxy: the read-only bridge to the mounted socket (#32).
+const dockerSocket = process.env.DOCKER_SOCKET?.trim();
+if (dockerSocket) {
+  const bridge = await startDockerBridge({
+    socket: dockerSocket,
+    port: Number(process.env.DOCKER_BRIDGE_PORT ?? 2375),
+  });
+  console.log(`Docker, reading only, for the docker package at ${bridge.url}`);
+}
 
 startup.step("database");
 const store = sqliteStore({ path: join(dir, "custoshome.db") });

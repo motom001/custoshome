@@ -29,6 +29,20 @@ CustosHome runs as one container next to a [socket proxy](https://github.com/Tec
 3. Under **Settings** of the package enter the socket proxy, `http://docker-proxy:2375`, and confirm the address.
 4. Claude now sees `docker_containers_list`, `docker_containers_inspect`, `docker_containers_logs`, `docker_images_list` and `docker_system_info`, all reading. Who may use them is set under **Rights**.
 
+## Without the socket proxy
+
+If you would rather not run the socket proxy, [`docker-compose.socket.yml`](../docker-compose.socket.yml) mounts the Docker socket into CustosHome itself. CustosHome then passes on only a fixed list of reading requests (GET of containers, their logs and stats without streaming, images, volumes, networks, info and version) at `http://127.0.0.1:2375` inside its container, and refuses everything else before it reaches the socket.
+
+```sh
+DOCKER_GID=$(stat -c %g /var/run/docker.sock) \
+PUBLIC_URL=https://custoshome.example.org ADMIN_EMAIL=admin@example.org \
+docker compose -f docker-compose.socket.yml up -d
+```
+
+In the docker package enter `http://127.0.0.1:2375` instead of `http://docker-proxy:2375`.
+
+**Be clear about what this means.** `:ro` on the socket does not make the Docker API read-only: whoever can open the socket can start a container with the host's disk mounted, which is root on the host. In this setup the reading list of CustosHome is the only guard; a mistake in CustosHome would be root on your server or NAS. With the socket proxy a second program has to fail as well. The proxy setup stays the recommended one; both can be combined (proxy, and CustosHome's list in front of it).
+
 ## Connect Home Assistant
 
 1. In Home Assistant add the integration **Model Context Protocol Server** and choose its tools. Create a long-lived access token (profile, Security), best for an own user with only the rights the assistant needs.
