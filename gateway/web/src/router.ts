@@ -1,9 +1,9 @@
 /**
- * Links inside the Workbench open without loading the page again; the back button follows. Other links (sign-in,
- * account) load as usual.
+ * Links inside the Workbench and "My account" open without loading the page again; the back button follows. Other
+ * links (sign-in, setting up the second factor) load as usual.
  */
 import { useSyncExternalStore } from "react";
-import { WORKBENCH_BASE } from "../../src/areas.ts";
+import { ACCOUNT_BASE, WORKBENCH_BASE } from "../../src/areas.ts";
 
 const listeners = new Set<() => void>();
 let where = { pathname: location.pathname, search: location.search };
@@ -38,7 +38,9 @@ export function startRouter() {
     if (!(link instanceof HTMLAnchorElement) || link.target || link.hasAttribute("download"))
       return;
     const url = new URL(link.href);
-    const inside = url.pathname === WORKBENCH_BASE || url.pathname.startsWith(`${WORKBENCH_BASE}/`);
+    const under = (base: string) => url.pathname === base || url.pathname.startsWith(`${base}/`);
+    const inside =
+      under(WORKBENCH_BASE) || (under(ACCOUNT_BASE) && !under(`${ACCOUNT_BASE}/second-factor`));
     if (url.origin !== location.origin || !inside) return;
     event.preventDefault();
     go(url.pathname + url.search);

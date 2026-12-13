@@ -9,6 +9,8 @@
  * - `rights`: the rights matrix, connections in the columns, systems with their groups and tools in the rows (#6).
  */
 export const WORKBENCH_BASE = "/workbench";
+/** "My account": `MyAccount` of basis-app in the same page, `/account/<group>/<item>`. */
+export const ACCOUNT_BASE = "/account";
 export const GROUPS = ["build", "accounts", "data", "settings", "maintenance"] as const;
 export const AREAS = [
   { path: "found", group: "build", middle: true },
