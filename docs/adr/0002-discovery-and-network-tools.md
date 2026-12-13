@@ -10,7 +10,7 @@
 
 Today the owner installs CustosHome, opens the catalogue and has to know which packages fit the home. The owner's picture: CustosHome starts, looks around, and offers what it found. "I found a Docker host. Install the Docker package?" Once Docker is installed, it reads the containers and goes on: "I found an Ablago container and Nginx Proxy Manager. Install those packages too?" Each package says by itself how it can be recognised.
 
-The same tools that look around are useful to the assistant directly: "Which mDNS services do you see?", "Ping 192.168.1.1 to .50", "Which ports are open on the NAS?", "When does the certificate of the mail server run out?"
+The same tools that look around are useful to the assistant directly: "Which mDNS services do you see?", "Ping 192.168.1.1 to .50", "Which ports are open on the NAS?", "When does the certificate of the mail server run out?", "Does AdGuard still block ads?"
 
 Two limits from the owner:
 
@@ -27,7 +27,7 @@ All names and addresses in this document are made up.
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **basis-app**           | **Nothing new.** Everything needed is already there: content kinds an app declares, the `key`/`name` of contents in the signed catalogue, the host function `api` (a package calls the app's own API with the rights confirmed at install), tool kinds, the log. |
 | **CustosHome gateway**  | The probes (mDNS/SSDP listener, ping, TCP connect, TLS with STARTTLS) as a module `gateway/src/network/`, behind CustosHome's own API, guarded by a fence (decision 4). The matcher and the page "Found".                                                        |
-| **custoshome-registry** | Three small tool packages (decision 3), and a file `contents/discovery.yaml` in every system package that can be recognised.                                                                                                                                     |
+| **custoshome-registry** | Four small tool packages (decision 3), and a file `contents/discovery.yaml` in every system package that can be recognised.                                                                                                                                      |
 
 If a second app ever needs the probes, the module moves into its own npm package (`@custoshome/netprobe`), still outside basis-app.
 
@@ -65,7 +65,7 @@ A new content kind `discovery` of CustosHome (`registry.yaml`: `kinds: [mcpUpstr
 
 The build of basis-app already copies `key` and `name` of every content item into the signed catalogue (`defaultContentNames`). So CustosHome can match against **every** package of the catalogue, installed or not, without a new field in the manifest schema. `values` holds patterns for settings of the package, by their setting keys; they are filled in from the finding. A **suggestion** is then `{ package, name, values }`, for example `{ package: "hue", name: "Hue bridge 192.168.1.40", values: { address: "https://192.168.1.40" } }`. This is the same shape the planned instances of a package take (basis-app #233): "Install" or, if the package is installed, "Add as new instance" opens the form with these values. An address that is already in an instance counts as known and is not offered again.
 
-### 3. Finders are packages; three of them are tools
+### 3. Finders are packages; four of them are tools
 
 A **finder** is any installed package with the read tool `<package>.discovery.findings`. It answers a list in one shape:
 
@@ -83,22 +83,24 @@ A **finder** is any installed package with the read tool `<package>.discovery.fi
 
 The `docker` package gets this tool (containers and their images), later `omada` and `adguard_home` (clients and MAC addresses). This is how the chain works: a newly installed package can be a finder itself.
 
-Three new packages, each optional, each with its own tools for the assistant:
+Four new packages, each optional, each with its own tools for the assistant:
 
-| Package             | Tools                                                                                     | Rights of its code |
-| ------------------- | ----------------------------------------------------------------------------------------- | ------------------ |
-| `network_discovery` | `mdns.list`, `ssdp.list`, `discovery.findings`                                            | `network.listen`   |
-| `network_scan`      | `hosts.ping` (range), `ports.check` (host, ports), `http.identify` (host, port)           | `network.scan`     |
-| `tls_check`         | `certificate.check` (host, port, protocol: https, smtp, imap, pop3, ftp, ldap, plain TLS) | `network.tls`      |
+| Package             | Tools                                                                                                                                                                                                                               | Rights of its code |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| `network_discovery` | `mdns.list`, `ssdp.list`, `discovery.findings`                                                                                                                                                                                      | `network.listen`   |
+| `network_scan`      | `hosts.ping` (range), `ports.check` (host, ports), `http.identify` (host, port)                                                                                                                                                     | `network.scan`     |
+| `tls_check`         | `certificate.check` (host, port, protocol: https, smtp, imap, pop3, ftp, ldap, plain TLS)                                                                                                                                           | `network.tls`      |
+| `dns_check`         | `dns.query` (name, type A, AAAA, CNAME, MX, TXT, PTR, SRV, CAA; server; transport udp, tcp, DoT, DoH), `dns.compare` (one name against several servers), `adblock.test` (a list of known ad and tracker domains against one server) | `network.dns`      |
 
-The package code is small WebAssembly that calls CustosHome's API with `api` (for example `POST /network/ping`) and shapes the answer. CustosHome declares the three rights in `registry.yaml` (`code.rights`, empty today) and answers `api` itself (today a fixed 404 in `gateway/src/packages.ts`). The rights are shown and confirmed at install like every right of package code. Without the package, the API answers 403 and the tools do not exist.
+The package code is small WebAssembly that calls CustosHome's API with `api` (for example `POST /network/ping`) and shapes the answer. CustosHome declares the four rights in `registry.yaml` (`code.rights`, empty today) and answers `api` itself (today a fixed 404 in `gateway/src/packages.ts`). The rights are shown and confirmed at install like every right of package code. Without the package, the API answers 403 and the tools do not exist.
 
 ### 4. The fence
 
 Everything is read-only; nothing installs or signs in by itself. In addition:
 
-- **Only the home network.** Targets must lie in a range of the package's setting "Allowed ranges", which starts with the private network CustosHome is in (for example `192.168.1.0/24`). Only RFC 1918, link-local and ULA ranges can be added. `tls_check` may also check host names the owner lists (the own public domain).
+- **Only the home network.** Targets must lie in a range of the package's setting "Allowed ranges", which starts with the private network CustosHome is in (for example `192.168.1.0/24`). Only RFC 1918, link-local and ULA ranges can be added. `tls_check` may also check host names the owner lists (the own public domain). `dns_check` asks only DNS servers in the allowed ranges or listed by the owner (the router, AdGuard Home, the provider's resolver); the names it asks for are free, since a lookup changes nothing.
 - **Size and speed.** At most 256 addresses and 100 ports per call, 32 at a time, one scan at a time, at most 10 scans a minute, 60 seconds per call.
+- **DNS.** At most 50 names per call and 60 lookups a minute; each answer shows records, TTL, response code, time and whether the server says DNSSEC was checked (`AD` flag). `adblock.test` counts a domain as blocked when the answer is `0.0.0.0`, `::`, `NXDOMAIN` or `REFUSED`, and names which.
 - **Log.** Every call is in the log: who, which app, range, ports, counts. No answers, no banners.
 - **Rights matrix.** The tools are kind `read`. `network_scan` starts at `none` for every connected app; the owner opens it on purpose.
 - **Suggestions only.** Installing, entering access data and trusting a certificate always need the owner.
@@ -119,11 +121,11 @@ Before the first finder is installed the page offers `docker` (if the socket is 
 - **Docker:** works today through the mounted socket.
 - **mDNS and SSDP** use multicast and see nothing from a Docker bridge network. The owner chooses in `docker-compose.yml`: `network_mode: host` (the simplest, fine on a NAS) or a `macvlan` network. The page says so when `network_discovery` hears nothing.
 - **Ping** uses the unprivileged ICMP socket (`ping_group_range`, set by Docker for containers); no `NET_RAW`. Where that is closed, `hosts.ping` falls back to a TCP connect to ports 80, 443, 22 and says so.
-- **Port check and TLS** need nothing special.
+- **Port check, TLS and DNS** need nothing special; DNS over UDP and TCP port 53, DoT on 853, DoH over HTTPS.
 
 ## Mockup
 
-A clickable mockup with made-up data (German) shows the page "Found", the signs of a package and the three tool packages:
+A clickable mockup with made-up data (German) shows the page "Found", the signs of a package and the four tool packages:
 
 | Found                                                         | Signs of a package                                        |
 | ------------------------------------------------------------- | --------------------------------------------------------- |
@@ -134,7 +136,7 @@ A clickable mockup with made-up data (German) shows the page "Found", the signs 
 ## Order of work, small steps
 
 1. **Signs and Docker** (about two days): content kind `discovery`, signs in `ablago`, `npm`, `adguard_home`, `home_assistant`, `jellyfin`; `docker.discovery.findings`; matcher and page "Found" with Docker only.
-2. **`tls_check`** (about one day): useful alone, needs no special network.
+2. **`tls_check` and `dns_check`** (about two days): useful alone, need no special network. `dns_check` gives a quick test that the ad blocker works.
 3. **`network_discovery`** (about two days): mDNS and SSDP, signs for `hue`, `google_cast`, `xoro_satip`, `printer`, `homey`; compose with host network.
 4. **`network_scan`** (about two days): ping, ports, HTTP title, fence settings.
 5. **MAC hints** from `omada` and `adguard_home`.
