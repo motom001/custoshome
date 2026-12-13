@@ -21,7 +21,7 @@ CustosHome is one MCP server in front of all of them. The assistant connects onc
 
 | Package              | System                                         | Status         |
 | -------------------- | ---------------------------------------------- | -------------- |
-| `docker`             | Docker, through a socket proxy                 | reads          |
+| `docker`             | Docker, through the mounted socket             | reads          |
 | `@custoshome/npm`    | Nginx Proxy Manager                            | planned        |
 | `@custoshome/omada`  | TP-Link Omada, through the Open API            | planned        |
 | `@custoshome/ugreen` | UGREEN NAS                                     | planned        |
@@ -57,7 +57,7 @@ After signing in you land in the Workbench: **Systems** installs packages, **Rig
 
 ![Rights matrix: connections in the columns, systems in the rows](docs/screenshots/workbench-rights-en.png)
 
-With Docker and a read-only socket proxy: [docs/deploy.md](docs/deploy.md).
+As one container with Docker: [docs/deploy.md](docs/deploy.md).
 
 ## Rules
 

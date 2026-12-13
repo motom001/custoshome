@@ -29,7 +29,7 @@ afterAll(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-describe("Docker bridge without a socket proxy", () => {
+describe("Docker bridge to the mounted socket", () => {
   it("passes the reading requests of the docker package", async () => {
     const r = await fetch(`${url}/containers/json?all=1`);
     expect(r.status).toBe(200);

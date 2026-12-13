@@ -21,7 +21,7 @@ CustosHome ist ein MCP-Server vor allen. Der Assistent verbindet sich einmal, pe
 
 | Paket                | System                                             | Stand        |
 | -------------------- | -------------------------------------------------- | ------------ |
-| `docker`             | Docker, über einen Socket-Proxy                    | liest        |
+| `docker`             | Docker, über den gemounteten Socket                | liest        |
 | `@custoshome/npm`    | Nginx Proxy Manager                                | geplant      |
 | `@custoshome/omada`  | TP-Link Omada, über die Open API                   | geplant      |
 | `@custoshome/ugreen` | UGREEN NAS                                         | geplant      |
@@ -57,7 +57,7 @@ Nach der Anmeldung landest du in der Werkbank: Unter **Systeme** installierst du
 
 ![Rechte-Matrix: Verbindungen in den Spalten, Systeme in den Zeilen](docs/screenshots/workbench-rights-de.png)
 
-Mit Docker und einem lesenden Socket-Proxy: [docs/deploy.de.md](docs/deploy.de.md).
+Als ein Container mit Docker: [docs/deploy.de.md](docs/deploy.de.md).
 
 ## Regeln
 

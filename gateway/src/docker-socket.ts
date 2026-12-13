@@ -1,5 +1,5 @@
 /**
- * A read-only bridge to the Docker socket, for running CustosHome without a socket proxy (#32).
+ * A read-only bridge to the Docker socket, so CustosHome runs as one container (#32).
  *
  * Package code reaches systems only over HTTP, never a Unix socket. When CustosHome gets the Docker socket mounted
  * (DOCKER_SOCKET), this bridge listens on 127.0.0.1 inside the container and passes on exactly the reading requests
@@ -7,8 +7,7 @@
  * without touching the socket.
  *
  * Mounting the socket with `:ro` does not make the Docker API read-only: whoever can open the socket can start
- * containers. This list is the only guard in this setup; a mistake in CustosHome would be root on the host. The
- * socket proxy stays the safer setup (docs/deploy.md).
+ * containers. This list is the guard; a mistake here would be root on the host (docs/deploy.md, "Docker socket").
  */
 import {
   type IncomingMessage,

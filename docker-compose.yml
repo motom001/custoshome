@@ -1,9 +1,16 @@
-# CustosHome with Docker (#4). Made-up example values only.
+# CustosHome with Docker (#4, #32): one container. Made-up example values only.
 #
-#   PUBLIC_URL=https://custoshome.example.org ADMIN_EMAIL=admin@example.org docker compose up -d
+#   DOCKER_GID=$(stat -c %g /var/run/docker.sock) \
+#   PUBLIC_URL=https://custoshome.example.org ADMIN_EMAIL=admin@example.org \
+#   docker compose up -d
 #
 # Put your reverse proxy in front of port 3000 (https is needed for claude.ai). On the first start the log shows a
 # link to set the admin password: docker compose logs custoshome
+#
+# CustosHome gets the Docker socket and passes only a fixed list of reading requests on, at http://127.0.0.1:2375
+# inside its container. The docker package uses it by itself; nothing to enter. ":ro" on the socket does NOT make the
+# Docker API read-only; the reading list of CustosHome is the guard (docs/deploy.md, "Docker socket").
+# Without Docker in CustosHome: leave out the socket line, DOCKER_SOCKET and group_add.
 # Steps: docs/deploy.md / docs/deploy.de.md.
 
 services:
@@ -14,40 +21,19 @@ services:
     environment:
       PUBLIC_URL: ${PUBLIC_URL:-}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
-      # Docker only through the proxy below, never the socket itself.
-      DOCKER_HOST: tcp://docker-proxy:2375
+      DOCKER_SOCKET: /var/run/docker.sock
     ports:
       # Only on this host: your reverse proxy forwards to it.
       - "127.0.0.1:${CUSTOSHOME_PORT:-3000}:3000"
     volumes:
       - custoshome-data:/data
-    networks: [default, docker]
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    # The group that owns the socket on this host, so the unprivileged user of CustosHome may open it.
+    group_add: ["${DOCKER_GID:?set DOCKER_GID to the group of /var/run/docker.sock}"]
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-
-  docker-proxy:
-    # Answers only the read-only parts of the Docker API that are switched on; everything else is refused.
-    image: tecnativa/docker-socket-proxy:3.4
-    restart: unless-stopped
-    environment:
-      CONTAINERS: 1
-      IMAGES: 1
-      INFO: 1
-      NETWORKS: 1
-      VOLUMES: 1
-      POST: 0
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-    networks: [docker]
-    read_only: true
-    tmpfs: [/run]
-
-networks:
-  # Only CustosHome reaches the proxy; the proxy reaches nothing outside.
-  docker:
-    internal: true
 
 volumes:
   custoshome-data:

@@ -11,7 +11,7 @@ import {
 } from "@basis-app/server";
 import { NAME, createGateway } from "./app.ts";
 import { startDockerBridge } from "./docker-socket.ts";
-import { folderBlobs } from "./packages.ts";
+import { type LocalServices, folderBlobs } from "./packages.ts";
 
 /**
  * Starts CustosHome. Settings come from the environment:
@@ -23,8 +23,9 @@ import { folderBlobs } from "./packages.ts";
  *   DATA_DIR     default ./.custoshome-data
  *   TRUST_PROXY  default auto (see @basis-app/server)
  *   SITE_DIR     the built Workbench page; default ../web/dist
- *   DOCKER_SOCKET  only without the socket proxy: the mounted Docker socket; CustosHome then passes a fixed list of
- *                reading requests on at http://127.0.0.1:2375 (DOCKER_BRIDGE_PORT), the address for the docker package
+ *   DOCKER_SOCKET  the mounted Docker socket; CustosHome passes only a fixed list of reading requests on, at
+ *                http://127.0.0.1:2375 inside the container (DOCKER_BRIDGE_PORT). The docker package uses it when its
+ *                address setting is empty.
  * Emergency access: write EMERGENCY_ACCESS into DATA_DIR/RESCUE, and the one-time link appears in that file.
  */
 const port = Number(process.env.PORT ?? 3000);
@@ -48,13 +49,16 @@ const site = process.env.SITE_DIR ?? new URL("../web/dist", import.meta.url).pat
 if (!existsSync(site)) console.warn(`No Workbench page in ${site}: run npm run build first.`);
 const issuer = (publicUrl || `http://localhost:${port}`).replace(/\/+$/u, "");
 
-// Without the socket proxy: the read-only bridge to the mounted socket (#32).
+// The mounted Docker socket, behind the reading list of CustosHome (#32). The docker package finds it without an
+// address in its settings.
 const dockerSocket = process.env.DOCKER_SOCKET?.trim();
+const local: LocalServices = {};
 if (dockerSocket) {
   const bridge = await startDockerBridge({
     socket: dockerSocket,
     port: Number(process.env.DOCKER_BRIDGE_PORT ?? 2375),
   });
+  local.docker = { setting: "proxy", url: bridge.url };
   console.log(`Docker, reading only, for the docker package at ${bridge.url}`);
 }
 
@@ -66,6 +70,7 @@ const gateway = createGateway({
   issuer,
   rescueFile: join(dir, "RESCUE"),
   blobs: folderBlobs(join(dir, "packages")),
+  local,
   ...(existsSync(site) ? { site } : {}),
 });
 gateway.rescue?.start();

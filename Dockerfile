@@ -1,5 +1,5 @@
 # CustosHome as an image (#4). Build from the repository root: docker build -t custoshome .
-# Run it with docker-compose.yml: CustosHome never sees the Docker socket, only a read-only socket proxy.
+# Run it with docker-compose.yml: one container; Docker only through its reading list of the mounted socket (#32).
 
 FROM node:24-alpine AS build
 WORKDIR /app
