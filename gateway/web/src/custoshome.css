@@ -20,53 +20,28 @@ body {
   min-height: 0;
 }
 
-/* The page "Found" (ADR 0002). */
+/* The area "Found" (ADR 0002): list and page come from @basis-app/ui; only quiet lines and the copy row are own. */
 .ch-found__quiet {
   color: var(--ba-muted, #4b5565);
-  margin: var(--ba-space-1, 4px) 0;
+  margin: var(--ba-space-2, 8px) 0;
 }
-.ch-found__grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
-  gap: var(--ba-space-3, 12px);
-  margin-bottom: var(--ba-space-4, 16px);
-}
-.ch-found__card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ba-space-1, 4px);
-}
-.ch-found__head {
-  display: flex;
-  justify-content: space-between;
+.ch-found__value {
+  display: inline-flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: var(--ba-space-2, 8px);
-}
-.ch-found__line,
-.ch-found__values {
-  margin: 0;
   overflow-wrap: anywhere;
 }
-.ch-found__values {
+.ch-found-page {
   display: flex;
   flex-direction: column;
+  align-items: stretch;
+  gap: var(--ba-space-4, 16px);
 }
-.ch-found__list {
-  padding-left: var(--ba-space-4, 16px);
+.ch-found-page > * {
+  margin-top: 0;
+  margin-bottom: 0;
 }
-.ch-found__action {
-  display: inline-flex;
-  align-items: center;
-  min-height: 40px;
-  padding: 0 var(--ba-space-3, 12px);
-  border-radius: var(--ba-radius, 8px);
-  background: var(--ba-accent, #1d4e89);
-  color: var(--ba-accent-ink, #fff);
-  font-size: 0.95em;
-  font-weight: 600;
-  text-decoration: none;
-}
-.ch-found__action:focus-visible {
-  outline: 3px solid var(--ba-accent, #7aa7e0);
-  outline-offset: 2px;
+.ch-found-page .ch-found__quiet {
+  margin: 0;
 }
