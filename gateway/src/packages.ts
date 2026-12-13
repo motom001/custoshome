@@ -79,7 +79,7 @@ export type LocalServices = Record<string, { setting: string; url: string }>;
  * Fills in local services (#32): an empty address setting of such a package becomes the local address, and that
  * address counts as confirmed. An address the admin entered always wins.
  */
-export function useLocalServices(runner: PackageRunner, local: LocalServices): void {
+export function connectLocalServices(runner: PackageRunner, local: LocalServices): void {
   const filled = (id: string, values: Record<string, unknown>) => {
     const l = Object.hasOwn(local, id) ? local[id] : undefined;
     const v = l ? values[l.setting] : undefined;
@@ -144,7 +144,7 @@ export function createPackages(options: {
     store,
     logger,
   });
-  if (options.local) useLocalServices(runner, options.local);
+  if (options.local) connectLocalServices(runner, options.local);
   runner.onTools(
     toolSync<PackageToolHandle>({
       add: (tool) => options.tools.add(mcpTool(tool)),
@@ -153,6 +153,7 @@ export function createPackages(options: {
   );
   const catalogues = new Catalogues({ store, logger, app });
   // Pass-through packages (Home Assistant …) bring the content kind `mcpUpstream`; CustosHome connects to them.
+  // oxlint-disable-next-line prefer-const -- set below, after the manager that may already ask for its kinds
   let upstreams: Upstreams | undefined;
   const manager = new PackageManager({
     contents: { kinds: () => (upstreams ? [upstreams.kind()] : []) },

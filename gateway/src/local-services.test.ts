@@ -1,8 +1,8 @@
 import type { PackageRunner, RunnablePackage } from "@basis-app/packages";
 import { describe, expect, it } from "vitest";
-import { useLocalServices } from "./packages.ts";
+import { connectLocalServices } from "./packages.ts";
 
-/** Only the two methods useLocalServices wraps, recording what reaches them. */
+/** Only the two methods connectLocalServices wraps, recording what reaches them. */
 function fakeRunner() {
   const seen: {
     read?: (id: string) => Promise<Record<string, unknown>>;
@@ -35,7 +35,7 @@ describe("local services (#32)", () => {
 
   it("gives the docker package the mounted socket when its address is empty", async () => {
     const { runner, seen } = fakeRunner();
-    useLocalServices(runner, local);
+    connectLocalServices(runner, local);
     runner.useSettings(async () => ({ proxy: "" }));
     expect(await seen.read!("docker")).toEqual({ proxy: "http://127.0.0.1:2375" });
     await runner.load([pkg("docker"), pkg("omada")]);
@@ -45,7 +45,7 @@ describe("local services (#32)", () => {
 
   it("keeps an address the admin entered, and leaves other packages alone", async () => {
     const { runner, seen } = fakeRunner();
-    useLocalServices(runner, local);
+    connectLocalServices(runner, local);
     runner.useSettings(async () => ({ proxy: "http://192.168.1.20:2375" }));
     expect(await seen.read!("docker")).toEqual({ proxy: "http://192.168.1.20:2375" });
     expect(await seen.read!("omada")).toEqual({ proxy: "http://192.168.1.20:2375" });
