@@ -15,6 +15,8 @@ import {
   patternPort,
   privateAddress,
   rankPorts,
+  sameService,
+  addressOf,
   readFindings,
 } from "./discovery.ts";
 
@@ -361,6 +363,29 @@ describe("Discovery", () => {
     settings.ablago = { address: "http://172.18.0.1:8080" };
     expect((await discovery.view()).suggested.map((s) => s.package)).toEqual(["npm"]);
     expect(runs()).toBe(1);
+  });
+
+  it("knows a finding on the Docker host from the address of the host in the home", async () => {
+    const v = await setup({
+      installed: ["docker", "ablago"],
+      settings: { ablago: { address: "http://192.168.1.30:8080/" } },
+    }).discovery.view();
+    expect(v.suggested.map((s) => s.package)).toEqual(["npm"]);
+    expect(addressOf("https://omada.example.org")).toEqual({
+      host: "omada.example.org",
+      port: 443,
+    });
+    expect(addressOf("192.168.1.30:8043")).toEqual({ host: "192.168.1.30", port: 8043 });
+    const onHost = { host: "172.18.0.1", port: 8043, kind: "published" } as const;
+    expect(sameService(onHost, "https://192.168.1.30:8043")).toBe(true);
+    expect(sameService(onHost, "https://192.168.1.30:8443")).toBe(false);
+    expect(sameService({ ...onHost, kind: "network" }, "https://192.168.1.30:8043")).toBe(false);
+    expect(
+      sameService(
+        { host: "omada.example.org", port: 443, kind: "domain" },
+        "https://OMADA.example.org/",
+      ),
+    ).toBe(true);
   });
 
   it("knocks only on private addresses", () => {

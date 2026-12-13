@@ -93,6 +93,36 @@ export function patternPort(pattern: string): number | undefined {
   return n > 0 && n < 65536 ? n : undefined;
 }
 
+/** Host and port of an address in a setting ("https://192.168.1.30:8043/", "192.168.1.30:8043"), or null. */
+export function addressOf(text: string): { host: string; port: number } | null {
+  const t = text.trim();
+  let url: URL;
+  try {
+    url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(t) ? t : `tcp://${t}`);
+  } catch {
+    return null;
+  }
+  const host = url.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  const fallback: Record<string, number> = { "http:": 80, "https:": 443, "ws:": 80, "wss:": 443 };
+  const port = url.port ? Number(url.port) : fallback[url.protocol];
+  return host && port ? { host, port } : null;
+}
+
+/**
+ * Whether a setting already points at this way to the service. The same host and port, or a domain by name. A way
+ * on the Docker host (a published port, the host's network) also counts when the setting names the same port on any
+ * private address: the host's own address in the home and the Docker gateway CustosHome sees are the same machine.
+ */
+export function sameService(c: Candidate, text: string): boolean {
+  if (text.includes(show(c))) return true;
+  const a = addressOf(text);
+  if (!a) return false;
+  if (c.kind === "domain") return a.host === c.host.toLowerCase();
+  if (a.port !== c.port) return false;
+  if (a.host === c.host.toLowerCase()) return true;
+  return (c.kind === "published" || c.kind === "host") && privateAddress(a.host);
+}
+
 /** Ports a web interface usually listens on, the likeliest first. */
 const WEB_PORTS = [80, 443, 8080, 8443, 3000, 8000, 8123, 5000, 9000, 8081, 8888];
 
@@ -560,7 +590,7 @@ export class Discovery {
           patterns.map(patternPort).filter((n): n is number => !!n),
         );
         const known = ways.find((c) =>
-          settingTexts.some((t) => t.id === p.id && t.text.includes(show(c))),
+          settingTexts.some((t) => t.id === p.id && sameService(c, t.text)),
         );
         if (known) {
           view.known.push({ package: p.id, name: p.name, where: show(known) });
