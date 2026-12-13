@@ -132,6 +132,8 @@ A clickable mockup with made-up data (German) shows the page "Found", the signs 
 | ![Page Found](../screenshots/discovery-found-de.png)          | ![Signs of Ablago](../screenshots/discovery-signs-de.png) |
 | **Network scan**                                              | **TLS check**                                             |
 | ![Network scan](../screenshots/discovery-network-scan-de.png) | ![TLS check](../screenshots/discovery-tls-check-de.png)   |
+| **DNS check with ad blocker test**                            |                                                           |
+| ![DNS check](../screenshots/discovery-dns-check-de.png)       |                                                           |
 
 ## Order of work, small steps
 

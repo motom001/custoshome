@@ -132,6 +132,8 @@ Ein klickbares Mockup mit ausgedachten Daten zeigt die Seite „Gefunden“, die
 | ![Seite Gefunden](../screenshots/discovery-found-de.png)       | ![Merkmale von Ablago](../screenshots/discovery-signs-de.png) |
 | **Netzwerk-Scan**                                              | **TLS-Prüfung**                                               |
 | ![Netzwerk-Scan](../screenshots/discovery-network-scan-de.png) | ![TLS-Prüfung](../screenshots/discovery-tls-check-de.png)     |
+| **DNS-Prüfung mit Werbeblocker-Test**                          |                                                               |
+| ![DNS-Prüfung](../screenshots/discovery-dns-check-de.png)      |                                                               |
 
 ## Reihenfolge, in kleinen Schritten
 
