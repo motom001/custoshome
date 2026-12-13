@@ -13,5 +13,5 @@
     "allowImportingTsExtensions": true,
     "types": ["vite/client"]
   },
-  "include": ["src", "../src/areas.ts"]
+  "include": ["src", "../src/areas.ts", "../src/logo.ts"]
 }

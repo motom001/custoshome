@@ -28,7 +28,9 @@ import {
   usePackages,
   type AreaContent,
 } from "@basis-app/workbench";
-import logoMark from "./logo-mark.svg";
+import { LOGO_SVG } from "../../src/logo.ts";
+
+const logoMark = `data:image/svg+xml,${encodeURIComponent(LOGO_SVG)}`;
 import { ACCOUNT_BASE, AREAS, GROUPS, WORKBENCH_BASE } from "../../src/areas.ts";
 import { FoundList, FoundPage, useFound } from "./FoundPage.tsx";
 import { go, useWhere } from "./router.ts";
