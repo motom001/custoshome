@@ -43,7 +43,7 @@
 - {name: "area:repo", color: "bfdadc", description: "Repository, CI, releases"}
 
 # System: which connected system
-- {name: "system:docker", color: "d4c5f9", description: "Docker, through a socket proxy"}
+- {name: "system:docker", color: "d4c5f9", description: "Docker, through the mounted socket"}
 - {name: "system:npm", color: "d4c5f9", description: "Nginx Proxy Manager"}
 - {name: "system:adguard", color: "d4c5f9", description: "AdGuard Home"}
 - {name: "system:omada", color: "d4c5f9", description: "TP-Link Omada, through the Open API"}
