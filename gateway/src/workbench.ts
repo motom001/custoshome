@@ -74,6 +74,8 @@ export function workbenchRoutes(options: {
         ? { id: actor.account.id, name: actor.account.email }
         : { id: "unknown" };
     },
+    // Previews and problems of the package manager in the language the person chose (basis-app#261).
+    language: (request) => workbench.language(request),
   });
   const workbench = createWorkbenchServer({
     areas,
