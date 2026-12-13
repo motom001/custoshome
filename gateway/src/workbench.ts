@@ -2,6 +2,7 @@ import { readFileSync, statSync } from "node:fs";
 import { extname, join, normalize, resolve } from "node:path";
 import type { Catalogues, PackageManager, PackageRunner, Store } from "@basis-app/packages";
 import {
+  type AccountRoutesOptions,
   type Actor,
   AdminAreas,
   type AuditLog,
@@ -11,6 +12,7 @@ import {
   type Rights,
   type Sessions,
   type Store as ServerStore,
+  accountRoutes,
   rightsRoutes,
   sessionOf,
   signInRedirect,
@@ -21,7 +23,7 @@ import {
   createWorkbenchServer,
   rule,
 } from "@basis-app/workbench/server";
-import { AREAS, GROUPS, WORKBENCH_BASE } from "./areas.ts";
+import { ACCOUNT_BASE, AREAS, GROUPS, WORKBENCH_BASE } from "./areas.ts";
 import type { Discovery } from "./discovery.ts";
 import { NAME, VERSION } from "./version.ts";
 
@@ -45,6 +47,8 @@ export function workbenchRoutes(options: {
   };
   /** The public address; requests that change something must come from it. */
   issuer: string;
+  /** "My account" (`/api/account`) for everyone signed in; the page is `MyAccount` of basis-app at `/account`. */
+  account?: Omit<AccountRoutesOptions, "authenticate" | "store" | "sessions" | "oauth">;
   /** Folder of the built page (`gateway/web/dist`); without it only the JSON routes answer. */
   site?: string;
 }): Handler {
@@ -90,6 +94,17 @@ export function workbenchRoutes(options: {
       rule("*", "/api/discovery*", "found"),
     ],
   });
+  const accountApi = options.account
+    ? accountRoutes({
+        ...options.account,
+        store,
+        sessions,
+        oauth: options.oauth,
+        adminAreas,
+        clock,
+        authenticate: actorOf,
+      })
+    : null;
   const rightsApi = rightsRoutes({
     rights: options.rights,
     oauth: options.oauth,
@@ -133,6 +148,9 @@ export function workbenchRoutes(options: {
         ? Response.json({ name: account.name, email: account.email })
         : Response.json({ error: "signed-out" }, { status: 401 });
     }
+    // My own account: every person signed in, not only admins of an area.
+    const own = accountApi ? await accountApi(request) : undefined;
+    if (own) return own;
     const look = path.startsWith("/api/look") ? await workbench.handle(request) : null;
     if (look) return look;
     const refused = await workbench.guard(request);
@@ -150,9 +168,15 @@ export function workbenchRoutes(options: {
   const page: Handler = async (request, info) => {
     if (!site || (request.method !== "GET" && request.method !== "HEAD")) return null;
     const path = decodeURIComponent(new URL(request.url).pathname);
-    if (path !== WORKBENCH_BASE && !path.startsWith(`${WORKBENCH_BASE}/`)) return null;
+    const inside = (base: string) => path === base || path.startsWith(`${base}/`);
+    // "My account" is the same page; the setup of the second factor stays a page of the server.
+    const account =
+      options.account !== undefined &&
+      inside(ACCOUNT_BASE) &&
+      !inside(`${ACCOUNT_BASE}/second-factor`);
+    if (!inside(WORKBENCH_BASE) && !account) return null;
     // The built files under /workbench/assets/ hold no data; every page needs a session.
-    const rest = path.slice(WORKBENCH_BASE.length);
+    const rest = account ? "" : path.slice(WORKBENCH_BASE.length);
     const asset = rest.startsWith("/assets/");
     if (!asset && !(await sessionOf(sessions, request, info))) return signInRedirect(request);
     const file = normalize(join(site, rest));

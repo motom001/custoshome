@@ -9,6 +9,7 @@ import {
   BrandMark,
   ConnectionList,
   ConnectionPage,
+  MyAccount,
   Overview,
   PHONE_UP_TO,
   PackageList,
@@ -27,7 +28,7 @@ import {
   usePackages,
   type AreaContent,
 } from "@basis-app/workbench";
-import { AREAS, GROUPS, WORKBENCH_BASE } from "../../src/areas.ts";
+import { ACCOUNT_BASE, AREAS, GROUPS, WORKBENCH_BASE } from "../../src/areas.ts";
 import { FoundList, FoundPage, useFound } from "./FoundPage.tsx";
 import { go, useWhere } from "./router.ts";
 
@@ -40,6 +41,7 @@ const TEXTS = {
     "workbench.area.packages.name": "Packages",
     "workbench.area.packages.when": "connect a system of your home: Docker, the network, the NAS …",
     "custoshome.kind.mcpUpstream": "Pass-through to an MCP server",
+    "custoshome.back": "Back to the Workbench",
   },
   de: {
     "custoshome.name": "CustosHome",
@@ -51,8 +53,21 @@ const TEXTS = {
     "workbench.area.packages.name": "Pakete",
     "workbench.area.packages.when":
       "ein System deines Zuhauses anbinden: Docker, das Netzwerk, das NAS …",
+    "custoshome.back": "Zurück zur Werkbank",
   },
 };
+
+/** What CustosHome does not serve yet: passkeys and API keys of one's own. */
+const NOT_SERVED = ["passkeys", "keys"];
+
+/** `/account/<group>/<item>` of "My account". */
+function accountAt(pathname: string): { group?: string; item?: string } | null {
+  if (pathname !== ACCOUNT_BASE && !pathname.startsWith(`${ACCOUNT_BASE}/`)) return null;
+  const [group, item] = pathname.slice(ACCOUNT_BASE.length).split("/").filter(Boolean);
+  return { ...(group ? { group } : {}), ...(item ? { item } : {}) };
+}
+const accountHref = (group: string, item?: string) =>
+  `${ACCOUNT_BASE}/${group}${item ? `/${item}` : ""}`;
 
 const areas = createAreaList({ base: WORKBENCH_BASE, groups: GROUPS, areas: AREAS });
 
@@ -104,15 +119,20 @@ export function App() {
   const narrow = useNarrow(PHONE_UP_TO);
   const href = (to: string, entry?: string) => areas.href(to, entry);
   const me = useMe();
+  const account = accountAt(where.pathname);
 
   useEffect(() => {
     if (location.redirect) go(location.redirect, true);
   }, [location.redirect]);
   useEffect(() => {
     document.documentElement.lang = language;
-    const name = areas.get(area) ? t(`workbench.area.${area}.name`) : t("workbench.name");
+    const name = account
+      ? t("workbench.account.title")
+      : areas.get(area)
+        ? t(`workbench.area.${area}.name`)
+        : t("workbench.name");
     document.title = `${name} · ${t("custoshome.name")}`;
-  }, [area, language, t]);
+  }, [account, area, language, t]);
 
   const content = (current: string, entry: string | undefined): AreaContent | null => {
     const cur = entry === undefined ? {} : { current: entry };
@@ -204,7 +224,7 @@ export function App() {
               account: {
                 name: me.name,
                 detail: me.email,
-                accountHref: "/account",
+                accountHref: ACCOUNT_BASE,
                 signOut,
               },
             }
@@ -212,15 +232,30 @@ export function App() {
         texts={language === "de" ? APP_BAR_TEXTS_DE : APP_BAR_TEXTS_EN}
       />
       <main className="ch-main">
-        <Workbench
-          areas={areas}
-          texts={texts}
-          location={location}
-          frame={frame}
-          notices={overview.notices}
-          content={content}
-          storagePrefix="custoshome:"
-        />
+        {account ? (
+          <MyAccount
+            texts={texts}
+            {...(account.group ? { section: account.group } : {})}
+            {...(account.item ? { item: account.item } : {})}
+            hrefOf={accountHref}
+            onSection={(group, item) => {
+              go(accountHref(group, item));
+            }}
+            back={{ href: WORKBENCH_BASE, label: t("custoshome.back") }}
+            hide={NOT_SERVED}
+            storagePrefix="custoshome:"
+          />
+        ) : (
+          <Workbench
+            areas={areas}
+            texts={texts}
+            location={location}
+            frame={frame}
+            notices={overview.notices}
+            content={content}
+            storagePrefix="custoshome:"
+          />
+        )}
       </main>
     </div>
   );
