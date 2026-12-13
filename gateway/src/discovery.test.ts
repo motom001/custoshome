@@ -149,18 +149,27 @@ describe("Discovery", () => {
   } as unknown as Catalogue;
 
   const setup = (
-    o: { installed?: string[]; settings?: Record<string, Record<string, string>> } = {},
+    o: {
+      installed?: string[];
+      settings?: Record<string, Record<string, string>>;
+      /** Connections per package (ADR 0004), with their settings by instance id. */
+      connections?: Record<string, Record<string, Record<string, string>>>;
+      dockerHosts?: string[];
+    } = {},
   ) => {
     const kept = new Map<string, unknown>();
     let runs = 0;
+    const asked: Array<Record<string, unknown>> = [];
     const docker: PackageToolHandle = {
       name: "docker.discovery.findings",
       package: "docker",
       title: { en: "Findings", de: "Funde" },
       description: "",
       kind: "read",
-      run: async () => {
+      ...(o.dockerHosts ? { instances: o.dockerHosts.map((id) => ({ id, name: id })) } : {}),
+      run: async (input) => {
         runs++;
+        asked.push(input);
         return {
           text: "3 running containers.",
           data: {
@@ -201,7 +210,15 @@ describe("Discovery", () => {
                 ],
               }
             : {},
-        settingValues: async (id: string) => o.settings?.[id] ?? {},
+        settingValues: async (id: string, instance?: string) =>
+          (instance ? o.connections?.[id]?.[instance] : undefined) ?? o.settings?.[id] ?? {},
+        instances: async (id: string) =>
+          Object.keys(o.connections?.[id] ?? { default: {} }).map((i) => ({
+            id: i,
+            name: i,
+            created: "",
+            by: "",
+          })),
       },
       catalogue: async () => catalogue,
       tools: () => (installed.includes("docker") ? [docker] : []),
@@ -213,7 +230,7 @@ describe("Discovery", () => {
       dockerHost: () => "172.18.0.1",
       clock: () => Date.parse("2026-12-13T18:00:00Z"),
     });
-    return { discovery, runs: () => runs };
+    return { discovery, runs: () => runs, asked };
   };
 
   it("suggests Docker first when the socket is mounted and no finder runs", async () => {
@@ -246,6 +263,17 @@ describe("Discovery", () => {
     }).discovery.view();
     expect(set.suggested.map((s) => s.package)).toEqual(["npm"]);
     expect(set.known).toEqual([{ package: "ablago", name: "Ablago", where: "172.18.0.1:8080" }]);
+  });
+
+  it("asks each Docker host on its own, and knows an address set in any connection", async () => {
+    const { discovery, asked } = setup({
+      installed: ["docker", "ablago"],
+      dockerHosts: ["default", "nas"],
+      connections: { ablago: { default: {}, office: { address: "http://172.18.0.1:8080" } } },
+    });
+    const v = await discovery.view();
+    expect(asked).toEqual([{ instance: "default" }, { instance: "nas" }]);
+    expect(v.known).toEqual([{ package: "ablago", name: "Ablago", where: "172.18.0.1:8080" }]);
   });
 
   it("hides a suggestion and shows it again, without asking the finders again", async () => {
