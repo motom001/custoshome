@@ -107,6 +107,8 @@ Everything is read-only; nothing installs or signs in by itself. In addition:
 
 ### 5. The page "Found"
 
+> **Changed after testing on a real NAS:** findings are no area of their own. They stand at the bottom of the overview, one card per finding, findings of the same package grouped ("AdGuard Home, 3× found"). The action is "Set up connection", not "Install": a missing package is installed from the catalogue on the way, after the owner has seen what it may do, then the form "Add connection" opens with the found address filled in. A group is set up one finding after the other; a bar leads to the next. Set-up findings disappear, "Not now" hides one, findings without a package fold open for their details. The text below is the first plan.
+
 A new area in the Workbench, under "Build": the matcher calls the finders (at start, every hour, and with the button "Look again"), compares the findings with the signs of the catalogue and shows:
 
 - **Suggested:** packages with a sure sign, with what was found, where, and the address it would use. "Install" opens the normal install preview of the package manager with the address filled in; only the access data is missing.

@@ -139,7 +139,7 @@ export function workbenchRoutes(options: {
       ...versions.rules,
       rule("*", "/api/rights*", "rights"),
       rule("*", "/api/assistants*", "ai-assistants"),
-      rule("*", "/api/discovery*", "found"),
+      rule("*", "/api/discovery*", "packages"),
     ],
   });
   const accountApi = options.account
@@ -162,7 +162,7 @@ export function workbenchRoutes(options: {
   // AI assistants (#74): the address to connect and every approved one, to disconnect.
   const assistantsApi = assistantsRoutes({ oauth: options.oauth, store, authenticate: actorOf });
 
-  // The page "Found" (ADR 0002): what the finders found and which package fits.
+  // What the finders found and which package fits (ADR 0002), shown at the bottom of the overview.
   const discoveryApi = async (request: Request): Promise<Response | null> => {
     const { discovery } = options.packages;
     const url = new URL(request.url);
