@@ -20,6 +20,8 @@ import type { DiscoveryView, Suggestion } from "./found.ts";
 
 export type { DiscoveryView, Suggestion };
 export const DISCOVERY_KIND = "discovery";
+/** CustosHome's own image: its container is no finding. */
+export const OWN_IMAGE = "ghcr.io/motom001/custoshome";
 /** The read tool a finder brings, after the package id: `docker.discovery.findings`. */
 export const FINDINGS_TOOL = "discovery.findings";
 const TYPES = ["docker.image", "mdns", "ssdp", "http.title", "port", "mac"] as const;
@@ -194,6 +196,8 @@ interface CatalogueSigns {
   id: string;
   name: string;
   description: string;
+  /** German name and description, from the catalogue. */
+  de: { name: string; description: string } | null;
   signs: Sign[];
 }
 
@@ -201,10 +205,18 @@ interface CatalogueSigns {
 export function catalogueSigns(catalogue: Catalogue): CatalogueSigns[] {
   const out: CatalogueSigns[] = [];
   for (const p of catalogue.packages) {
-    const v = p.versions[p.versions.length - 1];
+    // Versions come newest first; the current one is what an install gets.
+    const v = p.versions.find((x) => x.version === p.current) ?? p.versions[0];
     const named = v?.contents?.[DISCOVERY_KIND] ?? [];
     const signs = readSigns(named.map((n) => ({ key: n.key, name: n.name })));
-    if (signs.length) out.push({ id: p.id, name: p.name, description: p.description, signs });
+    if (signs.length)
+      out.push({
+        id: p.id,
+        name: p.name,
+        description: p.description,
+        de: p.de ? { name: p.de.name, description: p.de.description } : null,
+        signs,
+      });
   }
   return out;
 }
@@ -231,6 +243,7 @@ export interface DiscoveryOptions {
 
 export class Discovery {
   private last: DiscoveryView | null = null;
+  private lastState = "";
 
   private readonly o: DiscoveryOptions;
 
@@ -261,8 +274,24 @@ export class Discovery {
 
   /** The last search, or a new one if there was none or `again`. */
   async view(again = false): Promise<DiscoveryView> {
-    if (!this.last || again) this.last = await this.search();
+    // An install, update or removal, or a new finder, makes the last search stale: then it runs again by itself.
+    const state = await this.state();
+    if (!this.last || again || state !== this.lastState) {
+      this.last = await this.search();
+      this.lastState = state;
+    }
     return this.last;
+  }
+
+  /** What the last search depends on besides the home: installed packages and finders. */
+  private async state(): Promise<string> {
+    const installed = (await this.o.manager.installed()).map((p) => `${p.id}@${p.version}`).sort();
+    const finders = this.o
+      .tools()
+      .filter((t) => t.name === `${t.package}.${FINDINGS_TOOL}`)
+      .map((t) => t.package)
+      .sort();
+    return JSON.stringify([installed, finders]);
   }
 
   /** Hides a suggestion ("not now"), or shows it again. */
@@ -321,7 +350,7 @@ export class Discovery {
       if (!signs.length) continue;
       installedSigns.set(p.id, signs);
       if (!packages.some((c) => c.id === p.id))
-        packages.push({ id: p.id, name: p.name, description: "", signs });
+        packages.push({ id: p.id, name: p.name, description: "", de: null, signs });
     }
 
     // Addresses that are already in the settings of an installed package, in any of its connections (ADR 0004).
@@ -357,6 +386,7 @@ export class Discovery {
         package: "docker",
         name: docker?.name ?? "Docker",
         description: docker?.description ?? "",
+        de: docker?.de ?? null,
         sign: { type: "docker.socket", value: "/var/run/docker.sock", name: "Docker socket" },
         finding: {
           type: "docker.socket",
@@ -370,9 +400,14 @@ export class Discovery {
         values: null,
       };
       (hiddenKeys.has(s.key) ? view.hidden : view.suggested).push(s);
+    } else if (this.o.dockerSocket) {
+      const docker = installed.find((p) => p.id === "docker");
+      if (docker)
+        view.known.push({ package: "docker", name: docker.name, where: "/var/run/docker.sock" });
     }
 
     for (const f of all ?? this.lastFindings) {
+      if (f.type === "docker.image" && imageName(f.value) === OWN_IMAGE) continue;
       const host = f.host || (f.type === "docker.image" ? dockerHost : "");
       const where = host
         ? f.port
@@ -407,6 +442,7 @@ export class Discovery {
           package: p.id,
           name: p.name,
           description: p.description,
+          de: p.de,
           sign: { type: sign.type, value: sign.value, name: sign.name },
           finding: { type: f.type, value: f.value, source: f.source, finder: f.finder, where },
           installed: installedIds.has(p.id),
@@ -416,14 +452,19 @@ export class Discovery {
         if (hiddenKeys.has(key)) view.hidden.push(s);
         else (sign.hint ? view.maybe : view.suggested).push(s);
       }
-      if (!matched)
+      if (!matched) {
+        const key = `${f.type}:${f.value}|${where}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
         view.unknown.push({
-          key: `${f.type}:${f.value}|${where}`,
+          key,
           type: f.type,
           value: f.value,
           source: f.source,
           where,
+          hidden: hiddenKeys.has(key),
         });
+      }
     }
     if (all) this.lastFindings = all;
     return view;

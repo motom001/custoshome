@@ -3,7 +3,7 @@
  * host of a package, basis-app ADR 0004) and the rights matrix
  * (connections in the columns, systems with their groups and tools in the rows).
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { APP_BAR_TEXTS_DE, APP_BAR_TEXTS_EN, AppBar } from "@basis-app/ui";
 import {
   BrandMark,
@@ -28,7 +28,7 @@ import {
   type AreaContent,
 } from "@basis-app/workbench";
 import { AREAS, GROUPS, WORKBENCH_BASE } from "../../src/areas.ts";
-import { FoundPage } from "./FoundPage.tsx";
+import { FoundList, FoundPage, useFound } from "./FoundPage.tsx";
 import { go, useWhere } from "./router.ts";
 
 const TEXTS = {
@@ -92,6 +92,15 @@ export function App() {
   const { area } = location;
   const packages = usePackages({ visible: area === "packages" || area === "connections" });
   const connections = useConnections(packages, area === "connections");
+  const found = useFound(area === "found");
+  // The package page knows only packages of a fetched catalogue. A suggestion of "Found" links there directly, so
+  // the official catalogue is fetched once when the area opens, not only by the button "Fetch catalogue".
+  const fetched = useRef(false);
+  useEffect(() => {
+    if (area !== "packages" || fetched.current || !packages.answer || packages.catalogues) return;
+    fetched.current = true;
+    void packages.fetchCatalogues(false);
+  }, [area, packages]);
   const narrow = useNarrow(PHONE_UP_TO);
   const href = (to: string, entry?: string) => areas.href(to, entry);
   const me = useMe();
@@ -156,12 +165,22 @@ export function App() {
         };
       case "found":
         return {
+          list: (
+            <FoundList
+              found={found}
+              language={language}
+              {...cur}
+              hrefOf={(key) => href("found", key)}
+            />
+          ),
           page: (
             <FoundPage
+              found={found}
               texts={texts}
               language={language}
               narrow={narrow}
-              hrefOf={(p) => href("packages", p)}
+              {...cur}
+              packageHref={(p) => href("packages", p)}
             />
           ),
         };
