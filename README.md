@@ -22,7 +22,8 @@ CustosHome is one MCP server in front of all of them. The assistant connects onc
 | Package              | System                                         | Status         |
 | -------------------- | ---------------------------------------------- | -------------- |
 | `docker`             | Docker, through a socket proxy                 | reads          |
-| `@custoshome/npm`    | Nginx Proxy Manager                            | planned        |
+| `npm`                | Nginx Proxy Manager                            | reads          |
+| `adguard_home`       | AdGuard Home                                   | reads          |
 | `@custoshome/omada`  | TP-Link Omada, through the Open API            | planned        |
 | `@custoshome/ugreen` | UGREEN NAS                                     | planned        |
 | `home_assistant`     | Home Assistant, passing its MCP server through | passes through |
