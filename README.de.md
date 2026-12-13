@@ -1,5 +1,10 @@
 # CustosHome
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/logo/logo-wordmark-dark.svg">
+  <img src="docs/logo/logo-wordmark.svg" alt="CustosHome" width="300">
+</picture>
+
 Ein gesichertes Tor zwischen deinem KI-Assistenten und allen Systemen deines Zuhauses. Einmal verbinden, alles sehen, nichts ändern, ohne gefragt zu werden.
 
 [English](README.md) · **Deutsch**
