@@ -1,0 +1,101 @@
+# ADR 0001: Architektur des CustosHome-Zugangs
+
+[English](0001-gateway-architecture.md) · **Deutsch**
+
+- **Status:** vorgeschlagen
+- **Datum:** 13.12.2026
+- **Baut auf:** basis-app ADR 0001 (Server-Technik) und ADR 0002 (Werkbank aus Ablago), basis-app Issue #70
+
+## Ausgangslage
+
+Ein Zuhause hat viele Systeme: Container, einen Reverse Proxy, das Netzwerk, ein NAS, Home Assistant, Homey. Jedes hat seine eigene Schnittstelle, manche einen eigenen MCP-Server. Ein KI-Assistent wie Claude soll alle über **eine** Verbindung erreichen, und der Besitzer soll an **einer** Stelle festlegen, welcher Assistent was mit welchem System darf.
+
+Das Bild des Besitzers ist eine **Matrix**: Die Spalten sind die Assistenten, die sich verbinden (Claude auf claude.ai, ein anderer Assistent), die Zeilen sind die Systeme, aufgeklappt bis zu ihren Funktionen und Werkzeugen; jede Zelle sagt, was dieser Assistent mit dieser Funktion darf. CustosHome ist der Wächter, der diese Matrix hält, die Zugangsdaten aller Systeme verwahrt und nichts durchlässt, was die Matrix nicht erlaubt.
+
+Alles, was mehr als eine App braucht, kommt aus basis-app: Konten, Anmeldung mit zweitem Faktor, OAuth 2.1 für MCP-Konnektoren, Rechte, Bestätigung, Protokoll, Werkbank und Paketverwaltung mit signierten Katalogen und WebAssembly-Sandbox. CustosHome ergänzt nur, was einen Zugang fürs Zuhause ausmacht.
+
+Alle Namen und Adressen in diesem Dokument sind ausgedacht.
+
+## Entscheidungen
+
+### 1. Eine App, ein MCP-Endpunkt
+
+CustosHome ist eine einzige Node.js-App in einem Docker-Image. Sie bietet einen MCP-Endpunkt `/mcp` (Streamable HTTP) und die Werkbank für den Besitzer. Der Assistent verbindet sich nur mit der Adresse: Discovery, Client-Registrierung, Anmeldung mit zweitem Faktor und Zustimmung kommen aus `@basis-app/server` (`oauthRoutes`, `pageRoutes`). Die Werkzeugliste liefert `mcpRoutes` (basis-app #191): Es zeigt jeder Person und Verbindung nur die Werkzeuge, die sie benutzen darf, prüft die Eingabe, schickt schreibende Werkzeuge durch die Bestätigung und protokolliert jeden Aufruf.
+
+| Möglichkeit                                     | Dafür                                      | Dagegen                                                                    |
+| ----------------------------------------------- | ------------------------------------------ | -------------------------------------------------------------------------- |
+| **Ein Zugang, ein Endpunkt** (gewählt)          | eine Anmeldung, eine Matrix, ein Protokoll | der Zugang muss gut geschützt sein (genau darum geht es)                   |
+| Je System ein MCP-Server, einzeln hinzugefügt   | nichts zu bauen                            | viele Anmeldungen und Geheimnisse im Assistenten, keine gemeinsamen Rechte |
+| Ein allgemeiner MCP-Proxy vor einzelnen Servern | wenig Code                                 | Rechte nur je Server, nicht je Werkzeug; ein Prozess je System             |
+
+### 2. Ein Paket pro System, aus dem signierten Katalog
+
+Jedes System ist ein Paket in [custoshome-registry](https://github.com/motom001/custoshome-registry): `docker`, `npm` (Nginx Proxy Manager), `omada`, `ugreen`, `home-assistant`, `homey`. Der Besitzer installiert nur, was das Zuhause hat, mit der Paketverwaltung von `@basis-app/packages` (Vorschau, Signatur, Herausgeber, Rechte des Codes). Ein Paket gibt es in zwei Arten:
+
+- **Eigener Code** (Docker, Nginx Proxy Manager, Omada, UGREEN): WebAssembly in der Sandbox von `@basis-app/packages`. Das Manifest nennt seine Werkzeuge (basis-app #192), seine Einstellungen (basis-app #176) und welche Einstellungen Dienstadressen sind. Der Code hat kein Dateisystem und erreicht nur die Adressen, die der Besitzer bestätigt hat; er bekommt seine Einstellungen, Geheimnisse eingeschlossen, im JSON jedes Aufrufs und antwortet mit Text und Daten.
+- **Durchreichen** (Home Assistant, Homey): Das Paket bringt keinen Code, nur ein Manifest der Inhaltsart `mcp-upstream` mit Adresse und Anmeldeart des vorgelagerten MCP-Servers. CustosHome verbindet sich selbst als MCP-Client, liest dessen Werkzeugliste und bietet diese Werkzeuge unter dem Namen des Pakets an (Entscheidung 4). Diese Inhaltsart ist eine Besonderheit von CustosHome und lebt hier, über den `Contents`-Port der Paketverwaltung.
+
+| Möglichkeit                                     | Dafür                                                        | Dagegen                                                              |
+| ----------------------------------------------- | ------------------------------------------------------------ | -------------------------------------------------------------------- |
+| **WebAssembly-Pakete + Durchreichen** (gewählt) | Sandbox, signiert, installierbar; keine kopierten MCP-Server | Paketcode in C oder Rust; Durchreichen braucht einen Client im Kern  |
+| TypeScript-Erweiterungen im Kern                | schnell geschrieben                                          | keine Sandbox: ein Paket könnte die Geheimnisse aller Systeme lesen  |
+| Jedes System fest im Image                      | am einfachsten                                               | jedes Zuhause trägt jedes System; kein Katalog, keine eigenen Pakete |
+
+### 3. Zugangsdaten bleiben in CustosHome
+
+Adressen, Tokens, Client-IDs und Geheimnisse der Systeme sind **Paket-Einstellungen** (basis-app #176): Geheimnisse werden mit dem Server-Schlüssel versiegelt, nie wieder angezeigt, nie ins Protokoll oder den Verlauf geschrieben und dem Code eines Pakets nur innerhalb des Aufrufs übergeben. Sie erreichen nie den Assistenten: Kein Werkzeug gibt sie zurück, und keine Werkzeugeingabe trägt sie. Dienstadressen gelten als vom Besitzer bestätigt, deshalb darf die Sandbox sie im Heimnetz erreichen. Ein Dienst mit selbstsigniertem Zertifikat bekommt seinen Fingerabdruck einmal bestätigt (basis-app #193); ein geändertes Zertifikat stoppt die Aufrufe, bis der Besitzer nachsieht. Server-Schlüssel und Datenbank liegen gemeinsam im Daten-Volume und im Backup.
+
+### 4. Werkzeugnamen: Paket, Gruppe, Werkzeug
+
+Jedes Werkzeug heißt `<paket>.<gruppe>.<werkzeug>`, zum Beispiel `docker.containers.list`, `docker.containers.logs`, `omada.clients.list`, `home-assistant.lights.turn_on`. MCP sieht denselben Namen mit `_` statt `.` (`docker_containers_list`), weil Claude nur Buchstaben, Ziffern, `_` und `-` annimmt. Die Paketverwaltung lehnt Werkzeuge außerhalb des eigenen Paketnamens ab. Bei durchgereichten Paketen wird der Name des vorgelagerten Werkzeugs übernommen, und das Paket ordnet Werkzeuge über Regeln im Manifest Gruppen zu (Präfixe, sonst eine Gruppe `other`).
+
+Die Gruppen sind die Zeilen der Matrix zwischen System und einzelnem Werkzeug.
+
+### 5. Die Rechte-Matrix
+
+Die Rechteseite ist eine Matrix (basis-app #197 für das Modell, #198 für die Seite):
+
+- **Spalten:** die verbundenen Apps einer Person (Claude auf claude.ai, ein anderer Assistent, ein fester Client, ein API-Schlüssel), wahlweise auch Rollen und Personen.
+- **Zeilen:** Systeme → Gruppen → Werkzeuge, als auf- und zuklappbarer Baum mit festen Kopfzeilen.
+- **Zellen:** `keins`, `lesen`, `schreiben nach Bestätigung`, `schreiben`. Eine Stufe am System gilt für alle seine Gruppen und Werkzeuge, eine an der Gruppe für deren Werkzeuge, solange eine tiefere Zeile keine eigene setzt; geerbte Zellen sehen anders aus als gesetzte. Eine ganze Zeile oder Spalte lässt sich auf einmal setzen.
+- **Wirksame Stufe** = die niedrigste aus der Stufe der Person, der Stufe der App und den Scopes, denen die Person zugestimmt hat. Eine App bekommt nie mehr als ihre Person und nie Admin-Rechte.
+- **Neue Apps starten nur lesend:** lesende Werkzeuge `lesen`, schreibende `keins`, bis der Besitzer sie öffnet.
+
+Die Matrix ist allgemein und lebt in basis-app; CustosHome füllt sie mit den Werkzeugen seiner Pakete.
+
+### 6. Zuerst lesen, ändern nur nach Bestätigung
+
+Die erste Version jedes Pakets bringt nur lesende Werkzeuge. Schreibende kommen später und haben immer eine Vorschau: Ein Aufruf ohne Bestätigung liefert, was passieren würde, und ein Einmal-Token (fünf Minuten, gleiche Person, App, Werkzeug und Eingabe); erst derselbe Aufruf mit diesem Token ändert etwas (`Confirmations` aus `@basis-app/server`). Ein schreibendes Werkzeug, das in der Matrix auf `schreiben` steht, läuft ohne Nachfrage; der Standard für schreibende Werkzeuge ist `schreiben nach Bestätigung`.
+
+Durchgereichte Werkzeuge bekommen ihre Art aus den Angaben des vorgelagerten Servers: `readOnlyHint: true` gilt als lesend, alles andere als schreibend. Für ein schreibendes Werkzeug eines vorgelagerten Servers ist die Vorschau ein eigener Satz von CustosHome („Würde home-assistant.lights.turn_on aufrufen mit …“), weil vorgelagerte Server keine Vorschau kennen.
+
+### 7. Das Protokoll
+
+Jeder Aufruf steht im Protokoll von `@basis-app/server`: wer, über welche App, welches Werkzeug, das Ergebnis (`ok`, `previewed`, `confirmed`, `refused`, `failed`) und eine Zusammenfassung, die das Werkzeug wählt, nie Geheimnisse. Das Protokoll ist per Hash verkettet und für normale Konten nicht änderbar. Netzwerkaufrufe eines Pakets werden nur mit Host und Anzahl protokolliert (kein Pfad, kein Inhalt). Text aus vorgelagerten Systemen wird in der Länge begrenzt, bevor er den Assistenten erreicht, und die Werkzeugbeschreibungen vorgelagerter Server werden dem Besitzer bei der Installation eines Durchreich-Pakets gezeigt, weil sie zum Assistenten sprechen.
+
+### 8. Betrieb mit Docker
+
+- Image `ghcr.io/motom001/custoshome` (Kanäle `next`, `beta`, `latest` wie basis-app), Node 24 auf Alpine, läuft als Benutzer ohne Sonderrechte, Daten in `/data` (Datenbank, Server-Schlüssel, `RESCUE`-Datei für den Notzugang).
+- `docker-compose.yml` mit CustosHome und einem **Socket-Proxy** für Docker (zum Beispiel `tecnativa/docker-socket-proxy`, nur `CONTAINERS`, `IMAGES`, `INFO`, `NETWORKS`, `VOLUMES` und kein `POST`): CustosHome bindet den Docker-Socket nie ein; das Paket `docker` erreicht den Proxy als bestätigte Dienstadresse `http://socket-proxy:2375`.
+- Von außen nur über den Reverse Proxy des Hauses mit HTTPS erreichbar (zum Beispiel Nginx Proxy Manager, `https://custos.home.example`); das ist die Adresse, mit der sich der Assistent verbindet; `PUBLIC_URL` und `TRUST_PROXY` wie in basis-app. Zum ersten Ausprobieren ein Cloudflare-Quick-Tunnel wie in der Demo von basis-app.
+- Kein Port der Systeme wird zum Internet geöffnet; CustosHome ist die einzige Tür.
+
+## Reihenfolge
+
+1. basis-app: `@basis-app/server` auf npm (#190), MCP-Baustein (#191), Paket-Einstellungen mit Geheimnissen (#176), Pakete bringen MCP-Werkzeuge (#192), bestätigte Zertifikate (#193), Rechte je App und Gruppe (#197) und die Matrix-Seite (#198).
+2. CustosHome: Grundgerüst mit Anmeldung, `/mcp`, Werkbank und leerer Matrix; Docker-Image und Compose; Repository-Einrichtung (CI aus basis-app, Labels, Ruleset).
+3. Erstes Paket `docker` (lesen: Container, Images, Logs) über den Socket-Proxy, in custoshome-registry mit den gemeinsamen Registry-Werkzeugen (basis-app #59).
+4. Durchreichen für Home Assistant (Anmeldung per Token), danach Homey (Anmeldung per OAuth beim vorgelagerten Server).
+5. Weitere Pakete: Nginx Proxy Manager, Omada, UGREEN. Danach schreibende Werkzeuge, jedes mit Vorschau.
+
+## Folgen
+
+- CustosHome bleibt klein: Fast seine ganze Sicherheit kommt aus basis-app, das jede App der Familie testet und nutzt.
+- Paketcode wird für WebAssembly geschrieben (C oder Rust mit dem WASI SDK); das ist langsamer als TypeScript, aber ein schlechtes Paket kann nicht die Geheimnisse eines anderen Systems lesen.
+- Der Durchreich-Client ist das eine größere Stück Code in CustosHome selbst.
+- Bis basis-app #192, #176 und #197 fertig sind, kann CustosHome Anmeldung und eine leere Werkzeugliste bieten, aber noch kein System.
+
+## Offene Punkte
+
+- Der MCP-Server von Homey meldet sich per OAuth mit einem Athom-Konto an: CustosHome ist dann OAuth-Client beim vorgelagerten Server. Zu prüfen, wenn dieses Paket beginnt.
+- Ob außer dem Besitzer weitere Personen Konten bekommen (Familienmitglieder mit eigenem Assistenten), ändert nur die Spalten der Matrix, nicht die Architektur.
