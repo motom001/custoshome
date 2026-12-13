@@ -33,7 +33,7 @@ export interface SetupOptions {
   /** The data folder, named on the page as the place of the code file. */
   dataDir?: string;
   /** Starts CustosHome with these values and returns the link that sets the admin's password. */
-  finish(input: { email: string; publicUrl: string }): Promise<string>;
+  finish(input: { email: string; publicUrl: string; locale: Locale }): Promise<string>;
 }
 
 type Locale = "en" | "de";
@@ -208,7 +208,7 @@ export function setupHandler(o: SetupOptions): Handler {
     if (!origin) return form(l, o.dataDir, v, TEXT[l].badUrl);
     state = "busy";
     try {
-      const link = await o.finish({ email: v.email, publicUrl: origin });
+      const link = await o.finish({ email: v.email, publicUrl: origin, locale: l });
       state = "used";
       await o.code.remove();
       return new Response(null, {
