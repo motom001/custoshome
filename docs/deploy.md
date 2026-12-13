@@ -37,7 +37,7 @@ CustosHome passes on only a fixed list of reading requests to the socket (GET of
 
 **Be clear about what this means.** `:ro` on the socket does not make the Docker API read-only: whoever can open the socket can start a container with the host's disk mounted, which is root on the host. The reading list of CustosHome is the guard; a mistake in CustosHome would be root on your server or NAS.
 
-The container starts as root only to give its unprivileged user the group that owns the socket, read from the socket itself; then it drops root for good, before CustosHome runs. That is why the compose file allows `SETUID` and `SETGID` and nothing else. Without Docker in CustosHome, leave out the socket line.
+The container starts as root only to give its unprivileged user the group that owns the socket, read from the socket itself; then it drops root for good, before CustosHome runs. That is why the compose file allows `SETUID`, `SETGID` and `CHOWN` (see [Data folder](#data-folder)) and nothing else. Without Docker in CustosHome, leave out the socket line.
 
 ## Connect Home Assistant
 
@@ -47,13 +47,21 @@ The container starts as root only to give its unprivileged user the group that o
 
 ## What the compose file does
 
-| Setting                                           | Why                                                                       |
-| ------------------------------------------------- | ------------------------------------------------------------------------- |
-| socket mounted                                    | Docker for the docker package, through CustosHome's reading list          |
-| `cap_add: [SETUID, SETGID]`                       | the start gives the unprivileged user the socket's group, then drops root |
-| port `127.0.0.1:3000`                             | only the reverse proxy on this server reaches CustosHome                  |
-| `read_only`, `cap_drop: [ALL]`, no new privileges | the container cannot change itself; data lives only in the volume         |
-| volume `custoshome-data`                          | database and server key; back it up                                       |
+| Setting                                           | Why                                                                                  |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| socket mounted                                    | Docker for the docker package, through CustosHome's reading list                     |
+| `cap_add: [SETUID, SETGID, CHOWN]`                | the start finds the user for the data folder and the socket's group, then drops root |
+| port `127.0.0.1:3000`                             | only the reverse proxy on this server reaches CustosHome                             |
+| `read_only`, `cap_drop: [ALL]`, no new privileges | the container cannot change itself; data lives only in the volume                    |
+| volume `custoshome-data`                          | database and server key; back it up                                                  |
+
+## Data folder
+
+Instead of the named volume you may mount a folder of the host, for example on a UGREEN NAS (UGOS) `/volume1/docker/custoshome:/data`. Nothing needs to be set: the start looks at the folder.
+
+- It belongs to a normal user (your UGOS user, for example): CustosHome runs as exactly that user and changes no rights.
+- It belongs to root, or is missing: the start creates it and hands what belongs to root to the image's user `node` (1000:1000).
+- Then it writes a test file. If that fails, the log names the folder, both ids and the fix, such as `sudo chown -R 1000:1000 /volume1/docker/custoshome`. No `chmod 777` is needed.
 
 ## Settings
 

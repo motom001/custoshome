@@ -37,7 +37,7 @@ CustosHome reicht nur eine feste Liste lesender Anfragen an den Socket weiter (G
 
 **Was das bedeutet:** `:ro` am Socket macht die Docker-API nicht schreibgeschützt. Wer den Socket öffnen kann, kann einen Container mit der Festplatte des Hosts starten, also Root auf dem Host. Die Leseliste von CustosHome ist der Schutz; ein Fehler in CustosHome wäre Root auf deinem Server oder NAS.
 
-Der Container startet nur als Root, um seinem Benutzer ohne Rechte die Gruppe des Sockets zu geben, ausgelesen am Socket selbst; dann gibt er Root endgültig ab, bevor CustosHome läuft. Deshalb erlaubt die Compose-Datei `SETUID` und `SETGID` und sonst nichts. Ohne Docker in CustosHome lässt du die Socket-Zeile weg.
+Der Container startet nur als Root, um seinem Benutzer ohne Rechte die Gruppe des Sockets zu geben, ausgelesen am Socket selbst; dann gibt er Root endgültig ab, bevor CustosHome läuft. Deshalb erlaubt die Compose-Datei `SETUID`, `SETGID` und `CHOWN` (siehe [Datenordner](#datenordner)) und sonst nichts. Ohne Docker in CustosHome lässt du die Socket-Zeile weg.
 
 ## Home Assistant anbinden
 
@@ -47,13 +47,21 @@ Der Container startet nur als Root, um seinem Benutzer ohne Rechte die Gruppe de
 
 ## Was die Compose-Datei tut
 
-| Einstellung                                        | Warum                                                                                |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| Socket gemountet                                   | Docker für das Paket docker, durch die Leseliste von CustosHome                      |
-| `cap_add: [SETUID, SETGID]`                        | der Start gibt dem Benutzer ohne Rechte die Gruppe des Sockets, dann gibt er Root ab |
-| Port `127.0.0.1:3000`                              | nur der Reverse Proxy auf diesem Server erreicht CustosHome                          |
-| `read_only`, `cap_drop: [ALL]`, keine neuen Rechte | der Container kann sich nicht selbst ändern; Daten liegen nur im Volume              |
-| Volume `custoshome-data`                           | Datenbank und Server-Schlüssel; sichere es                                           |
+| Einstellung                                        | Warum                                                                                              |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Socket gemountet                                   | Docker für das Paket docker, durch die Leseliste von CustosHome                                    |
+| `cap_add: [SETUID, SETGID, CHOWN]`                 | der Start findet den Benutzer für den Datenordner und die Gruppe des Sockets, dann gibt er Root ab |
+| Port `127.0.0.1:3000`                              | nur der Reverse Proxy auf diesem Server erreicht CustosHome                                        |
+| `read_only`, `cap_drop: [ALL]`, keine neuen Rechte | der Container kann sich nicht selbst ändern; Daten liegen nur im Volume                            |
+| Volume `custoshome-data`                           | Datenbank und Server-Schlüssel; sichere es                                                         |
+
+## Datenordner
+
+Statt des benannten Volumes kannst du einen Ordner des Hosts mounten, zum Beispiel auf einem UGREEN-NAS (UGOS) `/volume1/docker/custoshome:/data`. Einzustellen ist nichts: Der Start schaut sich den Ordner an.
+
+- Gehört er einem normalen Benutzer (zum Beispiel deinem UGOS-Benutzer), läuft CustosHome als genau dieser Benutzer und ändert keine Rechte.
+- Gehört er root oder fehlt er, legt der Start ihn an und übergibt, was root gehört, an den Benutzer `node` des Images (1000:1000).
+- Dann schreibt er eine Testdatei. Klappt das nicht, nennt das Protokoll den Ordner, beide IDs und die Lösung, etwa `sudo chown -R 1000:1000 /volume1/docker/custoshome`. Ein `chmod 777` ist nicht nötig.
 
 ## Einstellungen
 

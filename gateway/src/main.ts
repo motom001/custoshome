@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
   type Handler,
@@ -12,6 +12,7 @@ import {
   sqliteStore,
 } from "@basis-app/server";
 import { NAME, createGateway } from "./app.ts";
+import { checkWritable } from "./data-owner.ts";
 import { startDockerBridge } from "./docker-socket.ts";
 import { envSetting } from "./env.ts";
 import { type LocalServices, folderBlobs } from "./packages.ts";
@@ -50,7 +51,15 @@ const early = await listenEarly(startup, { port, trust });
 console.log(`Start page on http://localhost:${early.port}`);
 
 startup.step("prepare");
-mkdirSync(dir, { recursive: true, mode: 0o700 });
+// A data folder CustosHome cannot write stops the start with a message that says how to fix it (#42).
+try {
+  checkWritable(dir, { uid: process.getuid?.() ?? -1, gid: process.getgid?.() ?? -1 });
+} catch (e) {
+  console.error((e as Error).message);
+  startup.fail(e);
+  setTimeout(() => process.exit(1), 30_000);
+  await new Promise(() => {});
+}
 const site = envSetting("SITE_DIR") ?? new URL("../web/dist", import.meta.url).pathname;
 if (!existsSync(site)) console.warn(`No Workbench page in ${site}: run npm run build first.`);
 

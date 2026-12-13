@@ -23,9 +23,10 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     read_only: true
     tmpfs: [/tmp]
-    # The start drops root at once (setuid, setgid); CustosHome runs as an unprivileged user without capabilities.
+    # The start hands a data folder of root to its user (chown), then drops root (setuid, setgid); CustosHome runs as an
+    # unprivileged user without capabilities.
     cap_drop: [ALL]
-    cap_add: [SETUID, SETGID]
+    cap_add: [SETUID, SETGID, CHOWN]
     security_opt: ["no-new-privileges:true"]
 
 volumes:
