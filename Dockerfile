@@ -1,0 +1,28 @@
+# CustosHome as an image (#4). Build from the repository root: docker build -t custoshome .
+# Run it with docker-compose.yml: CustosHome never sees the Docker socket, only a read-only socket proxy.
+
+FROM node:24-alpine AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY gateway/package.json gateway/
+RUN npm ci --omit=dev --workspace gateway --include-workspace-root=false --no-audit --no-fund
+
+FROM node:24-alpine
+LABEL org.opencontainers.image.title="CustosHome" \
+      org.opencontainers.image.description="One secured MCP gateway between your AI assistant and all systems of your home" \
+      org.opencontainers.image.source="https://github.com/motom001/custoshome" \
+      org.opencontainers.image.licenses="Apache-2.0"
+ENV NODE_ENV=production PORT=3000 DATA_DIR=/data NODE_NO_WARNINGS=1
+WORKDIR /app
+COPY --from=build /app/node_modules node_modules
+COPY package.json ./
+COPY gateway/package.json gateway/
+COPY gateway/src gateway/src
+RUN rm -f gateway/src/*.test.ts && mkdir -p /data && chown node:node /data
+USER node
+VOLUME /data
+EXPOSE 3000
+WORKDIR /app/gateway
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
+  CMD wget -q -O /dev/null http://127.0.0.1:3000/signin || exit 1
+CMD ["node", "src/main.ts"]

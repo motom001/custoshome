@@ -1,0 +1,53 @@
+# CustosHome with Docker (#4). Made-up example values only.
+#
+#   PUBLIC_URL=https://custoshome.example.org ADMIN_EMAIL=admin@example.org docker compose up -d
+#
+# Put your reverse proxy in front of port 3000 (https is needed for claude.ai). On the first start the log shows a
+# link to set the admin password: docker compose logs custoshome
+# Steps: docs/deploy.md / docs/deploy.de.md.
+
+services:
+  custoshome:
+    image: ghcr.io/motom001/custoshome:next
+    build: .
+    restart: unless-stopped
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      # Docker only through the proxy below, never the socket itself.
+      DOCKER_HOST: tcp://docker-proxy:2375
+    ports:
+      # Only on this host: your reverse proxy forwards to it.
+      - "127.0.0.1:${CUSTOSHOME_PORT:-3000}:3000"
+    volumes:
+      - custoshome-data:/data
+    networks: [default, docker]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  docker-proxy:
+    # Answers only the read-only parts of the Docker API that are switched on; everything else is refused.
+    image: tecnativa/docker-socket-proxy:3.4
+    restart: unless-stopped
+    environment:
+      CONTAINERS: 1
+      IMAGES: 1
+      INFO: 1
+      NETWORKS: 1
+      VOLUMES: 1
+      POST: 0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [docker]
+    read_only: true
+    tmpfs: [/run]
+
+networks:
+  # Only CustosHome reaches the proxy; the proxy reaches nothing outside.
+  docker:
+    internal: true
+
+volumes:
+  custoshome-data:
