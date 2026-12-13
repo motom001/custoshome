@@ -27,7 +27,7 @@ import {
   registryLatestVersion,
   rule,
 } from "@basis-app/workbench/server";
-import { ACCOUNT_BASE, AREAS, GROUPS, WORKBENCH_BASE } from "./areas.ts";
+import { ACCOUNT_BASE, AREAS, GROUPS, MANUAL_URL, WORKBENCH_BASE } from "./areas.ts";
 import type { Discovery } from "./discovery.ts";
 import { COMMIT, IMAGE, NAME, VERSION } from "./version.ts";
 
@@ -123,6 +123,7 @@ export function workbenchRoutes(options: {
       name: NAME,
       version: VERSION,
       repository: "https://github.com/motom001/custoshome",
+      manualUrl: MANUAL_URL,
       ...(latestVersion ? { latestVersion } : {}),
     },
     rights: {
