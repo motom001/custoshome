@@ -45,6 +45,7 @@
 # System: which connected system
 - {name: "system:docker", color: "d4c5f9", description: "Docker, through a socket proxy"}
 - {name: "system:npm", color: "d4c5f9", description: "Nginx Proxy Manager"}
+- {name: "system:adguard", color: "d4c5f9", description: "AdGuard Home"}
 - {name: "system:omada", color: "d4c5f9", description: "TP-Link Omada, through the Open API"}
 - {name: "system:ugreen", color: "d4c5f9", description: "UGREEN NAS"}
 - {name: "system:home-assistant", color: "d4c5f9", description: "Home Assistant, passing its MCP server through"}
