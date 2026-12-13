@@ -56,6 +56,12 @@ const WORDS = {
     stepSettings: "Enter the access in its settings.",
     source: "Container",
     details: "Technical details",
+    answers: "answers",
+    guess: "guessed",
+    guessLead:
+      "Nothing answered at the addresses CustosHome knows for this container. Check the address before you enter it: a port mapping or a reverse proxy may lie in between.",
+    condition: "State",
+    tried: "Tried",
     catalogue: "The catalogue cannot be read right now; only installed packages are matched.",
     failed: "did not answer",
     loadError: "Could not load the findings.",
@@ -105,6 +111,12 @@ const WORDS = {
     stepSettings: "Den Zugang in seinen Einstellungen eintragen.",
     source: "Container",
     details: "Technische Details",
+    answers: "antwortet",
+    guess: "vermutet",
+    guessLead:
+      "Unter den Adressen, die CustosHome für diesen Container kennt, hat nichts geantwortet. Prüf die Adresse, bevor du sie einträgst: Dazwischen kann eine Port-Weiterleitung oder ein Reverse Proxy liegen.",
+    condition: "Zustand",
+    tried: "Versucht",
     catalogue: "Der Katalog ist gerade nicht lesbar; abgeglichen werden nur installierte Pakete.",
     failed: "hat nicht geantwortet",
     loadError: "Die Funde konnten nicht geladen werden.",
@@ -468,10 +480,24 @@ function SuggestionDetail({
       </p>
       <Facts
         rows={[
-          { label: w.where, value: s.finding.where },
+          {
+            label: w.where,
+            value: s.finding.where && (
+              <span className="ch-found__value">
+                {s.finding.where}
+                {s.reachable !== null && (
+                  <Tag tone={s.reachable ? "good" : "warn"} small>
+                    {s.reachable ? w.answers : w.guess}
+                  </Tag>
+                )}
+              </span>
+            ),
+          },
+          { label: w.condition, value: s.status },
           { label: w.recognised, value: s.sign.name },
         ]}
       />
+      {s.reachable === false && <Notice tone="warn">{w.guessLead}</Notice>}
       {!s.installed && (
         <>
           <SectionTitle>{w.next}</SectionTitle>
@@ -511,6 +537,7 @@ function SuggestionDetail({
         rows={[
           { label: w.finding, value: `${s.finding.type}:${s.finding.value}` },
           { label: w.source, value: s.finding.source },
+          { label: w.tried, value: s.tried.join(", ") },
         ]}
       />
     </div>

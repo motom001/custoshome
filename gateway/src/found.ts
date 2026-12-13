@@ -8,6 +8,12 @@ export interface Suggestion {
   de: { name: string; description: string } | null;
   sign: { type: string; value: string; name: string };
   finding: { type: string; value: string; source: string; finder: string; where: string };
+  /** true: something answered at `finding.where`; false: nothing answered (the address is a guess); null: none known. */
+  reachable: boolean | null;
+  /** The addresses CustosHome knocked on, in order. */
+  tried: string[];
+  /** The finder's state line, e.g. Docker's "Up 2 hours (healthy)". */
+  status?: string;
   installed: boolean;
   hint: boolean;
   /** The address to enter, from the installed package's patterns; null until it is installed. */
