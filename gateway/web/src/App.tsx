@@ -22,6 +22,7 @@ import {
   type AreaContent,
 } from "@basis-app/workbench";
 import { AREAS, GROUPS, WORKBENCH_BASE } from "../../src/areas.ts";
+import { FoundPage } from "./FoundPage.tsx";
 import { go, useWhere } from "./router.ts";
 
 const TEXTS = {
@@ -29,6 +30,9 @@ const TEXTS = {
     "custoshome.name": "CustosHome",
     "custoshome.bar.account": "Account",
     "custoshome.bar.label": "CustosHome",
+    "workbench.area.found.name": "Found",
+    "workbench.area.found.when": "see what CustosHome found in your home and which package fits",
+    "custoshome.kind.discovery": "How CustosHome recognises it",
     "workbench.area.packages.name": "Systems",
     "workbench.area.packages.when": "connect a system of your home: Docker, the network, the NAS …",
     "custoshome.kind.mcpUpstream": "Pass-through to an MCP server",
@@ -37,6 +41,11 @@ const TEXTS = {
     "custoshome.name": "CustosHome",
     "custoshome.bar.account": "Konto",
     "custoshome.bar.label": "CustosHome",
+    "workbench.area.found.name": "Gefunden",
+    "workbench.area.found.when":
+      "sehen, was CustosHome in deinem Zuhause gefunden hat und welches Paket passt",
+    "custoshome.kind.discovery": "Woran CustosHome es erkennt",
+    "custoshome.kind.mcpUpstream": "Durchreichen an einen MCP-Server",
     "workbench.area.packages.name": "Systeme",
     "workbench.area.packages.when":
       "ein System deines Zuhauses anbinden: Docker, das Netzwerk, das NAS …",
@@ -88,6 +97,17 @@ export function App() {
               view={packages}
               texts={texts}
               {...at}
+              narrow={narrow}
+              hrefOf={(p) => href("packages", p)}
+            />
+          ),
+        };
+      case "found":
+        return {
+          page: (
+            <FoundPage
+              texts={texts}
+              language={language}
               narrow={narrow}
               hrefOf={(p) => href("packages", p)}
             />

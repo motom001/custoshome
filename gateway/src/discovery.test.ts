@@ -1,0 +1,287 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Catalogue, PackageToolHandle } from "@basis-app/packages";
+import { describe, expect, it } from "vitest";
+import {
+  Discovery,
+  checkDiscovery,
+  dockerHostAddress,
+  fill,
+  finderTools,
+  imageName,
+  matches,
+  parseSignKey,
+  readFindings,
+} from "./discovery.ts";
+
+/** Made-up data only (ADR 0002). */
+const finding = (value: string, extra: Record<string, unknown> = {}) => ({
+  type: "docker.image",
+  value,
+  source: "container x",
+  finder: "docker",
+  ...extra,
+});
+
+describe("signs and findings", () => {
+  it("reads a sign key", () => {
+    expect(parseSignKey("docker.image:ghcr.io/motom001/ablago")).toEqual({
+      type: "docker.image",
+      value: "ghcr.io/motom001/ablago",
+    });
+    expect(parseSignKey("ssdp:urn:ses-com:device:SatIPServer:1")?.value).toBe(
+      "urn:ses-com:device:SatIPServer:1",
+    );
+    expect(parseSignKey("smell:roses")).toBeNull();
+    expect(parseSignKey("mdns:")).toBeNull();
+  });
+
+  it("checks a discovery content", () => {
+    expect(
+      checkDiscovery([
+        { key: "mdns:_hue._tcp", name: "Hue bridge", values: { address: "https://{host}" } },
+      ]),
+    ).toEqual([]);
+    expect(checkDiscovery({})).toEqual(["discovery must be a list of signs."]);
+    expect(checkDiscovery([{ key: "x", name: "" }])).toHaveLength(2);
+    expect(checkDiscovery([{ key: "mdns:_a._tcp", name: "A", values: { address: 1 } }])).toEqual([
+      "sign 1: values must map setting keys to text.",
+    ]);
+  });
+
+  it("compares images without tag, digest and Docker Hub defaults", () => {
+    expect(imageName("ghcr.io/motom001/ablago:2.4")).toBe("ghcr.io/motom001/ablago");
+    expect(imageName("docker.io/library/nginx:1.27@sha256:abc")).toBe("nginx");
+    expect(imageName("registry.example.org:5000/team/app")).toBe(
+      "registry.example.org:5000/team/app",
+    );
+    const sign = { type: "docker.image", value: "jc21/nginx-proxy-manager" };
+    expect(matches(sign, finding("docker.io/jc21/nginx-proxy-manager:2.12"))).toBe(true);
+    expect(matches(sign, finding("jc21/nginx-proxy-manager-beta"))).toBe(false);
+    expect(
+      matches({ type: "mac", value: "00:17:88" }, { ...finding("00-17-88-AA-BB-CC"), type: "mac" }),
+    ).toBe(true);
+  });
+
+  it("fills host and port, and leaves out a pattern without its port", () => {
+    expect(fill("http://{host}:{port}", "192.168.1.30", 8080)).toBe("http://192.168.1.30:8080");
+    expect(fill("http://{host}:{port}", "192.168.1.30")).toBeNull();
+    expect(fill("https://{host}", "fd00::10")).toBe("https://[fd00::10]");
+  });
+
+  it("reads the answer of a finder and drops what is not a finding", () => {
+    expect(
+      readFindings(
+        {
+          findings: [
+            { type: "docker.image", value: "a/b:1", source: "container b", port: 81, host: "" },
+            { type: "docker.image" },
+            { type: "mdns", value: "_hue._tcp", port: 70000 },
+          ],
+        },
+        "docker",
+      ),
+    ).toEqual([
+      { type: "docker.image", value: "a/b:1", source: "container b", port: 81, finder: "docker" },
+      { type: "mdns", value: "_hue._tcp", source: "docker", finder: "docker" },
+    ]);
+    expect(readFindings("nonsense", "docker")).toEqual([]);
+  });
+
+  it("finds the Docker host from the default route of a bridge network", () => {
+    const dir = mkdtempSync(join(tmpdir(), "route-"));
+    const route = join(dir, "route");
+    // Gateway 172.18.0.1, little-endian hex as in /proc/net/route.
+    writeFileSync(
+      route,
+      "Iface\tDestination\tGateway\tFlags\nlo0\t00000000\t010012AC\t0003\neth0\t000012AC\t00000000\t0001\n",
+    );
+    expect(dockerHostAddress(route)).toBe("172.18.0.1");
+    // A gateway outside Docker's ranges is the router: the host network, so the host itself.
+    writeFileSync(route, "Iface\tDestination\tGateway\tFlags\neth0\t00000000\t0101A8C0\t0003\n");
+    expect(dockerHostAddress(route)).toBe("127.0.0.1");
+    expect(dockerHostAddress(join(dir, "missing"))).toBe("127.0.0.1");
+  });
+});
+
+describe("Discovery", () => {
+  const catalogue = {
+    format: 1,
+    created: "2026-12-13T00:00:00Z",
+    source: "https://example.org",
+    packages: [
+      {
+        id: "ablago",
+        name: "Ablago",
+        description: "Reads Ablago.",
+        versions: [
+          {
+            version: "0.2.0",
+            contents: {
+              discovery: [
+                { key: "docker.image:ghcr.io/motom001/ablago", name: "Ablago container" },
+              ],
+            },
+          },
+        ],
+      },
+      {
+        id: "npm",
+        name: "Nginx Proxy Manager",
+        description: "Reads NPM.",
+        versions: [
+          {
+            version: "0.2.0",
+            contents: {
+              discovery: [{ key: "docker.image:jc21/nginx-proxy-manager", name: "NPM container" }],
+            },
+          },
+        ],
+      },
+      {
+        id: "docker",
+        name: "Docker",
+        description: "Reads Docker.",
+        versions: [{ version: "0.3.0", contents: {} }],
+      },
+    ],
+  } as unknown as Catalogue;
+
+  const setup = (
+    o: { installed?: string[]; settings?: Record<string, Record<string, string>> } = {},
+  ) => {
+    const kept = new Map<string, unknown>();
+    let runs = 0;
+    const docker: PackageToolHandle = {
+      name: "docker.discovery.findings",
+      package: "docker",
+      title: { en: "Findings", de: "Funde" },
+      description: "",
+      kind: "read",
+      run: async () => {
+        runs++;
+        return {
+          text: "3 running containers.",
+          data: {
+            findings: [
+              {
+                type: "docker.image",
+                value: "ghcr.io/motom001/ablago:2.4",
+                source: "container ablago",
+                port: 8080,
+                host: "",
+              },
+              {
+                type: "docker.image",
+                value: "jc21/nginx-proxy-manager:2.12",
+                source: "container proxy",
+                port: 81,
+                host: "",
+              },
+              { type: "docker.image", value: "example/weather:1.0", source: "container weather" },
+            ],
+          },
+        };
+      },
+    };
+    const installed = o.installed ?? ["docker"];
+    const discovery = new Discovery({
+      manager: {
+        installed: async () => installed.map((id) => ({ id, name: id, version: "0.1.0" })) as never,
+        contents: async (id: string) =>
+          id === "ablago"
+            ? {
+                discovery: [
+                  {
+                    key: "docker.image:ghcr.io/motom001/ablago",
+                    name: "Ablago container",
+                    values: { address: "http://{host}:{port}" },
+                  },
+                ],
+              }
+            : {},
+        settingValues: async (id: string) => o.settings?.[id] ?? {},
+      },
+      catalogue: async () => catalogue,
+      tools: () => (installed.includes("docker") ? [docker] : []),
+      settings: {
+        get: async <T>(k: string) => (kept.get(k) as T) ?? null,
+        set: async (k, v) => void kept.set(k, v),
+      },
+      dockerSocket: true,
+      dockerHost: () => "172.18.0.1",
+      clock: () => Date.parse("2026-12-13T18:00:00Z"),
+    });
+    return { discovery, runs: () => runs };
+  };
+
+  it("suggests Docker first when the socket is mounted and no finder runs", async () => {
+    const { discovery } = setup({ installed: [] });
+    const v = await discovery.view();
+    expect(v.finders).toEqual([]);
+    expect(v.suggested.map((s) => s.package)).toEqual(["docker"]);
+  });
+
+  it("matches the containers against the catalogue, with where they were found", async () => {
+    const { discovery } = setup();
+    const v = await discovery.view();
+    expect(v.finders).toEqual([{ package: "docker", ok: true, text: "3 running containers." }]);
+    expect(v.suggested.map((s) => [s.package, s.finding.where, s.installed, s.values])).toEqual([
+      ["ablago", "172.18.0.1:8080", false, null],
+      ["npm", "172.18.0.1:81", false, null],
+    ]);
+    expect(v.unknown.map((u) => u.value)).toEqual(["example/weather:1.0"]);
+  });
+
+  it("shows the address to enter once the package is installed, and knows an address already set", async () => {
+    const fresh = await setup({ installed: ["docker", "ablago"] }).discovery.view();
+    const ablago = fresh.suggested.find((s) => s.package === "ablago")!;
+    expect(ablago.installed).toBe(true);
+    expect(ablago.values).toEqual({ address: "http://172.18.0.1:8080" });
+
+    const set = await setup({
+      installed: ["docker", "ablago"],
+      settings: { ablago: { address: "http://172.18.0.1:8080", api_key: "made-up" } },
+    }).discovery.view();
+    expect(set.suggested.map((s) => s.package)).toEqual(["npm"]);
+    expect(set.known).toEqual([{ package: "ablago", name: "Ablago", where: "172.18.0.1:8080" }]);
+  });
+
+  it("hides a suggestion and shows it again, without asking the finders again", async () => {
+    const { discovery, runs } = setup();
+    await discovery.view();
+    const hidden = await discovery.hide("npm|172.18.0.1:81", true);
+    expect(hidden.suggested.map((s) => s.package)).toEqual(["ablago"]);
+    expect(hidden.hidden.map((s) => s.package)).toEqual(["npm"]);
+    const shown = await discovery.hide("npm|172.18.0.1:81", false);
+    expect(shown.suggested.map((s) => s.package)).toEqual(["ablago", "npm"]);
+    expect(runs()).toBe(1);
+    await discovery.view(true);
+    expect(runs()).toBe(2);
+  });
+
+  it("checks the content kind before an install", () => {
+    const kind = setup().discovery.kind();
+    expect(
+      kind.check?.([{ key: "nope", name: "x" }], { id: "a", name: "A", version: "1.0.0" }),
+    ).toHaveLength(1);
+    expect(
+      kind.preview?.([{ key: "mdns:_hue._tcp", name: "Hue bridge" }], null, {
+        id: "hue",
+        name: "Hue",
+        version: "1.0.0",
+      }),
+    ).toEqual({ added: ["Hue bridge"], changed: [], removed: [] });
+  });
+
+  it("keeps only finder tools at hand", () => {
+    const f = finderTools();
+    const tool = (name: string) => ({ name }) as PackageToolHandle;
+    f.add(tool("docker.containers.list"));
+    f.add(tool("docker.discovery.findings"));
+    expect(f.list().map((t) => t.name)).toEqual(["docker.discovery.findings"]);
+    f.remove("docker.discovery.findings");
+    expect(f.list()).toEqual([]);
+  });
+});

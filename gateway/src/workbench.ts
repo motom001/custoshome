@@ -22,6 +22,7 @@ import {
   rule,
 } from "@basis-app/workbench/server";
 import { AREAS, GROUPS, WORKBENCH_BASE } from "./areas.ts";
+import type { Discovery } from "./discovery.ts";
 import { NAME, VERSION } from "./version.ts";
 
 /**
@@ -40,6 +41,7 @@ export function workbenchRoutes(options: {
     catalogues: Catalogues;
     runner: PackageRunner;
     store: Store;
+    discovery?: Discovery;
   };
   /** The public address; requests that change something must come from it. */
   issuer: string;
@@ -82,7 +84,11 @@ export function workbenchRoutes(options: {
       actor: async (request) => (await actorOf(request))?.account?.email ?? "unknown",
       person: async (request) => (await actorOf(request))?.account?.id ?? null,
     },
-    rules: [...packages.rules, rule("*", "/api/rights*", "rights")],
+    rules: [
+      ...packages.rules,
+      rule("*", "/api/rights*", "rights"),
+      rule("*", "/api/discovery*", "found"),
+    ],
   });
   const rightsApi = rightsRoutes({
     rights: options.rights,
@@ -90,6 +96,25 @@ export function workbenchRoutes(options: {
     store,
     authenticate: actorOf,
   });
+
+  // The page "Found" (ADR 0002): what the finders found and which package fits.
+  const discoveryApi = async (request: Request): Promise<Response | null> => {
+    const { discovery } = options.packages;
+    const url = new URL(request.url);
+    if (!discovery || !url.pathname.startsWith("/api/discovery")) return null;
+    if (url.pathname === "/api/discovery" && request.method === "GET")
+      return Response.json(await discovery.view(url.searchParams.get("again") === "1"));
+    if (url.pathname === "/api/discovery/hidden" && request.method === "POST") {
+      const b = (await request.json().catch(() => null)) as {
+        key?: unknown;
+        hidden?: unknown;
+      } | null;
+      if (!b || typeof b.key !== "string" || typeof b.hidden !== "boolean")
+        return Response.json({ error: "invalid" }, { status: 400 });
+      return Response.json(await discovery.hide(b.key, b.hidden));
+    }
+    return Response.json({ error: "not-found" }, { status: 404 });
+  };
 
   const origin = new URL(options.issuer).origin;
   const api: Handler = async (request, info) => {
@@ -109,6 +134,7 @@ export function workbenchRoutes(options: {
       (await workbench.handle(request)) ??
       (await packages.handle(request)) ??
       (await rightsApi(request)) ??
+      (await discoveryApi(request)) ??
       null
     );
   };

@@ -2,12 +2,14 @@
  * The Workbench areas of CustosHome, read by the server (rights per area) and the page in the browser alike. Plain
  * data, so the browser build does not pull in server code: each side passes it to `createAreaList`.
  *
+ * - `found`: what CustosHome found in the home and which package fits it (ADR 0002).
  * - `packages`: install and set up a package per system (Docker, the network, the NAS …), ADR 0001 section 2.
  * - `rights`: the rights matrix, connections in the columns, systems with their groups and tools in the rows (#6).
  */
 export const WORKBENCH_BASE = "/workbench";
 export const GROUPS = ["build", "accounts", "data", "settings", "maintenance"] as const;
 export const AREAS = [
+  { path: "found", group: "build" },
   { path: "packages", group: "build", middle: true, onTheGo: 1, sensitive: true },
   { path: "rights", group: "settings", onTheGo: 2 },
 ] as const;
