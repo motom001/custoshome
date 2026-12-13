@@ -75,7 +75,7 @@ body {
   gap: var(--ba-space-2, 8px);
   padding: var(--ba-space-4, 16px);
   border: 1px solid var(--ba-line, #dde2e8);
-  border-radius: var(--ba-radius-lg, 12px);
+  border-radius: var(--ba-radius, 12px);
   background: var(--ba-surface, #fff);
 }
 .ch-found__card > *,
@@ -133,6 +133,7 @@ body {
   justify-content: space-between;
   gap: var(--ba-space-2, 8px) var(--ba-space-4, 16px);
   padding: var(--ba-space-2, 8px) var(--ba-space-5, 20px);
-  background: var(--ba-info-ground, #eef4fb);
-  border-bottom: 1px solid var(--ba-line, #dde2e8);
+  background: var(--ba-accent-soft);
+  color: var(--ba-ink);
+  border-bottom: 1px solid var(--ba-line);
 }
