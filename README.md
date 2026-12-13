@@ -1,5 +1,10 @@
 # CustosHome
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/logo/logo-wordmark-dark.svg">
+  <img src="docs/logo/logo-wordmark.svg" alt="CustosHome" width="300">
+</picture>
+
 One secured gateway between your AI assistant and all systems of your home. Connect once, see everything, change nothing without being asked.
 
 **English** · [Deutsch](README.de.md)

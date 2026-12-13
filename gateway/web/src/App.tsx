@@ -28,6 +28,7 @@ import {
   usePackages,
   type AreaContent,
 } from "@basis-app/workbench";
+import logoMark from "./logo-mark.svg";
 import { ACCOUNT_BASE, AREAS, GROUPS, WORKBENCH_BASE } from "../../src/areas.ts";
 import { FoundList, FoundPage, useFound } from "./FoundPage.tsx";
 import { go, useWhere } from "./router.ts";
@@ -214,7 +215,13 @@ export function App() {
   return (
     <div className="ch">
       <AppBar
-        brand={<BrandMark brand={undefined} name={t("custoshome.name")} />}
+        brand={
+          <BrandMark
+            brand={undefined}
+            name={t("custoshome.name")}
+            symbol={<img src={logoMark} alt="" width={28} height={28} />}
+          />
+        }
         home={WORKBENCH_BASE}
         appName={t("custoshome.name")}
         areas={[{ id: "workbench", label: t("workbench.name"), href: WORKBENCH_BASE }]}
