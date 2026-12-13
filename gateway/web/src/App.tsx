@@ -15,6 +15,7 @@ import {
   PackageList,
   PackagePage,
   RightsPage,
+  VersionsPage,
   Workbench,
   createAreaList,
   createTexts,
@@ -43,6 +44,8 @@ const TEXTS = {
     "workbench.area.packages.when": "connect a system of your home: Docker, the network, the NAS …",
     "custoshome.kind.mcpUpstream": "Pass-through to an MCP server",
     "custoshome.back": "Back to the Workbench",
+    "workbench.area.versions.name": "Versions",
+    "workbench.area.versions.when": "see which version runs and whether a newer one is out",
   },
   de: {
     "custoshome.name": "CustosHome",
@@ -55,6 +58,8 @@ const TEXTS = {
     "workbench.area.packages.when":
       "ein System deines Zuhauses anbinden: Docker, das Netzwerk, das NAS …",
     "custoshome.back": "Zurück zur Werkbank",
+    "workbench.area.versions.name": "Versionen",
+    "workbench.area.versions.when": "sehen, welche Version läuft und ob es eine neuere gibt",
   },
 };
 
@@ -207,6 +212,8 @@ export function App() {
         };
       case "rights":
         return { page: <RightsPage texts={texts} narrow={narrow} /> };
+      case "versions":
+        return { page: <VersionsPage texts={texts} narrow={narrow} /> };
       default:
         return null;
     }

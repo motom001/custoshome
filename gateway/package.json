@@ -16,10 +16,10 @@
     "look": "node e2e/look.ts"
   },
   "dependencies": {
-    "@basis-app/packages": "0.11.1-next.202612131900",
-    "@basis-app/server": "0.0.1-next.202612131845",
+    "@basis-app/packages": "0.11.1-next.202612132005",
+    "@basis-app/server": "0.0.1-next.202612132005",
     "@basis-app/ui": "0.6.1-next.202612131900",
-    "@basis-app/workbench": "0.7.1-next.202612131900",
+    "@basis-app/workbench": "0.7.1-next.202612132005",
     "@modelcontextprotocol/client": "^2.5.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
