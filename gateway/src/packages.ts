@@ -3,6 +3,7 @@ import { join } from "node:path";
 import {
   type Blobs,
   Catalogues,
+  DEFAULT_INSTANCE,
   type Logger,
   PackageManager,
   PackageRunner,
@@ -76,6 +77,8 @@ export function mcpTool(tool: PackageToolHandle): McpTool {
     ...(tool.level ? { level: tool.level } : {}),
     ...(tool.inputSchema ? { inputSchema: tool.inputSchema } : {}),
     ...(tool.preview ? { preview: (input: Record<string, unknown>) => tool.preview!(input) } : {}),
+    // Several instances of one package (basis-app ADR 0004): rights per instance, `<package>.@<instance>.<tool>`.
+    ...(tool.instances ? { instances: tool.instances } : {}),
   };
 }
 
@@ -87,24 +90,36 @@ export type LocalServices = Record<string, { setting: string; url: string }>;
 
 /**
  * Fills in local services (#32): an empty address setting of such a package becomes the local address, and that
- * address counts as confirmed. An address the admin entered always wins.
+ * address counts as confirmed. An address the admin entered always wins. With several instances (basis-app ADR 0004)
+ * only the first one, `default`, gets the local service; every further one is a host of its own.
  */
 export function connectLocalServices(runner: PackageRunner, local: LocalServices): void {
-  const filled = (id: string, values: Record<string, unknown>) => {
-    const l = Object.hasOwn(local, id) ? local[id] : undefined;
+  const filled = (id: string, instance: string | undefined, values: Record<string, unknown>) => {
+    const l =
+      Object.hasOwn(local, id) && (instance ?? DEFAULT_INSTANCE) === DEFAULT_INSTANCE
+        ? local[id]
+        : undefined;
     const v = l ? values[l.setting] : undefined;
     return l && (typeof v !== "string" || v.trim() === "")
       ? { ...values, [l.setting]: l.url }
       : values;
   };
   const useSettings = runner.useSettings.bind(runner);
-  runner.useSettings = (read) => useSettings(async (id) => filled(id, await read(id)));
+  runner.useSettings = (read) =>
+    useSettings(async (id, instance) => filled(id, instance, await read(id, instance)));
   const load = runner.load.bind(runner);
   runner.load = (list) =>
     load(
       list.map((p) => {
         const l = Object.hasOwn(local, p.id) ? local[p.id] : undefined;
-        if (!l || !p.code?.addresses.includes(l.setting) || p.confirmed?.length) return p;
+        if (!l || !p.code?.addresses.includes(l.setting)) return p;
+        if (p.instances) {
+          const instances = p.instances.map((i) =>
+            i.id === DEFAULT_INSTANCE && !i.confirmed?.length ? { ...i, confirmed: [l.url] } : i,
+          );
+          return { ...p, instances };
+        }
+        if (p.confirmed?.length) return p;
         return { ...p, confirmed: [l.url] };
       }),
     );

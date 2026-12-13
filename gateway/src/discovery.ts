@@ -308,7 +308,8 @@ export function catalogueSigns(catalogue: Catalogue): CatalogueSigns[] {
 }
 
 export interface DiscoveryOptions {
-  manager: Pick<PackageManager, "installed" | "contents" | "settingValues">;
+  manager: Pick<PackageManager, "installed" | "contents" | "settingValues"> &
+    Partial<Pick<PackageManager, "instances">>;
   /** The signed catalogue, fetched anew at most every 15 minutes. */
   catalogue: () => Promise<Catalogue>;
   /** The tools of installed packages; finders are those named `<package>.discovery.findings`. */
@@ -401,11 +402,18 @@ export class Discovery {
     // Findings, from every finder.
     const finders: DiscoveryView["finders"] = [];
     const findings: Finding[] = [];
-    for (const tool of reuse ? [] : this.o.tools()) {
-      if (tool.name !== `${tool.package}.${FINDINGS_TOOL}`) continue;
+    const runs = (reuse ? [] : this.o.tools())
+      .filter((tool) => tool.name === `${tool.package}.${FINDINGS_TOOL}`)
+      // A package with several instances (basis-app ADR 0004) finds once per instance: each Docker host on its own.
+      .flatMap((tool) =>
+        tool.instances?.length
+          ? tool.instances.map((i) => ({ tool, input: { instance: i.id } }))
+          : [{ tool, input: {} }],
+      );
+    for (const { tool, input } of runs) {
       try {
         const answer = await Promise.race([
-          tool.run({}),
+          tool.run(input),
           new Promise<never>((_, no) => setTimeout(() => no(new Error("no answer")), FINDER_MS)),
         ]);
         findings.push(...readFindings(answer.data, tool.package));
@@ -433,12 +441,15 @@ export class Discovery {
         packages.push({ id: p.id, name: p.name, description: "", de: null, signs });
     }
 
-    // Addresses that are already in the settings of an installed package.
+    // Addresses that are already in the settings of an installed package, in any of its connections (ADR 0004).
     const settingTexts: Array<{ id: string; name: string; text: string }> = [];
     for (const p of installed) {
-      const values = await this.o.manager.settingValues(p.id).catch(() => ({}));
-      for (const v of Object.values(values))
-        if (typeof v === "string" && v) settingTexts.push({ id: p.id, name: p.name, text: v });
+      const instances = (await this.o.manager.instances?.(p.id).catch(() => null)) ?? null;
+      for (const instance of instances?.map((i) => i.id) ?? [undefined]) {
+        const values = await this.o.manager.settingValues(p.id, instance).catch(() => ({}));
+        for (const v of Object.values(values))
+          if (typeof v === "string" && v) settingTexts.push({ id: p.id, name: p.name, text: v });
+      }
     }
 
     const hiddenKeys = new Set((await this.o.settings.get<string[]>(HIDDEN_KEY)) ?? []);
