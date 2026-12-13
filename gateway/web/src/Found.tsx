@@ -5,9 +5,9 @@
  * may do), then opens the form "Add connection" with the found address filled in. A group is set up one finding
  * after the other; the bar `SetupBar` leads from one to the next. Set-up findings disappear, "Not now" hides one.
  */
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button, ButtonRow, Disclosure, Facts, Notice, SectionTitle, Tag } from "@basis-app/ui";
-import { connectionPresetQuery } from "@basis-app/workbench";
+import { connectionPresetQuery, countsChanged } from "@basis-app/workbench";
 import type { DiscoveryView, Suggestion } from "../../src/found.ts";
 
 const WORDS = {
@@ -132,11 +132,19 @@ export function useFound(visible: boolean): FoundView {
   const [view, setView] = useState<DiscoveryView | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  // The count beside the overview reads the last search on the server: when the number of open findings changes,
+  // the navigation loads its counts again.
+  const open = useRef<number | null>(null);
   const load = useCallback(async (path: string, init?: RequestInit) => {
     setBusy(true);
     try {
       const next = await call(path, init);
       setView(next);
+      const now = next.suggested.length + next.maybe.length;
+      if (open.current !== now) {
+        open.current = now;
+        countsChanged();
+      }
       setFailed(false);
       return next;
     } catch {

@@ -82,8 +82,17 @@ describe("the Workbench of CustosHome", () => {
       await fetch(`${base}/api/workbench/frame`, { headers: { cookie } })
     ).json()) as {
       managed: unknown;
+      counts: Record<string, unknown>;
     };
     expect(frame.managed).toBeNull();
+    // Nothing installed, connected or found yet; the rights matrix has no count.
+    expect(frame.counts).toEqual({
+      packages: 0,
+      connections: 0,
+      "ai-assistants": 0,
+      versions: null,
+      overview: null,
+    });
     const packages = await fetch(`${base}/api/workbench/packages`, { headers: { cookie } });
     expect(packages.status).toBe(200);
     expect((await packages.json()) as { installed: unknown[] }).toMatchObject({ installed: [] });
@@ -238,6 +247,10 @@ describe("versions in the Workbench", () => {
     expect(JSON.stringify(await overview.json())).toContain(
       "workbench.overview.card.version.newer",
     );
+    const frame = await fetch(`${base}/api/workbench/frame`, { headers: { cookie } });
+    expect(((await frame.json()) as { counts: unknown }).counts).toMatchObject({
+      versions: { hint: true },
+    });
 
     const versions = await fetch(`${base}/api/workbench/versions`, { headers: { cookie } });
     expect(versions.status).toBe(200);
