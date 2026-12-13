@@ -41,8 +41,8 @@ const WORDS = {
     open: "Open package",
     notNow: "Not now",
     showAgain: "Show again",
-    sure: "sure",
-    hint: "hint",
+    sure: "clear match",
+    hint: "hint only",
     installed: "installed",
     at: "at",
     enter: "Enter in the package's settings",
@@ -89,8 +89,8 @@ const WORDS = {
     open: "Paket öffnen",
     notNow: "Nicht jetzt",
     showAgain: "Wieder zeigen",
-    sure: "sicher",
-    hint: "Hinweis",
+    sure: "eindeutig erkannt",
+    hint: "nur Hinweis",
     installed: "installiert",
     at: "bei",
     enter: "In den Einstellungen des Pakets eintragen",
@@ -191,11 +191,22 @@ const finderName = (finder: string) =>
 const textsOf = (s: Suggestion, language: "en" | "de") =>
   language === "de" && s.de ? s.de : { name: s.name, description: s.description };
 
+/** How sure the match is, and beside it (not instead) whether the package is installed. */
 function SuggestionTag({ s, w }: { s: Suggestion; w: Words }) {
   return (
-    <Tag tone={s.installed ? "info" : s.hint ? "warn" : "good"} small>
-      {s.installed ? w.installed : s.hint ? w.hint : w.sure}
-    </Tag>
+    <>
+      <Tag tone={s.hint ? "warn" : "good"} small>
+        {s.hint ? w.hint : w.sure}
+      </Tag>
+      {s.installed && (
+        <>
+          {" "}
+          <Tag tone="info" small>
+            {w.installed}
+          </Tag>
+        </>
+      )}
+    </>
   );
 }
 
