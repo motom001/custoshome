@@ -8,6 +8,7 @@
  * installed content, to show the address to enter.
  */
 import { readFileSync } from "node:fs";
+import { connect } from "node:net";
 import type {
   Catalogue,
   ContentKind,
@@ -51,6 +52,12 @@ export interface Finding {
   source: string;
   host?: string;
   port?: number;
+  /** Docker: addresses on Docker networks, unpublished ports, network mode, domain-like names, state line. */
+  networks?: Array<{ name: string; ip: string }>;
+  private?: number[];
+  mode?: string;
+  domains?: string[];
+  status?: string;
   /** Package id of the finder. */
   finder: string;
 }
@@ -58,6 +65,68 @@ export interface Finding {
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => !!v && typeof v === "object" && !Array.isArray(v);
 const cut = (s: string) => s.slice(0, TEXT_MAX);
+const IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
+const DOMAIN =
+  /^(?=.{4,200}$)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/i;
+
+/** Addresses CustosHome may knock on to check a finding: private IPv4 ranges and loopback only. */
+export function privateAddress(ip: string): boolean {
+  const m = IPV4.exec(ip);
+  if (!m) return false;
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}
+
+/** One way to reach a finding, in the order CustosHome tries them. */
+export interface Candidate {
+  host: string;
+  port: number;
+  /** published: a port Docker publishes; network: the address on a Docker network; domain: a name. */
+  kind: "published" | "network" | "host" | "domain";
+}
+
+/** The port a pattern for settings names itself ("https://{host}:8043"), if any. */
+export function patternPort(pattern: string): number | undefined {
+  const m = /\{host\}:(\d{1,5})(?:\/|$)/.exec(pattern);
+  const n = m ? Number(m[1]) : NaN;
+  return n > 0 && n < 65536 ? n : undefined;
+}
+
+/**
+ * The ways to reach a finding (ADR 0002): a published port on the Docker host, the container's address on its
+ * Docker networks with the ports it listens on, the host itself with the host's network, then names that look like a
+ * domain (a reverse proxy in front). At most eight, each once.
+ */
+export function candidates(f: Finding, dockerHost: string, ports: number[]): Candidate[] {
+  const out: Candidate[] = [];
+  const add = (c: Candidate) => {
+    if (out.length < 8 && !out.some((o) => o.host === c.host && o.port === c.port)) out.push(c);
+  };
+  const listen = [...new Set([...(f.private ?? []), ...ports])].slice(0, 4);
+  if (f.port) add({ host: f.host || dockerHost, port: f.port, kind: "published" });
+  for (const n of f.networks ?? [])
+    for (const port of listen) add({ host: n.ip, port, kind: "network" });
+  if (f.mode === "host") for (const port of listen) add({ host: dockerHost, port, kind: "host" });
+  for (const d of f.domains ?? []) add({ host: d, port: 443, kind: "domain" });
+  return out;
+}
+
+/** Whether something answers on a TCP port, within `ms`: only the knock, nothing is sent. */
+export function tcpProbe(host: string, port: number, ms = 1500): Promise<boolean> {
+  return new Promise((done) => {
+    const socket = connect({ host, port });
+    const end = (ok: boolean) => {
+      socket.destroy();
+      done(ok);
+    };
+    socket.setTimeout(ms, () => end(false));
+    socket.once("connect", () => end(true));
+    socket.once("error", () => end(false));
+  });
+}
+
+const show = (c: Candidate) =>
+  c.kind === "domain" ? c.host : `${c.host.includes(":") ? `[${c.host}]` : c.host}:${c.port}`;
 
 /** Splits `type:value` at the first colon; null if the type is unknown or the value empty. */
 export function parseSignKey(key: string): { type: string; value: string } | null {
@@ -180,12 +249,29 @@ export function readFindings(data: unknown, finder: string): Finding[] {
     if (!isObj(x) || typeof x.type !== "string" || typeof x.value !== "string" || !x.value)
       continue;
     const port = typeof x.port === "number" && x.port > 0 && x.port < 65536 ? x.port : undefined;
+    const networks = Array.isArray(x.networks)
+      ? x.networks
+          .filter((n): n is Obj => isObj(n) && typeof n.ip === "string" && IPV4.test(n.ip))
+          .slice(0, 8)
+          .map((n) => ({ name: typeof n.name === "string" ? cut(n.name) : "", ip: n.ip as string }))
+      : [];
+    const priv = Array.isArray(x.private)
+      ? x.private.filter((n): n is number => Number.isInteger(n) && n > 0 && n < 65536).slice(0, 8)
+      : [];
+    const domains = Array.isArray(x.domains)
+      ? x.domains.filter((d): d is string => typeof d === "string" && DOMAIN.test(d)).slice(0, 8)
+      : [];
     out.push({
       type: cut(x.type),
       value: cut(x.value),
       source: typeof x.source === "string" ? cut(x.source) : finder,
       ...(typeof x.host === "string" && x.host ? { host: cut(x.host) } : {}),
       ...(port ? { port } : {}),
+      ...(networks.length ? { networks } : {}),
+      ...(priv.length ? { private: priv } : {}),
+      ...(typeof x.mode === "string" && x.mode ? { mode: cut(x.mode) } : {}),
+      ...(domains.length ? { domains } : {}),
+      ...(typeof x.status === "string" && x.status ? { status: cut(x.status) } : {}),
       finder,
     });
   }
@@ -232,6 +318,8 @@ export interface DiscoveryOptions {
     get<T>(key: string): Promise<T | null>;
     set(key: string, value: unknown): Promise<void>;
   };
+  /** Knocks on a candidate address; default `tcpProbe`. Only private addresses and found domains are tried. */
+  probe?: (host: string, port: number) => Promise<boolean>;
   /** Whether the Docker socket is mounted (then the docker package is suggested before any finder runs). */
   dockerSocket?: boolean;
   /** Where ports Docker publishes on all addresses can be reached; default `dockerHostAddress()`. */
@@ -384,6 +472,8 @@ export class Discovery {
           finder: "custoshome",
           where: "",
         },
+        reachable: null,
+        tried: [],
         installed: false,
         hint: false,
         values: null,
@@ -395,34 +485,51 @@ export class Discovery {
         view.known.push({ package: "docker", name: docker.name, where: "/var/run/docker.sock" });
     }
 
+    const probed = new Map<string, Promise<boolean>>();
     for (const f of all ?? this.lastFindings) {
       if (f.type === "docker.image" && imageName(f.value) === OWN_IMAGE) continue;
       const host = f.host || (f.type === "docker.image" ? dockerHost : "");
-      const where = host
-        ? f.port
-          ? `${host.includes(":") ? `[${host}]` : host}:${f.port}`
-          : host
-        : "";
+      const where = host && f.port ? `${host.includes(":") ? `[${host}]` : host}:${f.port}` : "";
       let matched = false;
       for (const p of packages) {
         const sign = p.signs.find((s) => matches(s, f));
         if (!sign) continue;
         matched = true;
-        const key = `${p.id}|${where || f.value}`;
+        const key = `${p.id}|${f.source}|${f.value}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        const known = where
-          ? settingTexts.find((t) => t.id === p.id && t.text.includes(where))
-          : undefined;
+        const own = installedSigns.get(p.id)?.find((s) => matches(s, f));
+        const patterns = Object.values(own?.values ?? {});
+        const ways = candidates(
+          f,
+          dockerHost,
+          patterns.map(patternPort).filter((n): n is number => !!n),
+        );
+        const known = ways.find((c) =>
+          settingTexts.some((t) => t.id === p.id && t.text.includes(show(c))),
+        );
         if (known) {
-          view.known.push({ package: p.id, name: p.name, where });
+          view.known.push({ package: p.id, name: p.name, where: show(known) });
           continue;
         }
-        const own = installedSigns.get(p.id)?.find((s) => matches(s, f));
+        const reach = await this.reach(ways, probed);
+        const chosen = reach.found ?? ways[0];
         const values = own
           ? Object.fromEntries(
               Object.entries(own.values)
-                .map(([k, pattern]) => [k, host ? fill(pattern, host, f.port) : null] as const)
+                .map(
+                  ([k, pattern]) =>
+                    [
+                      k,
+                      !chosen
+                        ? null
+                        : chosen.kind === "domain"
+                          ? /^https?:/.test(pattern)
+                            ? `https://${chosen.host}`
+                            : null
+                          : fill(pattern, chosen.host, chosen.port),
+                    ] as const,
+                )
                 .filter((x): x is readonly [string, string] => x[1] !== null),
             )
           : null;
@@ -433,7 +540,16 @@ export class Discovery {
           description: p.description,
           de: p.de,
           sign: { type: sign.type, value: sign.value, name: sign.name },
-          finding: { type: f.type, value: f.value, source: f.source, finder: f.finder, where },
+          finding: {
+            type: f.type,
+            value: f.value,
+            source: f.source,
+            finder: f.finder,
+            where: chosen ? show(chosen) : "",
+          },
+          reachable: reach.found ? true : ways.length ? false : null,
+          tried: reach.tried,
+          ...(f.status ? { status: f.status } : {}),
           installed: installedIds.has(p.id),
           hint: sign.hint,
           values,
@@ -460,6 +576,27 @@ export class Discovery {
   }
 
   private lastFindings: Finding[] = [];
+
+  /** Tries the candidates in order until one answers; only private addresses and found domains are knocked on. */
+  private async reach(
+    ways: Candidate[],
+    probed: Map<string, Promise<boolean>>,
+  ): Promise<{ found: Candidate | null; tried: string[] }> {
+    const probe = this.o.probe ?? tcpProbe;
+    const tried: string[] = [];
+    for (const c of ways) {
+      if (c.kind !== "domain" && !privateAddress(c.host)) continue;
+      const k = `${c.host}|${c.port}`;
+      if (!probed.has(k))
+        probed.set(
+          k,
+          probe(c.host, c.port).catch(() => false),
+        );
+      tried.push(show(c));
+      if (await probed.get(k)) return { found: c, tried };
+    }
+    return { found: null, tried };
+  }
 }
 
 /** Keeps the finder tools of the runner at hand: wrap the tool target of `runner.onTools`. */

@@ -12,6 +12,8 @@ import {
   imageName,
   matches,
   parseSignKey,
+  patternPort,
+  privateAddress,
   readFindings,
 } from "./discovery.ts";
 
@@ -152,7 +154,14 @@ describe("Discovery", () => {
   } as unknown as Catalogue;
 
   const setup = (
-    o: { installed?: string[]; settings?: Record<string, Record<string, string>> } = {},
+    o: {
+      installed?: string[];
+      settings?: Record<string, Record<string, string>>;
+      /** Addresses that answer, "host:port". */
+      answer?: string[];
+      /** The ablago container, as the finder names it. */
+      ablago?: Record<string, unknown>;
+    } = {},
   ) => {
     const kept = new Map<string, unknown>();
     let runs = 0;
@@ -168,7 +177,7 @@ describe("Discovery", () => {
           text: "3 running containers.",
           data: {
             findings: [
-              {
+              o.ablago ?? {
                 type: "docker.image",
                 value: "ghcr.io/motom001/ablago:2.4",
                 source: "container ablago",
@@ -219,6 +228,8 @@ describe("Discovery", () => {
       },
       dockerSocket: true,
       dockerHost: () => "172.18.0.1",
+      probe: async (host, port) =>
+        (o.answer ?? ["172.18.0.1:8080", "172.18.0.1:81"]).includes(`${host}:${port}`),
       clock: () => Date.parse("2026-12-13T18:00:00Z"),
     });
     return { discovery, runs: () => runs, installed };
@@ -256,6 +267,63 @@ describe("Discovery", () => {
     expect(JSON.stringify(v)).not.toContain("motom001/custoshome");
   });
 
+  it("finds the address that answers when nothing is published, and says when it only guesses", async () => {
+    const ablago = {
+      type: "docker.image",
+      value: "ghcr.io/motom001/ablago:2.4",
+      source: "container ablago",
+      networks: [{ name: "proxy", ip: "172.20.0.7" }],
+      private: [8080],
+      domains: ["ablago.example.org"],
+      status: "Up 2 hours (healthy)",
+    };
+    const v = await setup({
+      installed: ["docker", "ablago"],
+      ablago,
+      answer: ["172.20.0.7:8080"],
+    }).discovery.view();
+    const s = v.suggested.find((x) => x.package === "ablago")!;
+    expect([s.finding.where, s.reachable, s.status]).toEqual([
+      "172.20.0.7:8080",
+      true,
+      "Up 2 hours (healthy)",
+    ]);
+    expect(s.values).toEqual({ address: "http://172.20.0.7:8080" });
+
+    const behindProxy = await setup({
+      installed: ["docker", "ablago"],
+      ablago,
+      answer: ["ablago.example.org:443"],
+    }).discovery.view();
+    const p = behindProxy.suggested.find((x) => x.package === "ablago")!;
+    expect([p.finding.where, p.reachable, p.values]).toEqual([
+      "ablago.example.org",
+      true,
+      { address: "https://ablago.example.org" },
+    ]);
+
+    const none = await setup({
+      installed: ["docker", "ablago"],
+      ablago,
+      answer: [],
+    }).discovery.view();
+    const n = none.suggested.find((x) => x.package === "ablago")!;
+    expect([n.finding.where, n.reachable, n.tried]).toEqual([
+      "172.20.0.7:8080",
+      false,
+      ["172.20.0.7:8080", "ablago.example.org"],
+    ]);
+  });
+
+  it("knocks only on private addresses", () => {
+    expect(["10.0.0.1", "172.20.0.7", "192.168.1.20", "127.0.0.1"].every(privateAddress)).toBe(
+      true,
+    );
+    expect(["8.8.8.8", "172.32.0.1", "example.org"].some(privateAddress)).toBe(false);
+    expect(patternPort("https://{host}:8043")).toBe(8043);
+    expect(patternPort("http://{host}:{port}")).toBeUndefined();
+  });
+
   it("matches the containers against the catalogue, with where they were found", async () => {
     const { discovery } = setup();
     const v = await discovery.view();
@@ -287,10 +355,10 @@ describe("Discovery", () => {
   it("hides a suggestion and shows it again, without asking the finders again", async () => {
     const { discovery, runs } = setup();
     await discovery.view();
-    const hidden = await discovery.hide("npm|172.18.0.1:81", true);
+    const hidden = await discovery.hide("npm|container proxy|jc21/nginx-proxy-manager:2.12", true);
     expect(hidden.suggested.map((s) => s.package)).toEqual(["ablago"]);
     expect(hidden.hidden.map((s) => s.package)).toEqual(["npm"]);
-    const shown = await discovery.hide("npm|172.18.0.1:81", false);
+    const shown = await discovery.hide("npm|container proxy|jc21/nginx-proxy-manager:2.12", false);
     expect(shown.suggested.map((s) => s.package)).toEqual(["ablago", "npm"]);
     expect(runs()).toBe(1);
     await discovery.view(true);
