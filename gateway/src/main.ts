@@ -1,0 +1,84 @@
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import {
+  Startup,
+  chain,
+  listenEarly,
+  loadServerKey,
+  nodeListener,
+  parseTrust,
+  sqliteStore,
+} from "@basis-app/server";
+import { NAME, createGateway } from "./app.ts";
+
+/**
+ * Starts CustosHome. Settings come from the environment:
+ *   PUBLIC_URL   the https address of your reverse proxy, for example https://custoshome.example.org (claude.ai
+ *                needs https)
+ *   ADMIN_EMAIL  the admin's address; on the first start CustosHome creates this account and prints an invitation
+ *                link once, valid 7 days
+ *   PORT         default 3000
+ *   DATA_DIR     default ./.custoshome-data
+ *   TRUST_PROXY  default auto (see @basis-app/server)
+ * Emergency access: write EMERGENCY_ACCESS into DATA_DIR/RESCUE, and the one-time link appears in that file.
+ */
+const port = Number(process.env.PORT ?? 3000);
+const dir = process.env.DATA_DIR ?? ".custoshome-data";
+const { trust, error } = parseTrust(process.env.TRUST_PROXY);
+if (error) console.warn(error);
+
+// The very first thing: the port is open and shows that CustosHome is starting.
+const startup = new Startup({
+  appName: NAME,
+  steps: [{ key: "prepare" }, { key: "database" }, { key: "services" }],
+  onError: (e, step) => console.error(`Start stopped in step ${step}:`, e),
+});
+const early = await listenEarly(startup, { port, trust });
+console.log(`Start page on http://localhost:${early.port}`);
+
+startup.step("prepare");
+mkdirSync(dir, { recursive: true, mode: 0o700 });
+const publicUrl = process.env.PUBLIC_URL?.trim();
+const issuer = (publicUrl || `http://localhost:${port}`).replace(/\/+$/u, "");
+
+startup.step("database");
+const store = sqliteStore({ path: join(dir, "custoshome.db") });
+const gateway = createGateway({
+  store,
+  key: loadServerKey(join(dir, "server.key")),
+  issuer,
+  rescueFile: join(dir, "RESCUE"),
+});
+gateway.rescue?.start();
+
+startup.step("services");
+let invitation: string | null = null;
+if ((await store.accounts.list()).length === 0) {
+  const email = process.env.ADMIN_EMAIL?.trim();
+  if (!email) {
+    startup.fail(
+      new Error("Set ADMIN_EMAIL for the first start: CustosHome creates that admin account."),
+    );
+    setTimeout(() => process.exit(1), 30_000);
+    await new Promise(() => {});
+  } else {
+    const system = { account: null, via: "system", viaId: null } as const;
+    const admin = await gateway.accounts.create(system, { email, name: "Admin", role: "admin" });
+    const issued = await gateway.links.issue(system, admin.id, { show: true });
+    invitation = issued.sent ? null : issued.link;
+  }
+}
+
+early.serve(nodeListener(chain(gateway.handler), { trust, onError: (e) => console.error(e) }));
+console.log(
+  [
+    `${NAME} is ready.`,
+    `Public address:          ${issuer}`,
+    `Connector for claude.ai: ${issuer}/mcp`,
+    `Sign in:                 ${issuer}/signin`,
+    ...(invitation ? [`Set the admin password (once, 7 days): ${invitation}`] : []),
+    ...(publicUrl
+      ? []
+      : ["claude.ai cannot reach localhost: set PUBLIC_URL to your https address."]),
+  ].join("\n"),
+);
