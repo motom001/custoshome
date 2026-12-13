@@ -20,6 +20,7 @@ import {
   seal,
   unseal,
 } from "@basis-app/server";
+import { Upstreams } from "./upstream.ts";
 import { NAME, VERSION } from "./version.ts";
 
 /** The signed catalogue of custoshome-registry. Its key comes into the app once the registry signs (ADR 0001). */
@@ -87,6 +88,8 @@ export function createPackages(options: {
   tools: McpTools;
   blobs: Blobs;
   logger?: Logger;
+  /** For tests: the fetch of the MCP client towards upstream servers. */
+  fetch?: typeof fetch;
 }) {
   const logger = options.logger ?? consoleLogger;
   const store = packageStore(options.store);
@@ -115,7 +118,10 @@ export function createPackages(options: {
     }),
   );
   const catalogues = new Catalogues({ store, logger, app });
+  // Pass-through packages (Home Assistant …) bring the content kind `mcpUpstream`; CustosHome connects to them.
+  let upstreams: Upstreams | undefined;
   const manager = new PackageManager({
+    contents: { kinds: () => (upstreams ? [upstreams.kind()] : []) },
     store,
     blobs: options.blobs,
     logger,
@@ -128,5 +134,13 @@ export function createPackages(options: {
       unseal: (sealed) => unseal(options.key, "package-setting", sealed).toString("utf8"),
     },
   });
-  return { manager, catalogues, runner, store };
+  upstreams = new Upstreams({
+    manager,
+    tools: options.tools,
+    logger,
+    ...(options.fetch ? { fetch: options.fetch } : {}),
+  });
+  const connected = upstreams;
+  manager.onSettings((id) => void connected.refresh(id));
+  return { manager, catalogues, runner, store, upstreams: connected };
 }

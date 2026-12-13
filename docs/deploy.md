@@ -29,6 +29,12 @@ CustosHome runs as one container next to a [socket proxy](https://github.com/Tec
 3. Under **Settings** of the package enter the socket proxy, `http://docker-proxy:2375`, and confirm the address.
 4. Claude now sees `docker_containers_list`, `docker_containers_inspect`, `docker_containers_logs`, `docker_images_list` and `docker_system_info`, all reading. Who may use them is set under **Rights**.
 
+## Connect Home Assistant
+
+1. In Home Assistant add the integration **Model Context Protocol Server** and choose its tools. Create a long-lived access token (profile, Security), best for an own user with only the rights the assistant needs.
+2. In CustosHome install the package `home_assistant` (as for Docker), and enter under **Settings** the address that CustosHome reaches Home Assistant at, for example `http://192.168.1.20:8123` (inside Docker an IP address works better than `homeassistant.local`), and the token. The token is stored sealed.
+3. CustosHome connects and offers Home Assistant's tools as `home_assistant.<group>.<tool>`. Reading tools are open to a new connection; switching and changing tools stay hidden until you allow them under **Rights**, and then each call asks for your confirmation. The status tool `custoshome_gateway_status` tells whether the connection stands.
+
 ## What the compose file does
 
 | Setting                                           | Why                                                                    |

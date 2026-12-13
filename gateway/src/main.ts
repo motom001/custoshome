@@ -58,6 +58,8 @@ const gateway = createGateway({
 gateway.rescue?.start();
 // Installed packages start in the sandbox; their tools join the MCP endpoint.
 await gateway.packages.manager.loadRunner();
+// Pass-through packages connect to their upstream MCP servers (Home Assistant …).
+await gateway.packages.upstreams.start();
 
 startup.step("services");
 let invitation: string | null = null;

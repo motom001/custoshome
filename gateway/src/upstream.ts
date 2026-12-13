@@ -1,0 +1,367 @@
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import type { ContentKind, Logger, PackageManager, PackageRef } from "@basis-app/packages";
+import type { McpTool, McpTools } from "@basis-app/server";
+import { NAME, VERSION } from "./version.ts";
+
+/**
+ * Pass-through to the MCP server of another system (ADR 0001, decision 4): Home Assistant, later Homey.
+ *
+ * The package brings no code, only the content `mcpUpstream` (which settings hold the address and the sign-in,
+ * how its tools fall into groups, which of them only read) and its settings (address, token; the token sealed).
+ * CustosHome connects as an MCP client, reads the upstream tool list and offers each tool as
+ * `<package>.<group>.<tool>`, so rights, preview, confirmation and the log work as for every other tool.
+ *
+ * A tool counts as reading when the upstream marks it `readOnlyHint`, or when the package names it in `read`;
+ * everything else is a write: hidden from a new connection, and with a preview and a confirmation per call.
+ */
+
+export const UPSTREAM_KIND = "mcpUpstream";
+
+/** The content `mcpUpstream` of a package, as its manifest brings it. */
+export interface Upstream {
+  /** Key of the address setting, e.g. `url`. */
+  address: string;
+  /** Path of the MCP endpoint below the address, e.g. `/api/mcp`. */
+  path: string;
+  /** How CustosHome signs in at the upstream: a bearer token from a secret setting. */
+  signIn: { kind: "token"; setting: string };
+  /** The upstream tool name is split at this separator: the part before is the group, e.g. `intent__HassTurnOn`. */
+  separator?: string;
+  /** Group of tools without the separator; default `other`. */
+  other?: string;
+  /** Regular expressions of upstream tool names that only read, vouched for by the package. */
+  read?: string[];
+  /** Longest answer passed on to the assistant, in characters; default 20000. */
+  limit?: number;
+}
+
+const NAME_PART = /^[a-z][a-z0-9_]{0,39}$/u;
+const KEY = /^[a-z][a-z0-9_]{0,39}$/u;
+const LIMIT = 20_000;
+const RETRY_MS = 60_000;
+
+/** Problems of an `mcpUpstream` content; none: it can be installed. */
+export function checkUpstream(content: unknown): string[] {
+  const problems: string[] = [];
+  const o = content && typeof content === "object" && !Array.isArray(content) ? content : null;
+  if (!o) return ["mcpUpstream must be a map."];
+  const x = o as Record<string, unknown>;
+  if (typeof x.address !== "string" || !KEY.test(x.address))
+    problems.push("address: the key of the address setting.");
+  if (typeof x.path !== "string" || !x.path.startsWith("/") || x.path.includes(".."))
+    problems.push("path: a path that starts with /.");
+  const signIn = x.signIn as Record<string, unknown> | undefined;
+  if (
+    !signIn ||
+    signIn.kind !== "token" ||
+    typeof signIn.setting !== "string" ||
+    !KEY.test(signIn.setting)
+  )
+    problems.push("signIn: { kind: token, setting: <key of a secret setting> }.");
+  if (x.separator !== undefined && (typeof x.separator !== "string" || !x.separator))
+    problems.push("separator: a text.");
+  if (x.other !== undefined && (typeof x.other !== "string" || !NAME_PART.test(x.other)))
+    problems.push("other: a group name in lower case.");
+  if (x.read !== undefined) {
+    if (!Array.isArray(x.read)) problems.push("read: a list of patterns.");
+    else
+      for (const r of x.read)
+        try {
+          new RegExp(String(r), "u");
+        } catch {
+          problems.push(`read: ${String(r)} is not a pattern.`);
+        }
+  }
+  if (x.limit !== undefined && (typeof x.limit !== "number" || x.limit < 100 || x.limit > 100_000))
+    problems.push("limit: 100 to 100000 characters.");
+  return problems;
+}
+
+/** `HassTurnOn` → `hass_turn_on`, `get-area` → `get_area`; null when nothing usable is left. */
+export function snake(name: string): string | null {
+  const s = name
+    .replace(/([a-z0-9])([A-Z])/gu, "$1_$2")
+    .replace(/([A-Z]+)([A-Z][a-z])/gu, "$1_$2")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/gu, "_")
+    .replace(/^_+|_+$/gu, "");
+  if (!s) return null;
+  return (/^[a-z]/u.test(s) ? s : `t_${s}`).slice(0, 40);
+}
+
+/** Where an upstream tool lands: `<package>.<group>.<tool>`, or null when the name does not fit. */
+export function localName(pkg: string, upstream: Upstream, tool: string): string | null {
+  const sep = upstream.separator;
+  const at = sep ? tool.indexOf(sep) : -1;
+  const group = at > 0 ? snake(tool.slice(0, at)) : (upstream.other ?? "other");
+  const rest = snake(at > 0 && sep ? tool.slice(at + sep.length) : tool);
+  if (!group || !rest) return null;
+  const name = `${pkg}.${group}.${rest}`;
+  return name.length <= 64 ? name : null;
+}
+
+interface UpstreamTool {
+  name: string;
+  title?: string;
+  description?: string;
+  inputSchema?: Record<string, unknown>;
+  annotations?: { readOnlyHint?: boolean; title?: string };
+}
+
+interface Content {
+  type: string;
+  text?: string;
+}
+
+/** A connection to one upstream; `call` connects again once when the upstream forgot the session. */
+interface Link {
+  client: Client;
+  close(): Promise<void>;
+}
+
+export type UpstreamState =
+  | { state: "connected"; tools: number }
+  | { state: "not-set-up" }
+  | { state: "failed"; reason: string };
+
+export interface UpstreamsOptions {
+  manager: Pick<PackageManager, "installed" | "contents" | "settingValues">;
+  tools: McpTools;
+  logger: Logger;
+  /** For tests: the fetch the MCP client uses. */
+  fetch?: typeof fetch;
+  clock?: () => number;
+}
+
+/** All pass-through packages: their connections and the tools they bring. */
+export class Upstreams {
+  private readonly links = new Map<string, Link>();
+  private readonly names = new Map<string, Set<string>>();
+  private readonly states = new Map<string, UpstreamState>();
+  private readonly titles = new Map<string, string>();
+  private readonly retries = new Map<string, ReturnType<typeof setTimeout>>();
+
+  constructor(private readonly o: UpstreamsOptions) {}
+
+  /** The content kind for the package manager: checks, previews and applies `mcpUpstream`. */
+  kind(): ContentKind {
+    return {
+      kind: UPSTREAM_KIND,
+      label: "custoshome.kind.mcpUpstream",
+      check: (content) => checkUpstream(content),
+      preview: (content, before) => ({
+        added: before ? [] : [describe(content)],
+        changed:
+          before && JSON.stringify(before) !== JSON.stringify(content) ? [describe(content)] : [],
+        removed: [],
+      }),
+      apply: async (pkg, content) => {
+        if (content === null) await this.drop(pkg.id);
+        else this.later(pkg, 0);
+      },
+      kept: () => [],
+    };
+  }
+
+  /** Connects every installed pass-through package; call once at the start. */
+  async start(): Promise<void> {
+    for (const p of await this.o.manager.installed())
+      if ((await this.o.manager.contents(p.id))[UPSTREAM_KIND]) await this.connect(p);
+  }
+
+  /** After its settings were saved: connect again with the new address and token. */
+  async refresh(id: string): Promise<void> {
+    const p = (await this.o.manager.installed()).find((x) => x.id === id);
+    if (p && (await this.o.manager.contents(id))[UPSTREAM_KIND]) await this.connect(p);
+  }
+
+  /** What each pass-through package is doing, for the status tool. */
+  list(): { id: string; name: string; state: UpstreamState }[] {
+    return [...this.states].map(([id, state]) => ({ id, name: this.titles.get(id) ?? id, state }));
+  }
+
+  async stop(): Promise<void> {
+    for (const t of this.retries.values()) clearTimeout(t);
+    this.retries.clear();
+    for (const id of [...this.links.keys()]) await this.disconnect(id);
+  }
+
+  private later(pkg: PackageRef, ms: number) {
+    clearTimeout(this.retries.get(pkg.id));
+    const timer = setTimeout(() => {
+      this.retries.delete(pkg.id);
+      void this.connect(pkg);
+    }, ms);
+    timer.unref?.();
+    this.retries.set(pkg.id, timer);
+  }
+
+  private async drop(id: string) {
+    clearTimeout(this.retries.get(id));
+    this.retries.delete(id);
+    await this.disconnect(id);
+    this.setTools(id, []);
+    this.states.delete(id);
+    this.titles.delete(id);
+  }
+
+  private async disconnect(id: string) {
+    const link = this.links.get(id);
+    this.links.delete(id);
+    await link?.close().catch(() => {});
+  }
+
+  private async open(id: string, upstream: Upstream): Promise<Link | null> {
+    const values = await this.o.manager.settingValues(id);
+    const base = values[upstream.address];
+    const token = values[upstream.signIn.setting];
+    if (typeof base !== "string" || !base || typeof token !== "string" || !token) return null;
+    const url = new URL(`${base.replace(/\/+$/u, "")}${upstream.path}`);
+    const client = new Client({ name: "custoshome", version: VERSION });
+    const transport = new StreamableHTTPClientTransport(url, {
+      authProvider: { token: async () => token },
+      ...(this.o.fetch ? { fetch: this.o.fetch } : {}),
+    });
+    await client.connect(transport);
+    return { client, close: () => client.close() };
+  }
+
+  private async connect(pkg: PackageRef): Promise<void> {
+    const id = pkg.id;
+    this.titles.set(id, pkg.name);
+    const upstream = (await this.o.manager.contents(id))[UPSTREAM_KIND] as Upstream | undefined;
+    if (!upstream || checkUpstream(upstream).length) return;
+    await this.disconnect(id);
+    try {
+      const link = await this.open(id, upstream);
+      if (!link) {
+        this.setTools(id, []);
+        this.states.set(id, { state: "not-set-up" });
+        return;
+      }
+      this.links.set(id, link);
+      const listed: UpstreamTool[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await link.client.listTools(cursor ? { cursor } : {});
+        listed.push(...(page.tools as UpstreamTool[]));
+        cursor = page.nextCursor;
+      } while (cursor && listed.length < 500);
+      const tools = this.toolsOf(id, pkg.name, upstream, listed);
+      this.setTools(id, tools);
+      this.states.set(id, { state: "connected", tools: tools.length });
+      this.o.logger.info("Upstream connected", { package: id, tools: tools.length });
+    } catch (error) {
+      await this.disconnect(id);
+      this.setTools(id, []);
+      // Only the kind of error: a message of the upstream may echo the address or more.
+      const reason = error instanceof Error ? error.name : "error";
+      this.states.set(id, { state: "failed", reason });
+      this.o.logger.warn("Upstream not reachable", { package: id, reason });
+      this.later(pkg, RETRY_MS);
+    }
+  }
+
+  private setTools(id: string, tools: McpTool[]) {
+    const next = new Set(tools.map((t) => t.name));
+    for (const name of this.names.get(id) ?? []) if (!next.has(name)) this.o.tools.remove(name);
+    for (const tool of tools) this.o.tools.add(tool);
+    this.names.set(id, next);
+  }
+
+  private toolsOf(
+    id: string,
+    title: string,
+    upstream: Upstream,
+    listed: UpstreamTool[],
+  ): McpTool[] {
+    const read = (upstream.read ?? []).map((r) => new RegExp(r, "u"));
+    const limit = upstream.limit ?? LIMIT;
+    const out: McpTool[] = [];
+    const seen = new Set<string>();
+    for (const t of listed) {
+      const name = localName(id, upstream, t.name);
+      if (!name || seen.has(name)) {
+        this.o.logger.warn("Upstream tool left out", { package: id, tool: t.name.slice(0, 80) });
+        continue;
+      }
+      seen.add(name);
+      const reads = t.annotations?.readOnlyHint === true || read.some((r) => r.test(t.name));
+      const label = (t.title ?? t.annotations?.title ?? t.name).slice(0, 80);
+      const schema = t.inputSchema && t.inputSchema.type === "object" ? t.inputSchema : undefined;
+      // A write is never sent twice: only a reading call is tried again after a broken connection.
+      const call = async (input: Record<string, unknown>) =>
+        this.call(id, t.name, input, limit, reads);
+      out.push({
+        name,
+        title: { en: `${title}: ${label}`, de: `${title}: ${label}` },
+        description: `${title} (through ${NAME}): ${(t.description ?? label).slice(0, 2000)}`,
+        kind: reads ? "read" : "write",
+        ...(schema ? { inputSchema: schema as McpTool["inputSchema"] & object } : {}),
+        run: call,
+        ...(reads
+          ? {}
+          : {
+              preview: async (input: Record<string, unknown>) =>
+                `Would call ${t.name} of ${title} with ${short(JSON.stringify(input), 600)}.`,
+            }),
+      });
+    }
+    return out;
+  }
+
+  private async linkOf(id: string, again: boolean): Promise<Link> {
+    if (again) await this.refresh(id);
+    let link = this.links.get(id);
+    if (!link && !again) {
+      await this.refresh(id);
+      link = this.links.get(id);
+    }
+    if (!link) throw new Error("Upstream not connected");
+    return link;
+  }
+
+  private async call(
+    id: string,
+    tool: string,
+    input: Record<string, unknown>,
+    limit: number,
+    retry: boolean,
+  ) {
+    type Answer = { content?: Content[]; isError?: boolean };
+    let result: Answer;
+    try {
+      result = (await (
+        await this.linkOf(id, false)
+      ).client.callTool({
+        name: tool,
+        arguments: input,
+      })) as Answer;
+    } catch (error) {
+      if (!retry) {
+        await this.refresh(id);
+        throw error;
+      }
+      // The upstream restarted and forgot the session, or the connection broke: once more, newly connected.
+      result = (await (
+        await this.linkOf(id, true)
+      ).client.callTool({
+        name: tool,
+        arguments: input,
+      })) as Answer;
+    }
+    const text = (result.content ?? [])
+      .map((c) => (c.type === "text" ? (c.text ?? "") : `[${c.type}]`))
+      .join("\n");
+    const answer = short(text, limit);
+    return result.isError ? `The system answered with an error: ${answer}` : answer;
+  }
+}
+
+const short = (text: string, max: number) =>
+  text.length <= max ? text : `${text.slice(0, max)}\n… (cut after ${max} characters)`;
+
+function describe(content: unknown): string {
+  const x = (content ?? {}) as Partial<Upstream>;
+  return `MCP server at <${x.address ?? "?"}>${x.path ?? ""}`;
+}
