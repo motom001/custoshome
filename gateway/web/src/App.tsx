@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { APP_BAR_TEXTS_DE, APP_BAR_TEXTS_EN, AppBar } from "@basis-app/ui";
 import {
+  AiAssistantsPage,
   BrandMark,
   ConnectionList,
   ConnectionPage,
@@ -214,6 +215,17 @@ export function App() {
         };
       case "rights":
         return { page: <RightsPage texts={texts} narrow={narrow} /> };
+      case "ai-assistants":
+        return {
+          page: (
+            <AiAssistantsPage
+              texts={texts}
+              app={t("custoshome.name")}
+              narrow={narrow}
+              rightsHref={href("rights")}
+            />
+          ),
+        };
       case "versions":
         return { page: <VersionsPage texts={texts} narrow={narrow} /> };
       default:
