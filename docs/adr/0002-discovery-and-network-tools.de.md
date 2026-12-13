@@ -2,7 +2,7 @@
 
 [English](0002-discovery-and-network-tools.md) · **Deutsch**
 
-- **Status:** vorgeschlagen
+- **Status:** angenommen
 - **Datum:** 13.12.2026
 - **Baut auf:** [ADR 0001](0001-gateway-architecture.de.md) (Pakete, Rechte, Protokoll), basis-app Paket-ABI 1 (`api`, `net_tls`, Inhaltsarten)
 
