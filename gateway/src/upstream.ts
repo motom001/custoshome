@@ -141,7 +141,12 @@ export class Upstreams {
   private readonly titles = new Map<string, string>();
   private readonly retries = new Map<string, ReturnType<typeof setTimeout>>();
 
-  constructor(private readonly o: UpstreamsOptions) {}
+  // A plain field, not a parameter property: Node runs this file with type stripping only (#40).
+  private readonly o: UpstreamsOptions;
+
+  constructor(o: UpstreamsOptions) {
+    this.o = o;
+  }
 
   /** The content kind for the package manager: checks, previews and applies `mcpUpstream`. */
   kind(): ContentKind {
