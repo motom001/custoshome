@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import {
   Startup,
@@ -10,6 +10,7 @@ import {
   sqliteStore,
 } from "@basis-app/server";
 import { NAME, createGateway } from "./app.ts";
+import { folderBlobs } from "./packages.ts";
 
 /**
  * Starts CustosHome. Settings come from the environment:
@@ -20,6 +21,7 @@ import { NAME, createGateway } from "./app.ts";
  *   PORT         default 3000
  *   DATA_DIR     default ./.custoshome-data
  *   TRUST_PROXY  default auto (see @basis-app/server)
+ *   SITE_DIR     the built Workbench page; default ../web/dist
  * Emergency access: write EMERGENCY_ACCESS into DATA_DIR/RESCUE, and the one-time link appears in that file.
  */
 const port = Number(process.env.PORT ?? 3000);
@@ -39,6 +41,8 @@ console.log(`Start page on http://localhost:${early.port}`);
 startup.step("prepare");
 mkdirSync(dir, { recursive: true, mode: 0o700 });
 const publicUrl = process.env.PUBLIC_URL?.trim();
+const site = process.env.SITE_DIR ?? new URL("../web/dist", import.meta.url).pathname;
+if (!existsSync(site)) console.warn(`No Workbench page in ${site}: run npm run build first.`);
 const issuer = (publicUrl || `http://localhost:${port}`).replace(/\/+$/u, "");
 
 startup.step("database");
@@ -48,8 +52,12 @@ const gateway = createGateway({
   key: loadServerKey(join(dir, "server.key")),
   issuer,
   rescueFile: join(dir, "RESCUE"),
+  blobs: folderBlobs(join(dir, "packages")),
+  ...(existsSync(site) ? { site } : {}),
 });
 gateway.rescue?.start();
+// Installed packages start in the sandbox; their tools join the MCP endpoint.
+await gateway.packages.manager.loadRunner();
 
 startup.step("services");
 let invitation: string | null = null;
@@ -76,6 +84,7 @@ console.log(
     `Public address:          ${issuer}`,
     `Connector for claude.ai: ${issuer}/mcp`,
     `Sign in:                 ${issuer}/signin`,
+    `Workbench:               ${issuer}/workbench`,
     ...(invitation ? [`Set the admin password (once, 7 days): ${invitation}`] : []),
     ...(publicUrl
       ? []

@@ -1,0 +1,150 @@
+import { readFileSync, statSync } from "node:fs";
+import { extname, join, normalize, resolve } from "node:path";
+import type { Catalogues, PackageManager, PackageRunner, Store } from "@basis-app/packages";
+import {
+  type Actor,
+  AdminAreas,
+  type AuditLog,
+  type Handler,
+  type OAuthServer,
+  type RequestInfo,
+  type Rights,
+  type Sessions,
+  type Store as ServerStore,
+  rightsRoutes,
+  sessionOf,
+  signInRedirect,
+} from "@basis-app/server";
+import {
+  createAreaList,
+  createPackagesServer,
+  createWorkbenchServer,
+  rule,
+} from "@basis-app/workbench/server";
+import { AREAS, GROUPS, WORKBENCH_BASE } from "./areas.ts";
+import { NAME, VERSION } from "./version.ts";
+
+/**
+ * The Workbench of CustosHome in the browser: install packages and set who may use which tool. The JSON routes
+ * (`/api/workbench/...`, `/api/rights`) need a signed-in admin; the page itself is the built client in `site`.
+ */
+export function workbenchRoutes(options: {
+  store: ServerStore;
+  log: AuditLog;
+  clock: () => number;
+  sessions: Sessions;
+  oauth: OAuthServer;
+  rights: Rights;
+  packages: {
+    manager: PackageManager;
+    catalogues: Catalogues;
+    runner: PackageRunner;
+    store: Store;
+  };
+  /** The public address; requests that change something must come from it. */
+  issuer: string;
+  /** Folder of the built page (`gateway/web/dist`); without it only the JSON routes answer. */
+  site?: string;
+}): Handler {
+  const { store, log, clock, sessions } = options;
+  const adminAreas = new AdminAreas(store, log, clock);
+  const areas = createAreaList({ base: WORKBENCH_BASE, groups: GROUPS, areas: AREAS });
+
+  // The JSON routes of the Workbench get only the request; the session also needs to know about https.
+  const infos = new WeakMap<Request, RequestInfo>();
+  const actorOf = async (request: Request): Promise<Actor | null> => {
+    const info = infos.get(request);
+    return info ? ((await sessionOf(sessions, request, info))?.actor ?? null) : null;
+  };
+
+  const packages = createPackagesServer({
+    manager: options.packages.manager,
+    catalogues: options.packages.catalogues,
+    runner: options.packages.runner,
+    store: options.packages.store,
+    actor: async (request) => {
+      const actor = await actorOf(request);
+      return actor?.account
+        ? { id: actor.account.id, name: actor.account.email }
+        : { id: "unknown" };
+    },
+  });
+  const workbench = createWorkbenchServer({
+    areas,
+    store: store.settings,
+    app: { name: NAME, version: VERSION, repository: "https://github.com/motom001/custoshome" },
+    rights: {
+      async managedAreas(request) {
+        const actor = await actorOf(request);
+        if (!actor?.account) return false;
+        return adminAreas.managedAreas(actor);
+      },
+      actor: async (request) => (await actorOf(request))?.account?.email ?? "unknown",
+      person: async (request) => (await actorOf(request))?.account?.id ?? null,
+    },
+    rules: [...packages.rules, rule("*", "/api/rights*", "rights")],
+  });
+  const rightsApi = rightsRoutes({
+    rights: options.rights,
+    oauth: options.oauth,
+    store,
+    authenticate: actorOf,
+  });
+
+  const origin = new URL(options.issuer).origin;
+  const api: Handler = async (request, info) => {
+    const path = new URL(request.url).pathname;
+    if (!path.startsWith("/api/")) return null;
+    infos.set(request, info);
+    // Against requests from other sites: what changes something must come from the page of this server.
+    const sent = request.headers.get("origin");
+    const changes = !["GET", "HEAD", "OPTIONS"].includes(request.method.toUpperCase());
+    if (changes && sent !== null && sent !== origin && sent !== new URL(request.url).origin)
+      return Response.json({ error: "other-origin" }, { status: 403 });
+    const look = path.startsWith("/api/look") ? await workbench.handle(request) : null;
+    if (look) return look;
+    const refused = await workbench.guard(request);
+    if (refused) return refused;
+    return (
+      (await workbench.handle(request)) ??
+      (await packages.handle(request)) ??
+      (await rightsApi(request)) ??
+      null
+    );
+  };
+
+  const site = options.site ? resolve(options.site) : null;
+  const page: Handler = async (request, info) => {
+    if (!site || (request.method !== "GET" && request.method !== "HEAD")) return null;
+    const path = decodeURIComponent(new URL(request.url).pathname);
+    if (path !== WORKBENCH_BASE && !path.startsWith(`${WORKBENCH_BASE}/`)) return null;
+    // The built files under /workbench/assets/ hold no data; every page needs a session.
+    const rest = path.slice(WORKBENCH_BASE.length);
+    const asset = rest.startsWith("/assets/");
+    if (!asset && !(await sessionOf(sessions, request, info))) return signInRedirect(request);
+    const file = normalize(join(site, rest));
+    const found =
+      asset && file.startsWith(`${site}/`) && statSync(file, { throwIfNoEntry: false })?.isFile();
+    if (asset && !found) return new Response("Not found", { status: 404 });
+    const target = found ? file : join(site, "index.html");
+    return new Response(readFileSync(target), {
+      headers: {
+        "content-type": TYPES[extname(target)] ?? "application/octet-stream",
+        "cache-control": found ? "public, max-age=31536000, immutable" : "no-cache",
+        "x-content-type-options": "nosniff",
+      },
+    });
+  };
+
+  return async (request, info) => (await api(request, info)) ?? (await page(request, info));
+}
+
+const TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".woff2": "font/woff2",
+};

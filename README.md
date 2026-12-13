@@ -21,7 +21,7 @@ CustosHome is one MCP server in front of all of them. The assistant connects onc
 
 | Package                      | System                                         | Status  |
 | ---------------------------- | ---------------------------------------------- | ------- |
-| `@custoshome/docker`         | Docker, through a socket proxy                 | planned |
+| `docker`                     | Docker, through a socket proxy                 | reads   |
 | `@custoshome/npm`            | Nginx Proxy Manager                            | planned |
 | `@custoshome/omada`          | TP-Link Omada, through the Open API            | planned |
 | `@custoshome/ugreen`         | UGREEN NAS                                     | planned |
@@ -36,7 +36,7 @@ CustosHome is an app of the [basis-app](https://github.com/motom001/basis-app) f
 
 ## Status
 
-Early. The gateway in [`gateway/`](gateway) signs Claude in by OAuth and answers one tool, `custoshome.gateway.status`; the packages for the systems follow ([milestone "Read-only start"](https://github.com/motom001/custoshome/milestone/1)).
+Early. The gateway in [`gateway/`](gateway) signs Claude in by OAuth. In its Workbench (`/workbench`) the admin installs a package per system and sets in the rights matrix who may use which tool. The first package reads Docker ([custoshome-registry](https://github.com/motom001/custoshome-registry)); more follow ([milestone "Read-only start"](https://github.com/motom001/custoshome/milestone/1)).
 
 ## Try it
 
@@ -44,11 +44,18 @@ Node 22.18 or newer:
 
 ```sh
 npm install
+npm run build
 cd gateway
 PUBLIC_URL=https://custoshome.example.org ADMIN_EMAIL=admin@example.org npm start
 ```
 
 On the first start CustosHome creates the admin account and prints a link to set its password, once, valid 7 days. In claude.ai add a custom connector with the address `<PUBLIC_URL>/mcp`. A new connection may only read; the rights matrix decides more. Without `PUBLIC_URL` it runs on `http://localhost:3000`, which claude.ai cannot reach. Data stays in `DATA_DIR` (default `.custoshome-data`).
+
+After signing in you land in the Workbench: **Systems** installs packages, **Rights** is the matrix.
+
+![Workbench with the Docker package installed](docs/screenshots/workbench-systems-en.png)
+
+![Rights matrix: connections in the columns, systems in the rows](docs/screenshots/workbench-rights-en.png)
 
 With Docker and a read-only socket proxy: [docs/deploy.md](docs/deploy.md).
 

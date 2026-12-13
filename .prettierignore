@@ -1,2 +1,3 @@
 .github/labels.yml
 package-lock.json
+gateway/web/dist
