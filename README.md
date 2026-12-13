@@ -36,7 +36,19 @@ CustosHome is an app of the [basis-app](https://github.com/motom001/basis-app) f
 
 ## Status
 
-Early planning. There is no code yet.
+Early. The gateway in [`gateway/`](gateway) signs Claude in by OAuth and answers one tool, `custoshome.gateway.status`; the packages for the systems follow ([milestone "Read-only start"](https://github.com/motom001/custoshome/milestone/1)).
+
+## Try it
+
+Node 22.18 or newer:
+
+```sh
+npm install
+cd gateway
+PUBLIC_URL=https://custoshome.example.org ADMIN_EMAIL=admin@example.org npm start
+```
+
+On the first start CustosHome creates the admin account and prints a link to set its password, once, valid 7 days. In claude.ai add a custom connector with the address `<PUBLIC_URL>/mcp`. A new connection may only read; the rights matrix decides more. Without `PUBLIC_URL` it runs on `http://localhost:3000`, which claude.ai cannot reach. Data stays in `DATA_DIR` (default `.custoshome-data`).
 
 ## Rules
 

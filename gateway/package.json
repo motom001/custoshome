@@ -1,0 +1,20 @@
+{
+  "name": "@custoshome/gateway",
+  "version": "0.0.0",
+  "private": true,
+  "description": "CustosHome: one MCP endpoint for all systems of your home, signed in through OAuth",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@basis-app/server": "0.0.1-next.202612130702",
+    "@modelcontextprotocol/sdk": "^1.32.2"
+  }
+}

@@ -1,0 +1,164 @@
+import { createHash, randomBytes } from "node:crypto";
+import { type Server, createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import {
+  CLAUDE_CALLBACK,
+  memoryStore,
+  nodeListener,
+  setPasswordTestParameters,
+} from "@basis-app/server";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { type Gateway, createGateway } from "./app.ts";
+
+/** Claude connects once, as claude.ai does it, against a real HTTP server. Made-up data only. */
+describe("connecting Claude to CustosHome", () => {
+  let server: Server;
+  let base: string;
+  let gateway: Gateway;
+
+  beforeAll(() => setPasswordTestParameters({ m: 64, t: 1, p: 1 }));
+  afterAll(() => setPasswordTestParameters(null));
+
+  beforeEach(async () => {
+    server = createServer();
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    gateway = createGateway({ store: memoryStore(), key: randomBytes(32), issuer: base });
+    server.on("request", nodeListener(gateway.handler));
+    const system = { account: null, via: "system", viaId: null } as const;
+    const sam = await gateway.accounts.create(system, {
+      email: "sam@example.org",
+      name: "Sam Demo",
+      role: "admin",
+    });
+    await gateway.password.setPassword(system, sam.id, "demo-password-sam");
+  });
+  afterEach(() => new Promise<void>((done) => server.close(() => done())));
+
+  const form = (data: Record<string, string | string[]>, extra: Record<string, string> = {}) => ({
+    method: "POST",
+    redirect: "manual" as const,
+    headers: { "content-type": "application/x-www-form-urlencoded", origin: base, ...extra },
+    body: new URLSearchParams(
+      Object.entries(data).flatMap(([k, v]) => [v].flat().map((x) => [k, x])),
+    ).toString(),
+  });
+
+  /** Registration, sign-in, consent and token, as Claude and the person's browser do it. */
+  async function connect(): Promise<Client> {
+    const meta = (await (await fetch(`${base}/.well-known/oauth-authorization-server`)).json()) as {
+      registration_endpoint: string;
+    };
+    const reg = (await (
+      await fetch(meta.registration_endpoint, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          client_name: "Claude",
+          redirect_uris: [CLAUDE_CALLBACK],
+          token_endpoint_auth_method: "none",
+        }),
+      })
+    ).json()) as { client_id: string };
+    const verifier = randomBytes(32).toString("base64url");
+    const q = new URLSearchParams({
+      response_type: "code",
+      client_id: reg.client_id,
+      redirect_uri: CLAUDE_CALLBACK,
+      code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+      code_challenge_method: "S256",
+      scope: "mcp:read mcp:write",
+      resource: `${base}/mcp`,
+    });
+    const consent = new URL(
+      (await fetch(`${base}/oauth/authorize?${q}`, { redirect: "manual" })).headers.get(
+        "location",
+      )!,
+    );
+    const signedIn = await fetch(
+      `${base}/signin`,
+      form({ email: "sam@example.org", password: "demo-password-sam", next: "/" }),
+    );
+    const cookie = signedIn.headers.get("set-cookie")!.split(";")[0]!;
+    const back = await fetch(
+      `${base}/oauth/consent`,
+      form(
+        {
+          request: consent.searchParams.get("request")!,
+          decision: "allow",
+          scope: ["mcp:read", "mcp:write"],
+        },
+        { cookie },
+      ),
+    );
+    const code = new URL(back.headers.get("location")!).searchParams.get("code")!;
+    const tokens = (await (
+      await fetch(
+        `${base}/oauth/token`,
+        form({
+          grant_type: "authorization_code",
+          code,
+          code_verifier: verifier,
+          client_id: reg.client_id,
+        }),
+      )
+    ).json()) as { access_token: string };
+    const client = new Client({ name: "test", version: "0.0.0" });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(`${base}/mcp`), {
+        requestInit: { headers: { Authorization: `Bearer ${tokens.access_token}` } },
+      }),
+    );
+    return client;
+  }
+
+  const text = (result: unknown) =>
+    ((result as { content: { text: string }[] }).content[0]?.text ?? "") as string;
+
+  it("tells an assistant without a token where to sign in", async () => {
+    const res = await fetch(`${base}/mcp`, { method: "POST" });
+    expect(res.status).toBe(401);
+    expect(res.headers.get("www-authenticate")).toContain(
+      `${base}/.well-known/oauth-protected-resource/mcp`,
+    );
+  });
+
+  it("answers the status tool after one sign-in, and logs the call", async () => {
+    const client = await connect();
+    const tools = (await client.listTools()).tools;
+    expect(tools.map((t) => t.name)).toEqual(["custoshome_gateway_status"]);
+    expect(tools[0]?.annotations?.readOnlyHint).toBe(true);
+    const answer = text(
+      await client.callTool({ name: "custoshome_gateway_status", arguments: {} }),
+    );
+    expect(answer).toContain("CustosHome");
+    expect(answer).toContain("Connected systems: none yet.");
+    await client.close();
+    const admin = await gateway.accounts.create(
+      { account: null, via: "system", viaId: null },
+      { email: "admin@example.org", name: "Admin Demo", role: "admin" },
+    );
+    const calls = await gateway.log.read(admin, { action: "tool.call" });
+    expect(calls.map((e) => [e.target, e.result])).toEqual([["custoshome.gateway.status", "ok"]]);
+  });
+
+  it("starts a new connection read-only: a tool that changes something stays hidden", async () => {
+    gateway.tools.add({
+      name: "custoshome.gateway.restart",
+      title: { en: "Restart the gateway", de: "Gateway neu starten" },
+      description: "Made-up write tool for this test.",
+      kind: "write",
+      preview: async () => "Would restart.",
+      run: async () => "Restarted.",
+    });
+    const client = await connect();
+    expect((await client.listTools()).tools.map((t) => t.name)).toEqual([
+      "custoshome_gateway_status",
+    ]);
+    const refused = await client.callTool({ name: "custoshome_gateway_restart", arguments: {} });
+    expect(refused.isError).toBe(true);
+    await client.close();
+  });
+});
