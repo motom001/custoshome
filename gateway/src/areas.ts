@@ -13,6 +13,8 @@
  *   "Disconnect" (#74).
  * - `versions`: the running version, whether a newer one is on its channel, basis-app, libraries and packages.
  *
+ * `help` is the page of the manual (motom001/custoshome-website, `MANUAL_URL`) that the "?" after the area's title opens.
+ *
  * What CustosHome found in the home (ADR 0002) stands at the bottom of the overview, not in an area of its own; its
  * routes need the right of `packages`, since setting up a finding installs a package and adds a connection.
  *
@@ -20,6 +22,8 @@
  * assistants as amounts, a dot beside Versions while a newer version is out on the channel, and beside the overview
  * the findings still to set up (bold, hidden at 0; only with the right of `packages`). The rights matrix has no count.
  */
+/** The manual on the website; `{lang}` becomes the language of the interface ("de", "en"). */
+export const MANUAL_URL = "https://motom001.github.io/custoshome-website/{lang}/manual/";
 export const WORKBENCH_BASE = "/workbench";
 /** "My account": `MyAccount` of basis-app in the same page, `/account/<group>/<item>`. */
 export const ACCOUNT_BASE = "/account";
@@ -32,12 +36,20 @@ export const AREAS = [
     onTheGo: 1,
     sensitive: true,
     counter: "packages",
+    help: "packages/",
   },
-  { path: "connections", group: "build", middle: true, sensitive: true, counter: "connections" },
+  {
+    path: "connections",
+    group: "build",
+    middle: true,
+    sensitive: true,
+    counter: "connections",
+    help: "connections/",
+  },
   { path: "users", group: "accounts", middle: true, sensitive: true, counter: "users" },
-  { path: "rights", group: "settings", onTheGo: 2 },
-  { path: "ai-assistants", group: "settings", counter: "ai-assistants" },
-  { path: "versions", group: "maintenance", counter: "versions" },
+  { path: "rights", group: "settings", onTheGo: 2, help: "rights/" },
+  { path: "ai-assistants", group: "settings", counter: "ai-assistants", help: "ai-assistants/" },
+  { path: "versions", group: "maintenance", counter: "versions", help: "versions/" },
 ] as const;
 /** Beside the overview: findings still to set up (counter `found`), for those who may manage packages. */
 export const OVERVIEW_COUNT = { counter: "found", area: "packages" } as const;
