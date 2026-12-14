@@ -22,6 +22,7 @@ import {
   unseal,
 } from "@basis-app/server";
 import { Discovery, finderTools } from "./discovery.ts";
+import { HOME_KIND, Home } from "./home.ts";
 import { Upstreams } from "./upstream.ts";
 import { NAME, VERSION } from "./version.ts";
 
@@ -192,6 +193,8 @@ export function createPackages(options: {
   // Pass-through packages (Home Assistant …) bring the content kind `mcpUpstream`; CustosHome connects to them.
   // oxlint-disable-next-line prefer-const -- set below, after the manager that may already ask for its kinds
   let upstreams: Upstreams | undefined;
+  // Packages name their tools that speak the shared language `home` (ADR 0003); CustosHome asks them all at once.
+  const home = new Home({ tools: options.tools });
   // Packages name the signs they are recognised by (content kind `discovery`, ADR 0002).
   // oxlint-disable-next-line prefer-const -- set below, after the manager it reads
   let discovery: Discovery | undefined;
@@ -200,6 +203,7 @@ export function createPackages(options: {
       kinds: () => [
         ...(upstreams ? [upstreams.kind()] : []),
         ...(discovery ? [discovery.kind()] : []),
+        home.kind(),
       ],
     },
     store,
@@ -228,6 +232,11 @@ export function createPackages(options: {
     dockerSocket: !!options.local?.docker,
     logger,
   });
+  // The `home` tools of packages installed before this start.
+  void (async () => {
+    for (const p of await manager.installed())
+      home.declare(p, (await manager.contents(p.id))[HOME_KIND] ?? null);
+  })().catch((error: unknown) => logger.warn(`home: ${String(error)}`));
   const connected = upstreams;
   manager.onSettings((id) => void connected.refresh(id));
   // The system accounts the packages run under, for the users area of the Workbench (#85).
@@ -238,6 +247,7 @@ export function createPackages(options: {
     store,
     upstreams: connected,
     discovery,
+    home,
     serviceAccounts: accounts,
   };
 }

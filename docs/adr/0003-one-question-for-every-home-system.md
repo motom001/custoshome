@@ -73,10 +73,10 @@ A new content kind `home` of CustosHome (`registry.yaml`: `kinds: [mcpUpstream, 
 
 - CustosHome offers, like `custoshome.gateway.status`, the read tools **`home.rooms.list`**, **`home.devices.list`** (filters `room`, `kind`, `query`, as in the contract) and **`home.scenes.list`**.
 - A call goes to every **connection** of every package that declares the tool, in parallel, with a time limit per source (5 s), and only to those the calling app may read: each inner call is checked against the read rules under its own path (`hue.@living_room.rooms.list`). So the rights need nothing new. Whoever cannot read Hue gets no Hue answers through `home.*` either.
-- Every item carries its **source**: `source: { package: "hue", connection: "living_room", name: "Hue living room" }`. Ids carry package and connection (`hue@living_room:3f2a…`), so they never mix and a later write can find its way back.
+- Every item carries its **source**: `source: { package: "hue", connection: "living_room", name: "Hue living room" }`. The id stays the package's own (`hue:3f2a…`); with `source` it is unique, and a later write finds its way back through both.
 - A source that fails or is too slow does not spoil the answer: it is listed under `failed` with its reason, the others answer.
 - The text for the assistant sorts by room, so "Kitchen (Homey)" and "Kitchen (Home Assistant)" stand next to each other. That is order, not merging: there are two entries.
-- Every call is logged as `home.devices.list` with its inner calls under it, as the log does for any call.
+- Every call is logged as `home.devices.list`; the requests of the packages it asked are its steps, as for any call. Only the caller's own rights decide which connections are asked: the tool gets them from basis-app as `McpToolContext.may`.
 - The tools of each package stay as they are, for everything beyond the contract and for an assistant that wants to ask one system.
 
 ### 4. Duplicates are shown, not merged

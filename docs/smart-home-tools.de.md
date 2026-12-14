@@ -26,6 +26,18 @@ Die Werkzeuge heißen `<paket>.<gruppe>.<werkzeug>`, zum Beispiel `homey.devices
 
 Stufe 1 kommt zuerst, nur lesend. Ein schreibendes Werkzeug sieht eine neue Verbindung nicht; ist es in der Rechte-Matrix erlaubt, zeigt jeder Aufruf seine Vorschau und wartet auf Bestätigung.
 
+## Eine Frage an jedes System
+
+CustosHome selbst bietet `home.rooms.list`, `home.devices.list` (Filter `room`, `kind`, `query`) und `home.scenes.list` ([ADR 0003](adr/0003-one-question-for-every-home-system.de.md)). Jedes fragt das passende Werkzeug jeder Verbindung, die der Assistent lesen darf, gleichzeitig und stellt die Antworten nebeneinander: Jeder Eintrag trägt `source` (`package`, `connection`, `name`), und ein System, das scheitert oder länger als 5 Sekunden braucht, steht unter `failed`. Nichts wird zusammengeführt: Eine Lampe, die Zigbee2MQTT und Home Assistant beide kennen, steht zweimal da. Welche Seite der Assistent sieht, entscheidet eine Leseregel („Claude liest `zigbee2mqtt.devices` nicht“).
+
+Ein Paket macht mit, indem es seine Werkzeuge in `contents/home.yaml` angibt und die Prüfung von custoshome-registry besteht (`schema/home/1.json`):
+
+```yaml
+- { key: "home.rooms.list:1", name: Rooms, tool: rooms.list }
+- { key: "home.devices.list:1", name: Devices, tool: devices.list }
+- { key: "home.scenes.list:1", name: Scenes, tool: scenes.list }
+```
+
 ## Antworten
 
 Jedes Werkzeug antwortet mit einem kurzen Text für den Assistenten und demselben Inhalt als Daten. Ein Gerät in `devices.list` und `devices.get`:
