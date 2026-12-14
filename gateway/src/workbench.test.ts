@@ -91,6 +91,7 @@ describe("the Workbench of CustosHome", () => {
     expect(frame.counts).toEqual({
       packages: 0,
       connections: 0,
+      users: 2,
       "ai-assistants": 0,
       versions: null,
       overview: null,
@@ -144,6 +145,78 @@ describe("the Workbench of CustosHome", () => {
     // Setting up the second factor stays a page of the server.
     const setup = await fetch(`${base}/account/second-factor`, { headers: { cookie } });
     expect(await setup.text()).not.toContain("<title>Workbench</title>");
+  });
+
+  it("lists users and the system accounts of the packages for who manages users (#85)", async () => {
+    await gateway.packages.serviceAccounts.createForPackage("de.custoshome.docker", [], {
+      name: "Docker",
+    });
+    const admin = await signIn("sam@example.org", "demo-password-admin");
+    const users = await fetch(`${base}/api/accounts`, { headers: { cookie: admin } });
+    expect(users.status).toBe(200);
+    const list = (
+      (await users.json()) as { accounts: { id: string; email: string; absence?: unknown }[] }
+    ).accounts;
+    expect(list.map((u) => u.email).sort()).toEqual(["kim@example.org", "sam@example.org"]);
+    // CustosHome has no tasks to hand on: no absence, so the page leaves the section out.
+    expect(list.every((u) => u.absence === undefined)).toBe(true);
+    const system = (await (
+      await fetch(`${base}/api/service-accounts`, { headers: { cookie: admin } })
+    ).json()) as { accounts: { name: string; owner: string }[] };
+    expect(system.accounts.map((a) => [a.name, a.owner])).toEqual([["Docker", "package"]]);
+    const me = (await (await fetch(`${base}/api/me`, { headers: { cookie: admin } })).json()) as {
+      id: string;
+    };
+    expect(list.find((u) => u.email === "sam@example.org")!.id).toBe(me.id);
+
+    // Kim's own account answers, everyone's does not.
+    const kim = await signIn("kim@example.org", "demo-password-person");
+    expect((await fetch(`${base}/api/account`, { headers: { cookie: kim } })).status).toBe(200);
+    expect((await fetch(`${base}/api/accounts`, { headers: { cookie: kim } })).status).not.toBe(
+      200,
+    );
+    expect(
+      (await fetch(`${base}/api/service-accounts`, { headers: { cookie: kim } })).status,
+    ).not.toBe(200);
+  });
+
+  it("keeps an admin of packages only out of the users area (#85)", async () => {
+    const admin = await signIn("sam@example.org", "demo-password-admin");
+    const list = (await (
+      await fetch(`${base}/api/accounts`, { headers: { cookie: admin } })
+    ).json()) as { accounts: { id: string; email: string }[] };
+    const kim = list.accounts.find((u) => u.email === "kim@example.org")!;
+    const changed = await fetch(`${base}/api/accounts/${kim.id}`, {
+      method: "PATCH",
+      headers: { cookie: admin, origin: base, "content-type": "application/json" },
+      body: JSON.stringify({ role: "admin", adminAreas: ["packages"] }),
+    });
+    expect(changed.status).toBe(200);
+    const cookie = await signIn("kim@example.org", "demo-password-person");
+    expect((await fetch(`${base}/api/workbench/packages`, { headers: { cookie } })).status).toBe(
+      200,
+    );
+    expect((await fetch(`${base}/api/accounts`, { headers: { cookie } })).status).toBe(403);
+    expect((await fetch(`${base}/api/service-accounts`, { headers: { cookie } })).status).toBe(403);
+    expect((await fetch(`${base}/api/account`, { headers: { cookie } })).status).toBe(200);
+    for (const path of ["/api/account/second-factor/requirement", "/api/web-access"])
+      expect((await fetch(`${base}${path}`, { headers: { cookie } })).status).toBe(403);
+  });
+
+  it("shows who manages users the sign-in protection and where the web interface answers", async () => {
+    const cookie = await signIn("sam@example.org", "demo-password-admin");
+    const requirement = await fetch(`${base}/api/account/second-factor/requirement`, {
+      headers: { cookie },
+    });
+    expect(await requirement.json()).toEqual({ requirement: { admin: false, person: false } });
+    const switched = await fetch(`${base}/api/account/second-factor/requirement`, {
+      method: "PUT",
+      headers: { cookie, origin: base, "content-type": "application/json" },
+      body: JSON.stringify({ admin: true }),
+    });
+    expect(switched.status).toBe(200);
+    const access = await fetch(`${base}/api/web-access`, { headers: { cookie } });
+    expect(await access.json()).toEqual({ mode: "everywhere", local: true });
   });
 
   it("refuses changes sent from another site", async () => {
