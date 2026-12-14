@@ -37,11 +37,12 @@ Duplicates are no reason for B. A home where Zigbee2MQTT feeds Home Assistant ch
 
 ### 1. The language is a versioned contract: `home` 1
 
-- [Smart home tools](../smart-home-tools.md) becomes the contract **`home` version 1**, with a JSON Schema per answer (`schema/home/1/*.json` in custoshome-registry) next to the document. The document stays the readable form; the schema is what is checked.
+- [Smart home tools](../smart-home-tools.md) becomes the contract **`home` version 1**, with a JSON Schema per answer (`schema/home/1.json` in custoshome-registry) next to the document. The document stays the readable form; the schema is what is checked.
 - **Objects in version 1:** room, device, scene. Nothing more.
-  - **Room:** `id`, `name`, `floor` (or null), `devices` (number).
-  - **Device:** `id`, `name`, `room` (name or null), `kind`, `values`, `other`, `reachable`.
-  - **Scene:** `id`, `name`, `room` (or null), `active` (or null when the system does not know).
+  - **Room:** `id`, `name`, `in` (the floor or area around it, or null), `devices` (number).
+  - **Device:** `id`, `name`, `room` (name or null), `kind`, `values`, `reachable`, optionally `other`.
+  - An `id` starts with the short name of the system and a colon (`hue:…`, `ha:…`).
+  - **Scene:** `id`, `name`, `room` (or null), optionally `active` (left out or null when the system does not know).
 - **Categories are properties, not a hierarchy.** A device has exactly one `kind` from the Matter table (light, thermostat, contact sensor …). "Everything about light" or "everything about climate" is a filter over kinds, not a tree of its own.
 - **A measurement is not an object.** It is a value of a device (`temperature`, `power` …) with unit and time, as the table says. History stays a tool per package (`history.get`) for now.
 - Automations, flows, users, energy dashboards and everything else stay with the package, under its own name.
@@ -98,7 +99,7 @@ A new content kind `home` of CustosHome (`registry.yaml`: `kinds: [mcpUpstream, 
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **basis-app**           | Nothing new.                                                                                                                                           |
 | **CustosHome gateway**  | The content kind `home` in `registry.yaml`, a module `gateway/src/home.ts` (reads the declarations, asks the sources, adds `source`), the three tools. |
-| **custoshome-registry** | `schema/home/1/`, the shared test set, `contents/home.yaml` in Home Assistant, Homey, Hue and Zigbee2MQTT, the check in `npm run check`.               |
+| **custoshome-registry** | `schema/home/1.json`, the shared test set, `contents/home.yaml` in Home Assistant, Homey, Hue and Zigbee2MQTT, the check in `npm run check`.           |
 
 ### 7. Order
 

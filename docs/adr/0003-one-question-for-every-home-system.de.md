@@ -37,11 +37,12 @@ Dubletten sind kein Grund für B. Ein Zuhause, in dem Zigbee2MQTT Home Assistant
 
 ### 1. Die Sprache ist ein Vertrag mit Version: `home` 1
 
-- [Smart-Home-Werkzeuge](../smart-home-tools.de.md) wird der Vertrag **`home` Version 1**, mit einem JSON Schema je Antwort (`schema/home/1/*.json` in custoshome-registry) neben dem Dokument. Das Dokument bleibt die lesbare Form; geprüft wird das Schema.
+- [Smart-Home-Werkzeuge](../smart-home-tools.de.md) wird der Vertrag **`home` Version 1**, mit einem JSON Schema je Antwort (`schema/home/1.json` in custoshome-registry) neben dem Dokument. Das Dokument bleibt die lesbare Form; geprüft wird das Schema.
 - **Objekte in Version 1:** Raum, Gerät, Szene. Mehr nicht.
-  - **Raum:** `id`, `name`, `floor` (oder null), `devices` (Anzahl).
-  - **Gerät:** `id`, `name`, `room` (Name oder null), `kind`, `values`, `other`, `reachable`.
-  - **Szene:** `id`, `name`, `room` (oder null), `active` (oder null, wenn das System es nicht weiß).
+  - **Raum:** `id`, `name`, `in` (Stockwerk oder Bereich drumherum, oder null), `devices` (Anzahl).
+  - **Gerät:** `id`, `name`, `room` (Name oder null), `kind`, `values`, `reachable`, wahlweise `other`.
+  - Eine `id` beginnt mit dem Kurznamen des Systems und einem Doppelpunkt (`hue:…`, `ha:…`).
+  - **Szene:** `id`, `name`, `room` (oder null), wahlweise `active` (fehlt oder null, wenn das System es nicht weiß).
 - **Kategorien sind Eigenschaften, keine Hierarchie.** Ein Gerät hat genau eine `kind` aus der Matter-Tabelle (Licht, Thermostat, Kontaktsensor …). „Alles zu Licht“ oder „alles zu Klima“ ist ein Filter über Arten, kein eigener Baum.
 - **Ein Messwert ist kein Objekt.** Er ist ein Wert eines Geräts (`temperature`, `power` …) mit Einheit und Zeit, wie die Tabelle sagt. Der Verlauf bleibt vorerst ein Werkzeug je Paket (`history.get`).
 - Automationen, Flows, Benutzer, Energie-Übersichten und alles andere bleiben beim Paket, unter seinem eigenen Namen.
@@ -98,7 +99,7 @@ Eine neue Inhaltsart `home` von CustosHome (`registry.yaml`: `kinds: [mcpUpstrea
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **basis-app**           | Nichts Neues.                                                                                                                                           |
 | **CustosHome-Zugang**   | Die Inhaltsart `home` in `registry.yaml`, ein Modul `gateway/src/home.ts` (liest die Angaben, fragt die Quellen, ergänzt `source`), die drei Werkzeuge. |
-| **custoshome-registry** | `schema/home/1/`, die gemeinsame Testsammlung, `contents/home.yaml` in Home Assistant, Homey, Hue und Zigbee2MQTT, die Prüfung in `npm run check`.      |
+| **custoshome-registry** | `schema/home/1.json`, die gemeinsame Testsammlung, `contents/home.yaml` in Home Assistant, Homey, Hue und Zigbee2MQTT, die Prüfung in `npm run check`.  |
 
 ### 7. Reihenfolge
 
