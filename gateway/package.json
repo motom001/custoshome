@@ -19,7 +19,7 @@
     "@basis-app/packages": "0.11.1-next.202612141333",
     "@basis-app/server": "0.0.1-next.202612141428",
     "@basis-app/ui": "0.6.1-next.202612132304",
-    "@basis-app/workbench": "0.7.1-next.202612141428",
+    "@basis-app/workbench": "0.7.1-next.202612141448",
     "@modelcontextprotocol/client": "^2.5.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
