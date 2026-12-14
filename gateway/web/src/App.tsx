@@ -365,6 +365,8 @@ export function App() {
               narrow={narrow}
               rightsHref={href("rights")}
               hrefOf={(e) => href("calls", e)}
+              rightsApi="/api/rights"
+              readRulesHref={href("read-rules")}
             />
           ),
         };
