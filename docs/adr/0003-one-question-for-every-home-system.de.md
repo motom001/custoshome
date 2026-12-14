@@ -73,10 +73,10 @@ Eine neue Inhaltsart `home` von CustosHome (`registry.yaml`: `kinds: [mcpUpstrea
 
 - CustosHome bietet, wie `custoshome.gateway.status`, die Lesewerkzeuge **`home.rooms.list`**, **`home.devices.list`** (Filter `room`, `kind`, `query`, wie im Vertrag) und **`home.scenes.list`**.
 - Ein Aufruf geht an jede **Verbindung** jedes Pakets, das das Werkzeug angibt, gleichzeitig, mit einer Zeitgrenze je Quelle (5 s), und nur an die, die die aufrufende App lesen darf: Jeder innere Aufruf wird unter seinem eigenen Pfad gegen die Leseregeln geprüft (`hue.@living_room.rooms.list`). Die Rechte brauchen also nichts Neues. Wer Hue nicht lesen darf, bekommt auch über `home.*` keine Hue-Antworten.
-- Jeder Eintrag trägt seine **Quelle**: `source: { package: "hue", connection: "living_room", name: "Hue Wohnzimmer" }`. Kennungen tragen Paket und Verbindung (`hue@living_room:3f2a…`), damit sie sich nie vermischen und ein späteres Schalten den Weg zurück findet.
+- Jeder Eintrag trägt seine **Quelle**: `source: { package: "hue", connection: "living_room", name: "Hue Wohnzimmer" }`. Die Kennung bleibt die des Pakets (`hue:3f2a…`); mit `source` ist sie eindeutig, und ein späteres Schalten findet über beide den Weg zurück.
 - Eine Quelle, die scheitert oder zu langsam ist, verdirbt die Antwort nicht: Sie steht unter `failed` mit ihrem Grund, die anderen antworten.
 - Der Text für den Assistenten ist nach Raum sortiert, so stehen „Küche (Homey)“ und „Küche (Home Assistant)“ nebeneinander. Das ist Ordnung, kein Zusammenführen: Es bleiben zwei Einträge.
-- Jeder Aufruf steht im Protokoll als `home.devices.list` mit seinen inneren Aufrufen darunter, wie bei jedem Aufruf.
+- Jeder Aufruf steht im Protokoll als `home.devices.list`; die Anfragen der gefragten Pakete sind seine Schritte, wie bei jedem Aufruf. Welche Verbindungen gefragt werden, entscheiden allein die Rechte des Aufrufers: Das Werkzeug bekommt sie von basis-app als `McpToolContext.may`.
 - Die Werkzeuge jedes Pakets bleiben, wie sie sind: für alles jenseits des Vertrags und für einen Assistenten, der ein System gezielt fragen will.
 
 ### 4. Dubletten werden gezeigt, nicht zusammengeführt

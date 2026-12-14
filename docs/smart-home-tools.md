@@ -26,6 +26,18 @@ The tools are named `<package>.<group>.<tool>`, for example `homey.devices.list`
 
 Level 1 comes first, read only. A write is hidden from a new connection; once allowed in the rights matrix, every call shows its preview and waits for confirmation.
 
+## One question for every system
+
+CustosHome itself offers `home.rooms.list`, `home.devices.list` (filters `room`, `kind`, `query`) and `home.scenes.list` ([ADR 0003](adr/0003-one-question-for-every-home-system.md)). Each asks the matching tool of every connection the assistant may read, at once, and puts the answers side by side: every entry carries `source` (`package`, `connection`, `name`), and a system that fails or takes longer than 5 seconds is named under `failed`. Nothing is merged: a lamp that Zigbee2MQTT and Home Assistant both know appears twice. A read rule decides which side the assistant sees ("Claude does not read `zigbee2mqtt.devices`").
+
+A package joins by declaring its tools in `contents/home.yaml` and passing the check of custoshome-registry (`schema/home/1.json`):
+
+```yaml
+- { key: "home.rooms.list:1", name: Rooms, tool: rooms.list }
+- { key: "home.devices.list:1", name: Devices, tool: devices.list }
+- { key: "home.scenes.list:1", name: Scenes, tool: scenes.list }
+```
+
 ## Answers
 
 Each tool answers with a short text for the assistant and the same content as data. A device in `devices.list` and `devices.get`:

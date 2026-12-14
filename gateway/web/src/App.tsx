@@ -63,6 +63,7 @@ const TEXTS = {
   en: {
     "custoshome.name": "CustosHome",
     "custoshome.kind.discovery": "How CustosHome recognises it",
+    "custoshome.kind.home": "Answers in the shared language of smart homes",
     "workbench.area.packages.name": "Packages",
     "workbench.area.packages.when": "connect a system of your home: Docker, the network, the NAS …",
     "custoshome.kind.mcpUpstream": "Pass-through to an MCP server",
@@ -73,6 +74,7 @@ const TEXTS = {
   de: {
     "custoshome.name": "CustosHome",
     "custoshome.kind.discovery": "Woran CustosHome es erkennt",
+    "custoshome.kind.home": "Antwortet in der gemeinsamen Sprache der Smart Homes",
     "custoshome.kind.mcpUpstream": "Durchreichen an einen MCP-Server",
     "workbench.area.packages.name": "Pakete",
     "workbench.area.packages.when":
