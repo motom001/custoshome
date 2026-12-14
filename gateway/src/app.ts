@@ -3,6 +3,7 @@ import {
   ApiKeys,
   AuditLog,
   Confirmations,
+  RequestLog,
   McpTools,
   type Handler,
   OAuthServer,
@@ -62,6 +63,8 @@ export interface Gateway {
   rescue: Rescue | undefined;
   /** Installs packages and runs their code; call `packages.manager.loadRunner()` once at the start. */
   packages: ReturnType<typeof createPackages>;
+  /** What the call log keeps (basis-app #338); call `requests.start()` once to trim it now and then. */
+  requests: RequestLog;
 }
 
 export function createGateway(options: {
@@ -152,7 +155,9 @@ export function createGateway(options: {
       { name: "custoshome.gateway", title: { en: "Gateway", de: "Gateway" } },
     ],
   });
-  const confirmations = new Confirmations(store, log, clock, rights);
+  // What the call log keeps besides the line of who called what (basis-app #338): set under Workbench → Calls.
+  const requests = new RequestLog(store, log, clock);
+  const confirmations = new Confirmations(store, log, clock, rights, requests);
 
   const tools = new McpTools(rights, [
     {
@@ -208,6 +213,7 @@ export function createGateway(options: {
     rights,
     packages,
     issuer,
+    requests,
     account: { accounts, passwords: password, secondFactor, links },
     webAccess,
     apiKeys,
@@ -317,5 +323,6 @@ export function createGateway(options: {
     apiKeys,
     rescue,
     packages,
+    requests,
   };
 }

@@ -15,6 +15,8 @@ import {
   type Sessions,
   type Store as ServerStore,
   type WebAccess,
+  type RequestLog,
+  Forbidden,
   accountRoutes,
   assistantsRoutes,
   rightsRoutes,
@@ -26,6 +28,7 @@ import {
 import {
   createAreaList,
   createCallsServer,
+  type CallsRequestLog,
   createPackagesServer,
   createVersionsServer,
   createWorkbenchServer,
@@ -72,6 +75,8 @@ export function workbenchRoutes(options: {
   account?: Omit<AccountRoutesOptions, "authenticate" | "store" | "sessions" | "oauth">;
   /** "Web interface from the local network only" (basis-app #301); its guard stands first in the gateway's chain. */
   webAccess?: WebAccess;
+  /** What the call log keeps (basis-app #338); its settings are under Calls. */
+  requests?: RequestLog;
   /** API keys: each is an app of the read rules beside the AI assistants (basis-app #321). */
   apiKeys?: ApiKeys;
   /** Folder of the built page (`gateway/web/dist`); without it only the JSON routes answer. */
@@ -153,12 +158,15 @@ export function workbenchRoutes(options: {
     read: async (request, q) => {
       const account = (await actorOf(request))?.account;
       if (!account) return [];
-      return log.read(account, {
+      const lines = await log.read(account, {
         action: "tool.call",
         limit: q.limit,
         ...(q.before ? { before: q.before } : {}),
       });
+      // Steps, raw input and answer the call log kept beside the lines (basis-app #338).
+      return options.requests ? options.requests.join(lines) : lines;
     },
+    ...(options.requests && { requests: requestLogPort(options.requests, actorOf) }),
     nameOf: async (kind, id, line) => {
       const person = async (accountId: string) =>
         (await store.accounts.get(accountId))?.name ?? null;
@@ -355,3 +363,30 @@ const TYPES: Record<string, string> = {
   ".png": "image/png",
   ".woff2": "font/woff2",
 };
+
+/** The settings of the call log for the Workbench (basis-app #338): admins only; keeping more needs a fresh sign-in. */
+function requestLogPort(
+  requests: RequestLog,
+  actorOf: (request: Request) => Promise<Actor | null>,
+): CallsRequestLog {
+  // RequestLog itself refuses anyone but an active admin in the browser; reading is held to the same.
+  const admin = async (request: Request): Promise<Actor> => {
+    const actor = await actorOf(request);
+    const a = actor?.account;
+    if (!actor || !a || a.role !== "admin" || a.locked || actor.via !== "session")
+      throw new Forbidden();
+    return actor;
+  };
+  return {
+    async read(request) {
+      if (!(await admin(request).catch(() => null))) return null;
+      return { settings: await requests.settings(), usage: await requests.usage() };
+    },
+    async save(request, patch) {
+      return requests.save(await admin(request), patch);
+    },
+    async empty(request) {
+      return requests.empty(await admin(request));
+    },
+  };
+}

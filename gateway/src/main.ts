@@ -111,6 +111,8 @@ async function start(publicUrl: string | undefined) {
     ...(existsSync(site) ? { site } : {}),
   });
   gateway.rescue?.start();
+  // Trims the details of the call log and ends a debug mode that ran out (basis-app #338).
+  gateway.requests.start();
   // "None" of AI assistants in the rights matrix becomes read rules, once (basis-app ADR 0003, section 6). Rule
   // names in the language of the admins.
   const admins = (await store.accounts.list()).filter((a) => a.role === "admin");
