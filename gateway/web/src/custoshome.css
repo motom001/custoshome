@@ -32,8 +32,7 @@ body {
 .ch-found > * {
   margin: 0;
 }
-.ch-found__head,
-.ch-found__group-head {
+.ch-found__head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -54,18 +53,9 @@ body {
   align-items: center;
   gap: var(--ba-space-2, 8px);
 }
-.ch-found__group {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ba-space-3, 12px);
-}
-.ch-found__group-title {
-  margin: 0;
-  font-size: 1.0625rem;
-}
 .ch-found__cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
   gap: var(--ba-space-3, 12px);
 }
 .ch-found__card,
@@ -92,6 +82,21 @@ body {
   gap: var(--ba-space-2, 8px);
   overflow-wrap: anywhere;
 }
+.ch-found__card-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.ch-found__package {
+  color: var(--ba-muted, #4b5565);
+  font-size: 0.875rem;
+}
+/* The install question inside its tile: no second frame. */
+.ch-found__card .ch-found__install {
+  padding: 0;
+  border: 0;
+  background: none;
+}
 .ch-found__quiet {
   color: var(--ba-muted, #4b5565);
 }
@@ -113,6 +118,11 @@ body {
   flex-direction: column;
   gap: var(--ba-space-1, 4px);
   margin-top: auto;
+}
+.ch-found__actions > .ba-button--link {
+  align-self: flex-start;
+  margin: 0;
+  padding: 0;
 }
 .ch-found__rights {
   margin: 0;

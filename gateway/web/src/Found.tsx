@@ -19,7 +19,6 @@ const WORDS = {
     searched: "Last looked",
     nothingNew:
       "Nothing new found. Everything CustosHome recognises is connected or hidden. It looks again when you install a package or a container comes along.",
-    times: (n: number) => `${n}× found`,
     all: (n: number) => `Set up all ${n}, one after the other`,
     setup: "Set up connection",
     withPackage: "including downloading and installing the package",
@@ -65,7 +64,6 @@ const WORDS = {
     searched: "Zuletzt gesucht",
     nothingNew:
       "Nichts Neues gefunden. Alles, was CustosHome erkennt, ist verbunden oder ausgeblendet. Es sucht weiter, wenn du ein Paket installierst oder ein Container dazukommt.",
-    times: (n: number) => `${n}× gefunden`,
     all: (n: number) => `Alle ${n} nacheinander einrichten`,
     setup: "Verbindung einrichten",
     withPackage: "inkl. Paket herunterladen und installieren",
@@ -221,7 +219,7 @@ export function FoundSection({
 }: {
   found: FoundView;
   language: "en" | "de";
-  pending: PendingInstall | null;
+  pending: (PendingInstall & { key: string }) | null;
   onSetup: (keys: string[]) => void;
   onInstall: () => void;
   onCancel: () => void;
@@ -262,35 +260,36 @@ export function FoundSection({
       {found.failed && <Notice tone="bad">{w.loadError}</Notice>}
       {view && !view.catalogue.ok && <Notice tone="warn">{w.catalogue}</Notice>}
       {view && groups.length === 0 && <Notice tone="good">{w.nothingNew}</Notice>}
-      {groups.map((g) => (
-        <div key={g.package} className="ch-found__group">
-          <div className="ch-found__group-head">
-            <h3 className="ch-found__group-title">
-              {nameOf(g.items[0]!, language)}
-              {g.items.length > 1 && `, ${w.times(g.items.length)}`}
-            </h3>
-            {g.items.length > 1 && (
-              <Button small onClick={() => onSetup(g.items.map((s) => s.key))}>
-                {w.all(g.items.length)}
-              </Button>
-            )}
-          </div>
-          {pending?.package === g.package && (
-            <InstallPanel p={pending} w={w} onInstall={onInstall} onCancel={onCancel} />
-          )}
-          <div className="ch-found__cards">
-            {g.items.map((s) => (
+      {groups.length > 0 && (
+        // One grid for every finding, the package's name in the tile (#310): many side by side, no heading each.
+        <div className="ch-found__cards">
+          {groups.flatMap((g) =>
+            g.items.map((s, i) => (
               <FindingCard
                 key={s.key}
                 s={s}
                 w={w}
+                language={language}
+                // A package found several times offers them all once, on its first tile.
+                {...(i === 0 && g.items.length > 1
+                  ? {
+                      all: {
+                        count: g.items.length,
+                        onSetup: () => onSetup(g.items.map((x) => x.key)),
+                      },
+                    }
+                  : {})}
+                // The install question stands in the tile that asked, so nothing above it moves (#312).
+                {...(pending?.key === s.key ? { pending } : {})}
+                onInstall={onInstall}
+                onCancel={onCancel}
                 onSetup={() => onSetup([s.key])}
                 onHide={() => found.hide([s.key], true)}
               />
-            ))}
-          </div>
+            )),
+          )}
         </div>
-      ))}
+      )}
       {unknown.length > 0 && <Unknown list={unknown} w={w} />}
       {hiddenKeys.length > 0 && (
         <p className="ch-found__quiet">
@@ -310,18 +309,41 @@ const count = (groups: Array<{ items: unknown[] }>) =>
 function FindingCard({
   s,
   w,
+  language,
+  all,
+  pending,
+  onInstall,
+  onCancel,
   onSetup,
   onHide,
 }: {
   s: Suggestion;
   w: Words;
+  language: "en" | "de";
+  all?: { count: number; onSetup: () => void };
+  pending?: PendingInstall;
+  onInstall: () => void;
+  onCancel: () => void;
   onSetup: () => void;
   onHide: () => void;
 }) {
+  const ref = useRef<HTMLElement>(null);
+  const asking = !!pending;
+  // The question may be taller than the tile: it comes into view, the page does not jump.
+  useEffect(() => {
+    if (asking) ref.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  }, [asking]);
   return (
-    <article className="ch-found__card">
+    <article
+      ref={ref}
+      className="ch-found__card"
+      aria-label={`${nameOf(s, language)}: ${labelOf(s)}`}
+    >
       <div className="ch-found__card-head">
-        <strong>{labelOf(s)}</strong>
+        <span className="ch-found__card-name">
+          <span className="ch-found__package">{nameOf(s, language)}</span>
+          <strong>{labelOf(s)}</strong>
+        </span>
         <Tag tone={s.hint ? "warn" : "good"} small>
           {s.hint ? w.hint : w.sure}
         </Tag>
@@ -342,17 +364,26 @@ function FindingCard({
           )}
         </p>
       )}
-      <div className="ch-found__actions">
-        <ButtonRow>
-          <Button kind="primary" onClick={onSetup}>
-            {w.setup}
-          </Button>
-          <Button kind="link" onClick={onHide}>
-            {w.notNow}
-          </Button>
-        </ButtonRow>
-        {!s.installed && <span className="ch-found__quiet">{w.withPackage}</span>}
-      </div>
+      {pending ? (
+        <InstallPanel p={pending} w={w} onInstall={onInstall} onCancel={onCancel} />
+      ) : (
+        <div className="ch-found__actions">
+          <ButtonRow>
+            <Button kind="primary" onClick={onSetup}>
+              {w.setup}
+            </Button>
+            <Button kind="link" onClick={onHide}>
+              {w.notNow}
+            </Button>
+          </ButtonRow>
+          {!s.installed && <span className="ch-found__quiet">{w.withPackage}</span>}
+          {all && (
+            <Button kind="link" small onClick={all.onSetup}>
+              {w.all(all.count)}
+            </Button>
+          )}
+        </div>
+      )}
     </article>
   );
 }
@@ -565,7 +596,8 @@ export function useSetup(found: FoundView, language: "en" | "de", go: (to: strin
     }
     if (s.installed) return open(s, keys, i);
     setQueue({ keys, index: i, name: nameOf(s, language) });
-    go("/workbench");
+    // Already on the overview: no new step in the history, no jump.
+    if (location.pathname.replace(/\/$/u, "") !== "/workbench") go("/workbench");
     const base = {
       package: s.package,
       name: nameOf(s, language),
