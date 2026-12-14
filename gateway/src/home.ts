@@ -107,9 +107,6 @@ const LIST: Record<Shared, "rooms" | "devices" | "scenes"> = {
   "scenes.list": "scenes",
 };
 
-/** The decision for another tool, for the same caller and connection (basis-app `McpToolContext.may`). */
-type May = (tool: string) => Promise<"allow" | "confirm" | "deny">;
-
 export interface HomeOptions {
   tools: McpTools;
   /** How long one source may take; default `SOURCE_MS`. */
@@ -211,7 +208,7 @@ export class Home {
     input: Record<string, unknown>,
     context: McpToolContext,
   ): Promise<McpToolResult> {
-    const may = (context as { may?: May }).may;
+    const { may } = context;
     const field = LIST[shared];
     const calls: Array<Promise<{ source: Source; items?: Item[]; failed?: string }>> = [];
     for (const [id, p] of [...this.declared].sort(([a], [b]) => a.localeCompare(b))) {
