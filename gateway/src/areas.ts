@@ -15,8 +15,10 @@
  *   ADR 0003); "None" of the matrix moved there at the first start with them.
  * - `rights`: the rights matrix, connections in the columns, systems with their groups and tools in the rows (#6);
  *   it still decides what an assistant may change.
- * - `ai-assistants`: the address and the steps to connect Claude or another AI assistant, and every approved one with
- *   "Disconnect" (#74).
+ * - `ai-assistants`: in three columns like `users` (basis-app #324): the help to connect Claude or another AI
+ *   assistant and every approved one in the middle, each opening like a user with its rights and "Disconnect" (#74).
+ *
+ * Users, AI assistants, read rules and rights stand together under "Accounts and security" (#89): who may do what.
  * - `versions`: the running version, whether a newer one is on its channel, basis-app, libraries and packages.
  *
  * `help` is the page of the manual (motom001/custoshome-website, `MANUAL_URL`) that the "?" after the area's title opens.
@@ -54,9 +56,15 @@ export const AREAS = [
   },
   { path: "tools", group: "build", middle: true },
   { path: "users", group: "accounts", middle: true, sensitive: true, counter: "users" },
-  { path: "read-rules", group: "settings", onTheGo: 2, help: "rights/" },
-  { path: "rights", group: "settings", help: "rights/" },
-  { path: "ai-assistants", group: "settings", counter: "ai-assistants", help: "ai-assistants/" },
+  {
+    path: "ai-assistants",
+    group: "accounts",
+    middle: true,
+    counter: "ai-assistants",
+    help: "ai-assistants/",
+  },
+  { path: "read-rules", group: "accounts", onTheGo: 2, help: "rights/" },
+  { path: "rights", group: "accounts", help: "rights/" },
   { path: "versions", group: "maintenance", counter: "versions", help: "versions/" },
 ] as const;
 /** Beside the overview: findings still to set up (counter `found`), for those who may manage packages. */
