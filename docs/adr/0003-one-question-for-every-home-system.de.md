@@ -2,7 +2,7 @@
 
 [English](0003-one-question-for-every-home-system.md) · **Deutsch**
 
-- **Status:** vorgeschlagen
+- **Status:** angenommen (Rahmen, Möglichkeit A)
 - **Datum:** 14.12.2026
 - **Issue:** #90
 - **Baut auf:** [Smart-Home-Werkzeuge](../smart-home-tools.de.md) (Namen, Arten, Werte, Einheiten), [ADR 0002](0002-discovery-and-network-tools.de.md) (Pakete legen eine Inhaltsart fest, Finder am Werkzeugnamen), basis-app ADR 0003 (Leseregeln) und ADR 0004 (Verbindungen)
@@ -29,7 +29,7 @@ Alle Namen, Räume und Geräte in diesem Dokument sind ausgedacht.
 | **B. Inhalt**: CustosHome führt ein eigenes Verzeichnis von Räumen und Geräten, erkennt Dubletten (IEEE-Adresse, Matter-Kennung, Name), lässt den Admin eine führende Quelle wählen               | eine Lampe ist eine Lampe; eine Raumliste                                                                                                                                                  | CustosHome wird selbst ein Smart-Home-System neben denen, die es liest; es muss Zustand speichern, auffrischen und abgleichen; eine falsche Zuordnung ist schlimmer als eine sichtbare Dublette (der Assistent schaltet das Falsche); jedes Paar von Systemen hat eigene Regeln (Z2M in HA, Hue in Homey …); weit weg von „klein anfangen“ |
 | **C. Nichts Neues**: jedes Paket behält seine eigenen Werkzeuge                                                                                                                                   | keine Arbeit                                                                                                                                                                               | das Versprechen bleibt halb wahr; der Assistent braucht vier Aufrufe und muss jedes System kennen                                                                                                                                                                                                                                          |
 
-**Empfehlung: A, der Rahmen.** CustosHome gehören nur drei Dinge: die **Sprache** (welche Objekte, Felder, Arten, Werte und Einheiten es gibt), die **Prüfung**, dass ein Paket sie spricht, und **der eine Aufruf**, der alle Quellen fragt und die Antworten nebeneinanderstellt. Was eine Homey-„socket“ oder ein Home-Assistant-`cover` ist, wie ein System gefragt wird und was seine Werte bedeuten, bleibt im Paket, wie heute.
+**Entscheidung: A, der Rahmen** (Thomas, 14.12.2026). CustosHome gehören nur drei Dinge: die **Sprache** (welche Objekte, Felder, Arten, Werte und Einheiten es gibt), die **Prüfung**, dass ein Paket sie spricht, und **der eine Aufruf**, der alle Quellen fragt und die Antworten nebeneinanderstellt. Was eine Homey-„socket“ oder ein Home-Assistant-`cover` ist, wie ein System gefragt wird und was seine Werte bedeuten, bleibt im Paket, wie heute.
 
 Dubletten sind kein Grund für B. Ein Zuhause, in dem Zigbee2MQTT Home Assistant beliefert, hat das selbst so gewählt, und welche Seite der Assistent sieht, entscheidet der Admin mit einer Leseregel, die es heute schon gibt: „Claude liest `zigbee2mqtt.devices` nicht“ macht Home Assistant zur führenden Quelle, ganz ohne Zuordnung (Entscheidung 4).
 

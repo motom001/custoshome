@@ -2,7 +2,7 @@
 
 **English** · [Deutsch](0003-one-question-for-every-home-system.de.md)
 
-- **Status:** proposed
+- **Status:** accepted (frame, option A)
 - **Date:** 2026-12-14
 - **Issue:** #90
 - **Builds on:** [Smart home tools](../smart-home-tools.md) (names, kinds, values, units), [ADR 0002](0002-discovery-and-network-tools.md) (packages declare a content kind, finders by tool name), basis-app ADR 0003 (read rules) and ADR 0004 (connections)
@@ -29,7 +29,7 @@ All names, rooms and devices in this document are made up.
 | **B. Content**: CustosHome keeps its own register of rooms and devices, matches duplicates (IEEE address, Matter id, name), lets the admin choose a leading source       | one lamp is one lamp; one room list                                                                                                                                                   | CustosHome becomes a smart home system of its own, next to the ones it reads; it has to store, refresh and reconcile state; a wrong match is worse than a visible duplicate (the assistant switches the wrong thing); each pair of systems has its own rules (Z2M inside HA, Hue inside Homey …); far from "start small" |
 | **C. Nothing new**: every package keeps its own tools                                                                                                                    | no work                                                                                                                                                                               | the promise stays half true; the assistant needs four calls and must know every system                                                                                                                                                                                                                                   |
 
-**Recommendation: A, the frame.** CustosHome owns three things only: the **language** (which objects, fields, kinds, values and units exist), the **check** that a package speaks it, and the **one call** that asks every source and puts the answers side by side. What a Homey "socket" or a Home Assistant `cover` is, how a system is asked and what its values mean: that stays in the package, as it does today.
+**Decision: A, the frame** (Thomas, 2026-12-14). CustosHome owns three things only: the **language** (which objects, fields, kinds, values and units exist), the **check** that a package speaks it, and the **one call** that asks every source and puts the answers side by side. What a Homey "socket" or a Home Assistant `cover` is, how a system is asked and what its values mean: that stays in the package, as it does today.
 
 Duplicates are no reason for B. A home where Zigbee2MQTT feeds Home Assistant chose that itself, and the admin decides which side the assistant sees with a read rule that already exists today: "Claude does not read `zigbee2mqtt.devices`" makes Home Assistant the leading source, without any matching (decision 4).
 
