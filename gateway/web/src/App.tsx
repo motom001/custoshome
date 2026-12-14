@@ -1,7 +1,8 @@
 /**
  * The Workbench of CustosHome: the overview, packages (one per system of the home), connections (one per device or
  * host of a package, basis-app ADR 0004) and the rights matrix
- * (connections in the columns, systems with their groups and tools in the rows).
+ * (connections in the columns, systems with their groups and tools in the rows), and the users with the system
+ * accounts of the packages (#85).
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { APP_BAR_TEXTS_DE, APP_BAR_TEXTS_EN, AppBar } from "@basis-app/ui";
@@ -12,16 +13,23 @@ import {
   ConnectionPage,
   connectionPresetOf,
   MyAccount,
+  NewUser,
   Overview,
   PHONE_UP_TO,
   PackageList,
   PackagePage,
   RightsPage,
+  ServiceAccountDetail,
+  UserDetail,
+  UserList,
+  UsersLead,
   VersionsPage,
   Workbench,
   createAreaList,
   createTexts,
   fetchFrame,
+  isSystemEntry,
+  managesAll,
   overviewApi,
   parseLocation,
   useFrame,
@@ -29,6 +37,8 @@ import {
   useConnections,
   useOverview,
   usePackages,
+  useUsers,
+  usersApi,
   type AreaContent,
 } from "@basis-app/workbench";
 import { LOGO_SVG } from "../../src/logo.ts";
@@ -82,6 +92,7 @@ const areas = createAreaList({
 });
 
 interface Me {
+  id: string;
   name: string;
   email: string;
 }
@@ -135,6 +146,9 @@ export function App() {
   const href = (to: string, entry?: string) => areas.href(to, entry);
   const me = useMe();
   const account = accountAt(where.pathname);
+  const usersClient = useMemo(() => usersApi(), []);
+  const users = useUsers(usersClient);
+  const myRow = users.list?.find((u) => u.id === me?.id);
 
   useEffect(() => {
     if (location.redirect) go(location.redirect, true);
@@ -213,6 +227,43 @@ export function App() {
               preset={connectionPresetOf(where.search)}
             />
           ),
+        };
+      case "users":
+        return {
+          list: (
+            <UserList
+              texts={texts}
+              users={users}
+              {...cur}
+              {...(me ? { me: me.id } : {})}
+              hrefOf={(e) => href("users", e)}
+            />
+          ),
+          page:
+            entry === "new" ? (
+              <NewUser
+                texts={texts}
+                users={users}
+                narrow={narrow}
+                hrefOf={(e) => href("users", e)}
+                onClose={() => go(href("users"))}
+              />
+            ) : entry && isSystemEntry(entry) ? (
+              <ServiceAccountDetail texts={texts} users={users} entry={entry} narrow={narrow} />
+            ) : entry ? (
+              <UserDetail
+                texts={texts}
+                users={users}
+                id={entry}
+                areas={areas}
+                {...(me ? { me: me.id } : {})}
+                viewerManagesAll={myRow ? managesAll(myRow) : false}
+                narrow={narrow}
+                onRemoved={() => go(href("users"))}
+              />
+            ) : (
+              <UsersLead texts={texts} narrow={narrow} />
+            ),
         };
       case "rights":
         return { page: <RightsPage texts={texts} narrow={narrow} /> };

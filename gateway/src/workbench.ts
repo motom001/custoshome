@@ -10,11 +10,13 @@ import {
   type OAuthServer,
   type RequestInfo,
   type Rights,
+  type ServiceAccounts,
   type Sessions,
   type Store as ServerStore,
   accountRoutes,
   assistantsRoutes,
   rightsRoutes,
+  serviceAccountRoutes,
   sessionOf,
   signInRedirect,
 } from "@basis-app/server";
@@ -50,6 +52,8 @@ export function workbenchRoutes(options: {
     runner: PackageRunner;
     store: Store;
     discovery?: Discovery;
+    /** The system accounts the packages run under, shown in the users area. */
+    serviceAccounts?: ServiceAccounts;
   };
   /** The public address; requests that change something must come from it. */
   issuer: string;
@@ -136,6 +140,8 @@ export function workbenchRoutes(options: {
       packages: () => packages.installedCounter(),
       connections: () => packages.connectionsCounter(),
       "ai-assistants": () => options.oauth.connectionCount(),
+      // User accounts that may sign in; locked ones are hidden in the list until "Show locked".
+      users: async () => (await store.accounts.list()).filter((a) => !a.locked).length,
       ...(latestVersion ? { versions: newerVersionCounter(VERSION, latestVersion) } : {}),
       // Only from the last search: the navigation never starts one (the overview does).
       found: async () => ({ todo: options.packages.discovery?.open() ?? 0 }),
@@ -159,6 +165,8 @@ export function workbenchRoutes(options: {
       ...packages.rules,
       ...versions.rules,
       rule("*", "/api/rights*", "rights"),
+      rule("*", "/api/accounts*", "users"),
+      rule("*", "/api/service-accounts*", "users"),
       rule("*", "/api/assistants*", "ai-assistants"),
       rule("*", "/api/discovery*", "packages"),
     ],
@@ -172,6 +180,15 @@ export function workbenchRoutes(options: {
         adminAreas,
         clock,
         authenticate: actorOf,
+      })
+    : null;
+  // System accounts (#85): one per installed package; an admin may pause one, then its tools refuse every call.
+  const serviceAccounts = options.packages.serviceAccounts;
+  const serviceAccountsApi = serviceAccounts
+    ? serviceAccountRoutes({
+        accounts: serviceAccounts,
+        authenticate: actorOf,
+        log,
       })
     : null;
   const rightsApi = rightsRoutes({
@@ -216,11 +233,13 @@ export function workbenchRoutes(options: {
     if (path === "/api/me" && request.method === "GET") {
       const account = (await actorOf(request))?.account;
       return account
-        ? Response.json({ name: account.name, email: account.email })
+        ? Response.json({ id: account.id, name: account.name, email: account.email })
         : Response.json({ error: "signed-out" }, { status: 401 });
     }
-    // My own account: every person signed in, not only admins of an area.
-    const own = accountApi ? await accountApi(request) : undefined;
+    // My own account (`/api/account`): every person signed in, not only admins of an area. Everyone's accounts
+    // (`/api/accounts`) go through the guard below: only who manages the users area.
+    const mine = path === "/api/account" || path.startsWith("/api/account/");
+    const own = accountApi && mine ? await accountApi(request) : undefined;
     if (own) return own;
     const look = path.startsWith("/api/look") ? await workbench.handle(request) : null;
     if (look) return look;
@@ -230,6 +249,8 @@ export function workbenchRoutes(options: {
       (await workbench.handle(request)) ??
       (await packages.handle(request)) ??
       (await versions.handle(request)) ??
+      (accountApi && !mine ? await accountApi(request) : undefined) ??
+      (serviceAccountsApi ? await serviceAccountsApi(request) : undefined) ??
       (await rightsApi(request)) ??
       (await assistantsApi(request)) ??
       (await discoveryApi(request)) ??

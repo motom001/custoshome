@@ -5,6 +5,9 @@
  * - `packages`: install and set up a package per system (Docker, the network, the NAS …), ADR 0001 section 2.
  * - `connections`: one per device or host of a package, each with its own name, address and sign-in (basis-app ADR
  *   0004); the routes are those of `packages`, so the same right covers both.
+ * - `users`: user accounts (invite, rights to manage areas, password link, second factor, passkeys, devices, lock)
+ *   and the system accounts the installed packages run under (#85, basis-app #174). No absence: CustosHome has no
+ *   tasks to hand on.
  * - `rights`: the rights matrix, connections in the columns, systems with their groups and tools in the rows (#6).
  * - `ai-assistants`: the address and the steps to connect Claude or another AI assistant, and every approved one with
  *   "Disconnect" (#74).
@@ -13,9 +16,9 @@
  * What CustosHome found in the home (ADR 0002) stands at the bottom of the overview, not in an area of its own; its
  * routes need the right of `packages`, since setting up a finding installs a package and adds a connection.
  *
- * Counts in the navigation: installed packages, connections and connected AI assistants as amounts, a dot beside
- * Versions while a newer version is out on the channel, and beside the overview the findings still to set up (bold,
- * hidden at 0; only with the right of `packages`). The rights matrix has no count.
+ * Counts in the navigation: installed packages, connections, user accounts that are not locked and connected AI
+ * assistants as amounts, a dot beside Versions while a newer version is out on the channel, and beside the overview
+ * the findings still to set up (bold, hidden at 0; only with the right of `packages`). The rights matrix has no count.
  */
 export const WORKBENCH_BASE = "/workbench";
 /** "My account": `MyAccount` of basis-app in the same page, `/account/<group>/<item>`. */
@@ -31,6 +34,7 @@ export const AREAS = [
     counter: "packages",
   },
   { path: "connections", group: "build", middle: true, sensitive: true, counter: "connections" },
+  { path: "users", group: "accounts", middle: true, sensitive: true, counter: "users" },
   { path: "rights", group: "settings", onTheGo: 2 },
   { path: "ai-assistants", group: "settings", counter: "ai-assistants" },
   { path: "versions", group: "maintenance", counter: "versions" },
