@@ -8,6 +8,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { APP_BAR_TEXTS_DE, APP_BAR_TEXTS_EN, AppBar } from "@basis-app/ui";
 import {
   AiAssistantList,
+  CallList,
+  CallPage,
+  useCalls,
   AiAssistantPage,
   useAiAssistants,
   BrandMark,
@@ -138,6 +141,7 @@ export function App() {
   // Also on Packages: the count of connections per package ("used 3×").
   const connections = useConnections(packages, area === "packages" || area === "connections");
   const assistants = useAiAssistants({ texts, enabled: area === "ai-assistants" });
+  const calls = useCalls({ visible: area === "calls" });
   // Every tool, as the REST API describes it for the person signed in (basis-app ADR 0005).
   const tools = useTools({ language, visible: area === "tools" });
   // What CustosHome found stands at the bottom of the overview (ADR 0002); while findings are being set up, it stays
@@ -336,6 +340,20 @@ export function App() {
               rightsHref={href("rights")}
               hrefOf={(e) => href("ai-assistants", e)}
               go={(to) => go(to)}
+            />
+          ),
+        };
+      case "calls":
+        // Like the network panel of a browser (basis-app #322).
+        return {
+          list: <CallList view={calls} texts={texts} {...cur} hrefOf={(e) => href("calls", e)} />,
+          page: (
+            <CallPage
+              view={calls}
+              texts={texts}
+              {...(entry === undefined ? {} : { entry })}
+              narrow={narrow}
+              rightsHref={href("rights")}
             />
           ),
         };

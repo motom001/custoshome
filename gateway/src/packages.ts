@@ -75,7 +75,8 @@ export function mcpTool(tool: PackageToolHandle, packageName?: string): McpTool 
     title: { en: named(tool.title.en), de: named(tool.title.de) },
     description: tool.description,
     kind: tool.kind,
-    run: (input) => tool.run(input),
+    // The steps of the call (requests to the device, the run) go into the log of calls (basis-app #322).
+    run: (input, context) => tool.run(input, { trace: context.trace }),
     ...(tool.level ? { level: tool.level } : {}),
     ...(tool.inputSchema ? { inputSchema: tool.inputSchema } : {}),
     ...(tool.preview ? { preview: (input: Record<string, unknown>) => tool.preview!(input) } : {}),

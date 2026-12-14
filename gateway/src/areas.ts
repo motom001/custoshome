@@ -19,6 +19,8 @@
  *   assistant and every approved one in the middle, each opening like a user with its rights and "Disconnect" (#74).
  *
  * Users, AI assistants, read rules and rights stand together under "Accounts and security" (#89): who may do what.
+ * - `calls`: every call of a tool, like the network panel of a browser (basis-app #322): who called which tool on which
+ *   connection, how it ended, how long it took, and the package's requests to the device, summed per host and status.
  * - `versions`: the running version, whether a newer one is on its channel, basis-app, libraries and packages.
  *
  * `help` is the page of the manual (motom001/custoshome-website, `MANUAL_URL`) that the "?" after the area's title opens.
@@ -65,6 +67,7 @@ export const AREAS = [
   },
   { path: "read-rules", group: "accounts", onTheGo: 2, help: "rights/" },
   { path: "rights", group: "accounts", help: "rights/" },
+  { path: "calls", group: "maintenance", middle: true },
   { path: "versions", group: "maintenance", counter: "versions", help: "versions/" },
 ] as const;
 /** Beside the overview: findings still to set up (counter `found`), for those who may manage packages. */
