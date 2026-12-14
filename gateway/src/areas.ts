@@ -11,7 +11,10 @@
  * - `users`: user accounts (invite, rights to manage areas, password link, second factor, passkeys, devices, lock)
  *   and the system accounts the installed packages run under (#85, basis-app #174). No absence: CustosHome has no
  *   tasks to hand on.
- * - `rights`: the rights matrix, connections in the columns, systems with their groups and tools in the rows (#6).
+ * - `read-rules`: which AI assistant may read which package, as rules with an overview and a test run (basis-app
+ *   ADR 0003); "None" of the matrix moved there at the first start with them.
+ * - `rights`: the rights matrix, connections in the columns, systems with their groups and tools in the rows (#6);
+ *   it still decides what an assistant may change.
  * - `ai-assistants`: the address and the steps to connect Claude or another AI assistant, and every approved one with
  *   "Disconnect" (#74).
  * - `versions`: the running version, whether a newer one is on its channel, basis-app, libraries and packages.
@@ -23,7 +26,7 @@
  *
  * Counts in the navigation: installed packages, connections, user accounts that are not locked and connected AI
  * assistants as amounts, a dot beside Versions while a newer version is out on the channel, and beside the overview
- * the findings still to set up (bold, hidden at 0; only with the right of `packages`). The rights matrix has no count.
+ * the findings still to set up (bold, hidden at 0; only with the right of `packages`). Rules and the rights matrix have no count.
  */
 /** The manual on the website; `{lang}` becomes the language of the interface ("de", "en"). */
 export const MANUAL_URL = "https://motom001.github.io/custoshome-website/{lang}/manual/";
@@ -51,7 +54,8 @@ export const AREAS = [
   },
   { path: "tools", group: "build", middle: true },
   { path: "users", group: "accounts", middle: true, sensitive: true, counter: "users" },
-  { path: "rights", group: "settings", onTheGo: 2, help: "rights/" },
+  { path: "read-rules", group: "settings", onTheGo: 2, help: "rights/" },
+  { path: "rights", group: "settings", help: "rights/" },
   { path: "ai-assistants", group: "settings", counter: "ai-assistants", help: "ai-assistants/" },
   { path: "versions", group: "maintenance", counter: "versions", help: "versions/" },
 ] as const;

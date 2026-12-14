@@ -176,7 +176,7 @@ export function workbenchRoutes(options: {
     rules: [
       ...packages.rules,
       ...versions.rules,
-      rule("*", "/api/rights*", "rights"),
+      rule("*", "/api/rights*", "rights", "read-rules"),
       rule("*", "/api/accounts*", "users"),
       rule("*", "/api/service-accounts*", "users"),
       rule("*", "/api/account/second-factor/requirement", "users"),
