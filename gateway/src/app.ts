@@ -210,6 +210,7 @@ export function createGateway(options: {
     issuer,
     account: { accounts, passwords: password, secondFactor, links },
     webAccess,
+    apiKeys,
     ...(options.site ? { site: options.site } : {}),
     ...(options.latestVersion ? { latestVersion: options.latestVersion } : {}),
     ...(options.componentsFile ? { componentsFile: options.componentsFile } : {}),

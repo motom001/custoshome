@@ -9,6 +9,7 @@ import {
   type Handler,
   type OAuthServer,
   type RequestInfo,
+  type ApiKeys,
   type Rights,
   type ServiceAccounts,
   type Sessions,
@@ -70,6 +71,8 @@ export function workbenchRoutes(options: {
   account?: Omit<AccountRoutesOptions, "authenticate" | "store" | "sessions" | "oauth">;
   /** "Web interface from the local network only" (basis-app #301); its guard stands first in the gateway's chain. */
   webAccess?: WebAccess;
+  /** API keys: each is an app of the read rules beside the AI assistants (basis-app #321). */
+  apiKeys?: ApiKeys;
   /** Folder of the built page (`gateway/web/dist`); without it only the JSON routes answer. */
   site?: string;
   /** For tests: where the newest version comes from; by default the image registry, only in the image. */
@@ -214,6 +217,9 @@ export function workbenchRoutes(options: {
     oauth: options.oauth,
     store,
     authenticate: actorOf,
+    // No role columns: CustosHome sets nothing per role there (#321); people's rights live under Users.
+    roles: [],
+    ...(options.apiKeys ? { apiKeys: options.apiKeys } : {}),
   });
   // AI assistants (#74): the address to connect and every approved one, to disconnect.
   const assistantsApi = assistantsRoutes({ oauth: options.oauth, store, authenticate: actorOf });

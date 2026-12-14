@@ -102,8 +102,13 @@ describe("the Workbench of CustosHome", () => {
     const rights = (await (await fetch(`${base}/api/rights`, { headers: { cookie } })).json()) as {
       connectionDefault: string;
       rows: { name: string }[];
+      columns: { kind: string }[];
+      keys?: unknown[];
     };
     expect(rights.connectionDefault).toBe("read");
+    // No role columns; API keys are apps of the read rules (basis-app #321).
+    expect(rights.columns.map((c) => c.kind)).not.toContain("role");
+    expect(rights.keys).toEqual([]);
     expect(rights.rows.map((r) => r.name)).toContain("custoshome.gateway.status");
   });
 
