@@ -168,3 +168,46 @@ describe("connecting Claude to CustosHome", () => {
     await client.close();
   });
 });
+
+/** The REST API of the tools (basis-app ADR 0005) with an API key of one's own. Made-up data only. */
+describe("the REST API of CustosHome", () => {
+  let server: Server;
+  let base: string;
+  let gateway: Gateway;
+
+  beforeEach(async () => {
+    server = createServer();
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    gateway = createGateway({ store: memoryStore(), key: randomBytes(32), issuer: base });
+    server.on("request", nodeListener(gateway.handler));
+  });
+  afterEach(() => new Promise<void>((done) => server.close(() => done())));
+
+  it("describes and answers the read tools for an API key, and asks who calls", async () => {
+    const system = { account: null, via: "system", viaId: null } as const;
+    const lea = await gateway.accounts.create(system, {
+      email: "lea@example.org",
+      name: "Lea Demo",
+    });
+    const { token } = await gateway.apiKeys.create(
+      { account: lea, via: "session", viaId: "s1", fresh: true },
+      { name: "Wall display", level: "read" },
+    );
+    expect((await fetch(`${base}/rest/v1/openapi.json`)).status).toBe(401);
+    const auth = { authorization: `Bearer ${token}` };
+    const doc = (await (await fetch(`${base}/rest/v1/openapi.json`, { headers: auth })).json()) as {
+      openapi: string;
+      paths: Record<string, unknown>;
+    };
+    expect(doc.openapi).toBe("3.1.0");
+    expect(Object.keys(doc.paths)).toEqual(["/custoshome/gateway/status"]);
+    const answer = await fetch(`${base}/rest/v1/custoshome/gateway/status`, { headers: auth });
+    expect(answer.status).toBe(200);
+    expect(((await answer.json()) as { text: string }).text).toContain("Connected systems: none");
+    const wrong = await fetch(`${base}/rest/v1/openapi.json`, {
+      headers: { authorization: "Bearer bas_key_nothing" },
+    });
+    expect(wrong.status).toBe(401);
+  });
+});

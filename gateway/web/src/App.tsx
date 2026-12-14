@@ -22,6 +22,8 @@ import {
   RightsPage,
   ServiceAccountDetail,
   SignInProtection,
+  ToolList,
+  ToolPage,
   UserDetail,
   UserList,
   UsersLead,
@@ -40,6 +42,7 @@ import {
   useConnections,
   useOverview,
   usePackages,
+  useTools,
   useUsers,
   usersApi,
   type AreaContent,
@@ -75,8 +78,8 @@ const TEXTS = {
   },
 };
 
-/** What CustosHome does not serve yet: passkeys and API keys of one's own. */
-const NOT_SERVED = ["passkeys", "keys"];
+/** What CustosHome does not serve yet: passkeys. */
+const NOT_SERVED = ["passkeys"];
 
 /** `/account/<group>/<item>` of "My account". */
 function accountAt(pathname: string): { group?: string; item?: string } | null {
@@ -131,6 +134,8 @@ export function App() {
   const { area } = location;
   const packages = usePackages({ visible: area === "packages" || area === "connections" });
   const connections = useConnections(packages, area === "connections");
+  // Every tool, as the REST API describes it for the person signed in (basis-app ADR 0005).
+  const tools = useTools({ language, visible: area === "tools" });
   // What CustosHome found stands at the bottom of the overview (ADR 0002); while findings are being set up, it stays
   // loaded, so the bar above the Workbench can lead to the next one from the connection form.
   const [setupOpen, setSetupOpen] = useState(false);
@@ -238,6 +243,27 @@ export function App() {
               texts={texts}
               narrow={narrow}
               packageHref={(system) => (system === "custoshome" ? null : href("packages", system))}
+            />
+          ),
+        };
+      case "tools":
+        return {
+          list: (
+            <ToolList
+              view={tools}
+              texts={texts}
+              {...cur}
+              hrefOf={(e) => href("tools", e)}
+              {...(me ? { me: me.id } : {})}
+            />
+          ),
+          page: (
+            <ToolPage
+              view={tools}
+              texts={texts}
+              {...(entry === undefined ? {} : { entry })}
+              narrow={narrow}
+              keysHref={accountHref("interfaces", "keys")}
             />
           ),
         };
@@ -350,6 +376,7 @@ export function App() {
             }}
             back={{ href: WORKBENCH_BASE, label: t("custoshome.back") }}
             hide={NOT_SERVED}
+            apiDocs={`${WORKBENCH_BASE}/tools`}
             storagePrefix="custoshome:"
           />
         ) : (

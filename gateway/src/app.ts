@@ -1,5 +1,6 @@
 import {
   Accounts,
+  ApiKeys,
   AuditLog,
   Confirmations,
   McpTools,
@@ -10,16 +11,21 @@ import {
   Rescue,
   Rights,
   SecondFactor,
+  type RequestInfo,
   type ServerKey,
+  OUTSIDE_PATHS,
   Sessions,
   SignInFlow,
   SignInGuard,
   type Store,
   WebAccess,
+  apiKeyRoutes,
   chain,
   mcpRoutes,
   oauthRoutes,
   pageRoutes,
+  restCallers,
+  restRoutes,
   sessionOf,
   webAccessGuard,
 } from "@basis-app/server";
@@ -50,6 +56,8 @@ export interface Gateway {
   rights: Rights;
   tools: McpTools;
   log: AuditLog;
+  /** Personal API keys for the REST API (ADR 0005 of basis-app), made under "My account". */
+  apiKeys: ApiKeys;
   /** Only with `rescueFile`. */
   rescue: Rescue | undefined;
   /** Installs packages and runs their code; call `packages.manager.loadRunner()` once at the start. */
@@ -97,6 +105,29 @@ export function createGateway(options: {
   const oauth = new OAuthServer(store, log, { issuer, resourceName: NAME, clock });
   accounts.onAccessEnded((id) => sessions.endAccount(id));
   accounts.onAccessEnded((id) => oauth.endAccount(id));
+  // API keys for scripts and other programs (basis-app #45): read or write, never more than their person.
+  // Making, extending and revoking a key happens in the browser; the log line names the key.
+  const apiKeys = new ApiKeys({
+    store,
+    clock,
+    log: {
+      record: async (e) => {
+        const { via, viaId, key, ...details } = e.details ?? {};
+        await log.record({
+          actor: e.actor ?? null,
+          via: via === "api" || via === "connection" ? via : "session",
+          viaId: typeof viaId === "string" ? viaId : null,
+          action: e.action,
+          target: typeof key === "string" ? key : null,
+          result: "ok",
+          details,
+        });
+      },
+    },
+  });
+  accounts.onAccessEnded(async (id) => {
+    await apiKeys.endAccount(id);
+  });
   const rescue = options.rescueFile
     ? new Rescue({
         store,
@@ -193,6 +224,58 @@ export function createGateway(options: {
     server: { name: "custoshome", version: VERSION },
   });
 
+  // The tools as a REST API with an OpenAPI description (basis-app ADR 0005): reading only for now, filtered by the
+  // caller's rights. An API key, an AI assistant's token, or the session of the Workbench (only where the web
+  // interface may be reached: "local network only" keeps it home, keys work from outside like /mcp).
+  const callers = restCallers({ apiKeys, oauth, sessions });
+  const rest = restRoutes({
+    tools,
+    rights,
+    confirmations,
+    log,
+    info: { title: NAME, version: VERSION },
+    publicUrl: issuer,
+    account: (id) => store.accounts.get(id),
+    viewers: async (actor) => ({
+      people: (await store.accounts.list())
+        .filter((a) => !a.locked)
+        .map((a) => ({ id: a.id, name: a.name })),
+      assistants: await oauth.connections(actor, { all: true }),
+    }),
+    authenticate: async (request, info) => {
+      const caller = await callers(request, info);
+      if (
+        caller &&
+        !(caller instanceof Response) &&
+        caller.through === null &&
+        (await webAccess.mode()) === "local" &&
+        !webAccess.isLocal(info.address)
+      )
+        return null;
+      return caller;
+    },
+  });
+  // "My account" → API keys, for every person signed in.
+  const keysApi = apiKeyRoutes({
+    keys: apiKeys,
+    authenticate: async (request) => {
+      const info = keyInfos.get(request);
+      return info ? ((await sessionOf(sessions, request, info))?.actor ?? null) : null;
+    },
+  });
+  const keyInfos = new WeakMap<Request, RequestInfo>();
+  const keys: Handler = async (request, info) => {
+    const path = new URL(request.url).pathname;
+    if (path !== "/api/keys" && !path.startsWith("/api/keys/")) return null;
+    // Against requests from other sites, as for the Workbench's own routes.
+    const sent = request.headers.get("origin");
+    const own = [new URL(issuer).origin, new URL(request.url).origin];
+    if (request.method !== "GET" && sent !== null && !own.includes(sent))
+      return Response.json({ error: "other-origin" }, { status: 403 });
+    keyInfos.set(request, info);
+    return (await keysApi.handle(request)) ?? null;
+  };
+
   const home: Handler = async (req, info) => {
     if (new URL(req.url).pathname !== "/") return null;
     const me = await sessionOf(sessions, req, info);
@@ -204,9 +287,11 @@ export function createGateway(options: {
 
   return {
     handler: chain(
-      webAccessGuard(webAccess),
+      webAccessGuard(webAccess, { open: [...OUTSIDE_PATHS, "/rest"] }),
       oauthRoutes(oauth),
       mcp,
+      rest,
+      keys,
       workbench,
       pageRoutes({
         site: NAME,
@@ -228,6 +313,7 @@ export function createGateway(options: {
     rights,
     tools,
     log,
+    apiKeys,
     rescue,
     packages,
   };
