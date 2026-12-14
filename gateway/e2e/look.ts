@@ -7,6 +7,7 @@
  *   - heading, text or an input is hard to read on its background (contrast below 4.5:1),
  *   - the Workbench or "My account" has no AppBar of basis-app,
  *   - the page "AI assistants" (#74) shows no address to copy,
+ *   - the users area (#85) shows no person or no page for the one chosen,
  *   - "My account" does not stand in the three columns (groups, items, the chosen item),
  *   - Enter in a field does not send its form (setup, password, sign-in).
  *
@@ -179,6 +180,12 @@ try {
     await p.goto(`${BASE}/workbench/ai-assistants`);
     await p.waitForSelector(".ba-ai__copy", { timeout: 15_000 });
     await check(p, "ai-assistants", { appBar: true });
+    // Users (#85): the list with the admin, then the admin's page with its sections.
+    await p.goto(`${BASE}/workbench/users`);
+    await p.waitForSelector(".ba-users__tags", { timeout: 15_000 });
+    await p.click(".ba-entry");
+    await p.waitForSelector(".ba-users-page", { timeout: 15_000 });
+    await check(p, "users", { appBar: true });
     await p.goto(`${BASE}/account`);
     await p.waitForSelector(".ba-acc .ba-entry", { timeout: 15_000 });
     const columns = await p.evaluate(
@@ -204,5 +211,5 @@ if (problems.length) {
   process.exit(1);
 }
 console.log(
-  `Look check passed: setup, password, sign-in, Workbench, AI assistants and my account, light and dark. Screenshots: ${OUT}`,
+  `Look check passed: setup, password, sign-in, Workbench, AI assistants, users and my account, light and dark. Screenshots: ${OUT}`,
 );

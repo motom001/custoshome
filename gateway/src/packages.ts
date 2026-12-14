@@ -229,5 +229,14 @@ export function createPackages(options: {
   });
   const connected = upstreams;
   manager.onSettings((id) => void connected.refresh(id));
-  return { manager, catalogues, runner, store, upstreams: connected, discovery };
+  // The system accounts the packages run under, for the users area of the Workbench (#85).
+  return {
+    manager,
+    catalogues,
+    runner,
+    store,
+    upstreams: connected,
+    discovery,
+    serviceAccounts: accounts,
+  };
 }

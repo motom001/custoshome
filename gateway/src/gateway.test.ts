@@ -81,6 +81,13 @@ describe("connecting Claude to CustosHome", () => {
       form({ email: "sam@example.org", password: "demo-password-sam", next: "/" }),
     );
     const cookie = signedIn.headers.get("set-cookie")!.split(";")[0]!;
+    // A new AI assistant is accepted only while the admin has opened pairing (basis-app #299).
+    const pairing = await fetch(`${base}/api/assistants/pairing`, {
+      method: "PUT",
+      headers: { cookie, origin: base, "content-type": "application/json" },
+      body: JSON.stringify({ open: true }),
+    });
+    expect(pairing.status).toBe(200);
     const back = await fetch(
       `${base}/oauth/consent`,
       form(
