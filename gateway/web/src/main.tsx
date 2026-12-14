@@ -14,6 +14,7 @@ import "@basis-app/workbench/rights.css";
 import "@basis-app/workbench/ai-assistants.css";
 import "@basis-app/workbench/account.css";
 import "@basis-app/workbench/users.css";
+import "@basis-app/workbench/web-access.css";
 import "./custoshome.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";

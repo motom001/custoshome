@@ -20,10 +20,12 @@ import {
   PackagePage,
   RightsPage,
   ServiceAccountDetail,
+  SignInProtection,
   UserDetail,
   UserList,
   UsersLead,
   VersionsPage,
+  WebAccessSetting,
   Workbench,
   createAreaList,
   createTexts,
@@ -262,7 +264,11 @@ export function App() {
                 onRemoved={() => go(href("users"))}
               />
             ) : (
-              <UsersLead texts={texts} narrow={narrow} />
+              // Sign-in protection for everyone (no passkeys in CustosHome yet) and "local network only".
+              <UsersLead texts={texts} narrow={narrow}>
+                <SignInProtection texts={texts} />
+                <WebAccessSetting texts={texts} />
+              </UsersLead>
             ),
         };
       case "rights":

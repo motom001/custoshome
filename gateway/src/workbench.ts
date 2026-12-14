@@ -13,11 +13,13 @@ import {
   type ServiceAccounts,
   type Sessions,
   type Store as ServerStore,
+  type WebAccess,
   accountRoutes,
   assistantsRoutes,
   rightsRoutes,
   serviceAccountRoutes,
   sessionOf,
+  webAccessRoutes,
   signInRedirect,
 } from "@basis-app/server";
 import {
@@ -59,6 +61,8 @@ export function workbenchRoutes(options: {
   issuer: string;
   /** "My account" (`/api/account`) for everyone signed in; the page is `MyAccount` of basis-app at `/account`. */
   account?: Omit<AccountRoutesOptions, "authenticate" | "store" | "sessions" | "oauth">;
+  /** "Web interface from the local network only" (basis-app #301); its guard stands first in the gateway's chain. */
+  webAccess?: WebAccess;
   /** Folder of the built page (`gateway/web/dist`); without it only the JSON routes answer. */
   site?: string;
   /** For tests: where the newest version comes from; by default the image registry, only in the image. */
@@ -167,6 +171,8 @@ export function workbenchRoutes(options: {
       rule("*", "/api/rights*", "rights"),
       rule("*", "/api/accounts*", "users"),
       rule("*", "/api/service-accounts*", "users"),
+      rule("*", "/api/account/second-factor/requirement", "users"),
+      rule("*", "/api/web-access*", "users"),
       rule("*", "/api/assistants*", "ai-assistants"),
       rule("*", "/api/discovery*", "packages"),
     ],
@@ -190,6 +196,10 @@ export function workbenchRoutes(options: {
         authenticate: actorOf,
         log,
       })
+    : null;
+  // Sign-in protection and "local network only" stand on the users page, for who manages users.
+  const webAccessApi = options.webAccess
+    ? webAccessRoutes({ access: options.webAccess, authenticate: actorOf })
     : null;
   const rightsApi = rightsRoutes({
     rights: options.rights,
@@ -238,7 +248,10 @@ export function workbenchRoutes(options: {
     }
     // My own account (`/api/account`): every person signed in, not only admins of an area. Everyone's accounts
     // (`/api/accounts`) go through the guard below: only who manages the users area.
-    const mine = path === "/api/account" || path.startsWith("/api/account/");
+    // The sign-in protection for everyone (`/api/account/second-factor/requirement`) belongs to the users area.
+    const mine =
+      (path === "/api/account" || path.startsWith("/api/account/")) &&
+      path !== "/api/account/second-factor/requirement";
     const own = accountApi && mine ? await accountApi(request) : undefined;
     if (own) return own;
     const look = path.startsWith("/api/look") ? await workbench.handle(request) : null;
@@ -251,6 +264,7 @@ export function workbenchRoutes(options: {
       (await versions.handle(request)) ??
       (accountApi && !mine ? await accountApi(request) : undefined) ??
       (serviceAccountsApi ? await serviceAccountsApi(request) : undefined) ??
+      (webAccessApi ? await webAccessApi(request, info) : null) ??
       (await rightsApi(request)) ??
       (await assistantsApi(request)) ??
       (await discoveryApi(request)) ??

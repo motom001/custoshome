@@ -15,11 +15,13 @@ import {
   SignInFlow,
   SignInGuard,
   type Store,
+  WebAccess,
   chain,
   mcpRoutes,
   oauthRoutes,
   pageRoutes,
   sessionOf,
+  webAccessGuard,
 } from "@basis-app/server";
 import { type Blobs, type Logger, memoryBlobs } from "@basis-app/packages";
 import { createPackages, type LocalServices } from "./packages.ts";
@@ -161,6 +163,9 @@ export function createGateway(options: {
     ...(options.logger ? { logger: options.logger } : {}),
     ...(options.fetch ? { fetch: options.fetch } : {}),
   });
+  // "Web interface from the local network only" (basis-app #301): the admin switches it on the users page; AI
+  // assistants keep reaching /mcp and OAuth from outside.
+  const webAccess = new WebAccess(store.settings, log);
   const workbench = workbenchRoutes({
     store,
     log,
@@ -171,6 +176,7 @@ export function createGateway(options: {
     packages,
     issuer,
     account: { accounts, passwords: password, secondFactor, links },
+    webAccess,
     ...(options.site ? { site: options.site } : {}),
     ...(options.latestVersion ? { latestVersion: options.latestVersion } : {}),
     ...(options.componentsFile ? { componentsFile: options.componentsFile } : {}),
@@ -196,6 +202,7 @@ export function createGateway(options: {
 
   return {
     handler: chain(
+      webAccessGuard(webAccess),
       oauthRoutes(oauth),
       mcp,
       workbench,
