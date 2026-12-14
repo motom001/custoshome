@@ -25,6 +25,7 @@ import {
 } from "@basis-app/server";
 import {
   createAreaList,
+  createCallsServer,
   createPackagesServer,
   createVersionsServer,
   createWorkbenchServer,
@@ -147,6 +148,31 @@ export function workbenchRoutes(options: {
     ),
     ...(latestVersion ? { latestVersion } : {}),
   });
+  // Calls of tools like the network panel of a browser (basis-app #322), read from the log for the asking admin.
+  const calls = createCallsServer({
+    read: async (request, q) => {
+      const account = (await actorOf(request))?.account;
+      if (!account) return [];
+      return log.read(account, {
+        action: "tool.call",
+        limit: q.limit,
+        ...(q.before ? { before: q.before } : {}),
+      });
+    },
+    nameOf: async (kind, id, line) => {
+      const person = async (accountId: string) =>
+        (await store.accounts.get(accountId))?.name ?? null;
+      if (kind === "person") return person(id);
+      if (kind === "key") return (await store.apiKeys.get(id))?.name ?? null;
+      if (kind === "assistant") {
+        const grant = await store.oauth.getGrant(id);
+        const app = typeof line.details?.app === "string" ? line.details.app : null;
+        const who = grant ? await person(grant.accountId) : null;
+        return app && who ? `${app} · ${who}` : app;
+      }
+      return null;
+    },
+  });
   const workbench = createWorkbenchServer({
     areas,
     store: store.settings,
@@ -179,6 +205,7 @@ export function workbenchRoutes(options: {
     rules: [
       ...packages.rules,
       ...versions.rules,
+      ...calls.rules,
       rule("*", "/api/rights*", "rights", "read-rules"),
       rule("*", "/api/accounts*", "users"),
       rule("*", "/api/service-accounts*", "users"),
@@ -276,6 +303,7 @@ export function workbenchRoutes(options: {
       (await workbench.handle(request)) ??
       (await packages.handle(request)) ??
       (await versions.handle(request)) ??
+      (await calls.handle(request)) ??
       (accountApi && !mine ? await accountApi(request) : undefined) ??
       (serviceAccountsApi ? await serviceAccountsApi(request) : undefined) ??
       (webAccessApi ? await webAccessApi(request, info) : null) ??
