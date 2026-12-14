@@ -158,7 +158,7 @@ export function workbenchRoutes(options: {
     rules: [
       ...packages.rules,
       ...versions.rules,
-      rule("*", "/api/rights*", "rights"),
+      rule("*", "/api/rights*", "rights", "read-rules"),
       rule("*", "/api/assistants*", "ai-assistants"),
       rule("*", "/api/discovery*", "packages"),
     ],

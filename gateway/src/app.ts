@@ -112,6 +112,8 @@ export function createGateway(options: {
 
   const rights = new Rights(store, log, clock, {
     connectionDefault: "read",
+    // Read rules alone hide tools from AI assistants (basis-app ADR 0003, section 6).
+    hideByRules: true,
     groups: [
       { name: "custoshome", title: { en: "CustosHome", de: "CustosHome" } },
       { name: "custoshome.gateway", title: { en: "Gateway", de: "Gateway" } },

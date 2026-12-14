@@ -2,6 +2,7 @@ import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
   type Handler,
+  MATRIX_RULE_NAMES,
   SetupCode,
   Startup,
   chain,
@@ -110,6 +111,13 @@ async function start(publicUrl: string | undefined) {
     ...(existsSync(site) ? { site } : {}),
   });
   gateway.rescue?.start();
+  // "None" of AI assistants in the rights matrix becomes read rules, once (basis-app ADR 0003, section 6). Rule
+  // names in the language of the admins.
+  const admins = (await store.accounts.list()).filter((a) => a.role === "admin");
+  await gateway.rights.moveNoneToReadRules(
+    (await store.oauth.listGrants()).map((g) => g.id),
+    MATRIX_RULE_NAMES[admins.some((a) => a.locale === "de") ? "de" : "en"],
+  );
   // Installed packages start in the sandbox; their tools join the MCP endpoint.
   await gateway.packages.manager.loadRunner();
   // Pass-through packages connect to their upstream MCP servers (Home Assistant …).

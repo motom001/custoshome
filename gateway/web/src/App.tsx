@@ -1,6 +1,6 @@
 /**
  * The Workbench of CustosHome: the overview, packages (one per system of the home), connections (one per device or
- * host of a package, basis-app ADR 0004) and the rights matrix
+ * host of a package, basis-app ADR 0004), the read rules (basis-app ADR 0003) and the rights matrix
  * (connections in the columns, systems with their groups and tools in the rows).
  */
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -16,6 +16,7 @@ import {
   PHONE_UP_TO,
   PackageList,
   PackagePage,
+  ReadRulesPage,
   RightsPage,
   VersionsPage,
   Workbench,
@@ -211,6 +212,16 @@ export function App() {
               packageHref={(p) => href("packages", p)}
               go={(to) => go(to)}
               preset={connectionPresetOf(where.search)}
+            />
+          ),
+        };
+      case "read-rules":
+        return {
+          page: (
+            <ReadRulesPage
+              texts={texts}
+              narrow={narrow}
+              packageHref={(system) => (system === "custoshome" ? null : href("packages", system))}
             />
           ),
         };

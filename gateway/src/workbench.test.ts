@@ -69,6 +69,8 @@ describe("the Workbench of CustosHome", () => {
     expect(home.headers.get("location")).toBe("/workbench");
     const page = await fetch(`${base}/workbench/rights`, { headers: { cookie } });
     expect(page.status).toBe(200);
+    const rules = await fetch(`${base}/workbench/read-rules`, { headers: { cookie } });
+    expect(rules.status).toBe(200);
     expect(await page.text()).toContain("<title>Workbench</title>");
     const asset = await fetch(`${base}/workbench/assets/app.js`);
     expect(asset.headers.get("content-type")).toContain("text/javascript");
@@ -85,7 +87,7 @@ describe("the Workbench of CustosHome", () => {
       counts: Record<string, unknown>;
     };
     expect(frame.managed).toBeNull();
-    // Nothing installed, connected or found yet; the rights matrix has no count.
+    // Nothing installed, connected or found yet; rules and the rights matrix have no count.
     expect(frame.counts).toEqual({
       packages: 0,
       connections: 0,
