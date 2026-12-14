@@ -20,7 +20,7 @@ CustosHome ist ein MCP-Server vor allen. Der Assistent verbindet sich einmal, pe
 - **Eine Verbindung:** Der Assistent verbindet sich nur mit der Adresse von CustosHome (OAuth-Erkennung, Client-Registrierung, Zustimmung).
 - **Ein Paket je System:** Jedes System ist ein Paket, das seine Werkzeuge mitbringt. Installiere nur, was es bei dir gibt.
 - **Erst lesen:** Jedes Paket beginnt nur lesend. Werkzeuge, die etwas ändern, kommen später, und sie fragen immer, bevor sie handeln.
-- **Ein Protokoll:** Jeder Aufruf wird festgehalten, damit du siehst, was der Assistent wann getan hat.
+- **Auch eine REST-API:** Dieselben Werkzeuge antworten unter `/rest/v1` für Skripte, mit einem API-Schlüssel aus „Mein Konto“. Ihre OpenAPI-Beschreibung (`/rest/v1/openapi.json`) enthält nur, was der Aufrufer lesen darf. Der Werkbank-Bereich „Werkzeuge“ listet jedes Werkzeug, ruft es auf und zeigt, was eine andere Person oder ein zugelassener KI-Assistent sieht.
 
 ## Geplante Pakete
 

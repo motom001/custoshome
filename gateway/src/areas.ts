@@ -5,6 +5,9 @@
  * - `packages`: install and set up a package per system (Docker, the network, the NAS …), ADR 0001 section 2.
  * - `connections`: one per device or host of a package, each with its own name, address and sign-in (basis-app ADR
  *   0004); the routes are those of `packages`, so the same right covers both.
+ * - `tools`: every tool of every package and connection, as the REST API (`/rest/v1`, basis-app ADR 0005) describes
+ *   it for the person signed in, to look through and call; an admin may "View as" a person or an approved AI
+ *   assistant. Its data comes from `/rest`, which checks the rights of each call itself.
  * - `users`: user accounts (invite, rights to manage areas, password link, second factor, passkeys, devices, lock)
  *   and the system accounts the installed packages run under (#85, basis-app #174). No absence: CustosHome has no
  *   tasks to hand on.
@@ -46,6 +49,7 @@ export const AREAS = [
     counter: "connections",
     help: "connections/",
   },
+  { path: "tools", group: "build", middle: true },
   { path: "users", group: "accounts", middle: true, sensitive: true, counter: "users" },
   { path: "rights", group: "settings", onTheGo: 2, help: "rights/" },
   { path: "ai-assistants", group: "settings", counter: "ai-assistants", help: "ai-assistants/" },
