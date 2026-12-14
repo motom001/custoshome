@@ -7,7 +7,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { APP_BAR_TEXTS_DE, APP_BAR_TEXTS_EN, AppBar } from "@basis-app/ui";
 import {
-  AiAssistantsPage,
+  AiAssistantList,
+  AiAssistantPage,
+  useAiAssistants,
   BrandMark,
   ConnectionList,
   ConnectionPage,
@@ -133,7 +135,9 @@ export function App() {
   const location = parseLocation(areas, where.pathname, where.search);
   const { area } = location;
   const packages = usePackages({ visible: area === "packages" || area === "connections" });
-  const connections = useConnections(packages, area === "connections");
+  // Also on Packages: the count of connections per package ("used 3×").
+  const connections = useConnections(packages, area === "packages" || area === "connections");
+  const assistants = useAiAssistants({ texts, enabled: area === "ai-assistants" });
   // Every tool, as the REST API describes it for the person signed in (basis-app ADR 0005).
   const tools = useTools({ language, visible: area === "tools" });
   // What CustosHome found stands at the bottom of the overview (ADR 0002); while findings are being set up, it stays
@@ -197,6 +201,7 @@ export function App() {
             <PackageList
               view={packages}
               texts={texts}
+              connections={connections.answer}
               {...cur}
               hrefOf={(p) => href("packages", p)}
             />
@@ -312,12 +317,25 @@ export function App() {
         return { page: <RightsPage texts={texts} narrow={narrow} /> };
       case "ai-assistants":
         return {
+          // Three columns like Users (basis-app #324): the help and the approved ones in the middle.
+          list: (
+            <AiAssistantList
+              view={assistants}
+              texts={texts}
+              {...cur}
+              hrefOf={(e) => href("ai-assistants", e)}
+            />
+          ),
           page: (
-            <AiAssistantsPage
+            <AiAssistantPage
+              view={assistants}
               texts={texts}
               app={t("custoshome.name")}
+              {...(entry === undefined ? {} : { entry })}
               narrow={narrow}
               rightsHref={href("rights")}
+              hrefOf={(e) => href("ai-assistants", e)}
+              go={(to) => go(to)}
             />
           ),
         };

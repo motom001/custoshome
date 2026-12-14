@@ -509,11 +509,13 @@ export function SetupBar({
   );
 }
 
-/** The form "Add connection" of basis-app (ADR 0004), with package, name and the found values filled in. */
-export function connectionLink(s: Suggestion, language: "en" | "de"): string {
+/**
+ * The form "Add connection" of basis-app (ADR 0004), with the package and the found values filled in. No name: the
+ * form starts it as "Package @ host" from the values, without user or password (basis-app #332).
+ */
+export function connectionLink(s: Suggestion): string {
   const query = connectionPresetQuery({
     package: s.package,
-    name: `${nameOf(s, language)} (${labelOf(s)})`,
     ...(s.values && Object.keys(s.values).length > 0 ? { values: s.values } : {}),
   });
   return `/workbench/connections/new${query.startsWith("?") ? query : `?${query}`}`;
@@ -581,7 +583,7 @@ export function useSetup(found: FoundView, language: "en" | "de", go: (to: strin
   const open = (s: Suggestion, keys: string[], index: number) => {
     setPending(null);
     setQueue({ keys, index, name: nameOf(s, language) });
-    go(connectionLink(s, language));
+    go(connectionLink(s));
   };
 
   const start = async (keys: string[], index: number, fresh: DiscoveryView | null) => {
