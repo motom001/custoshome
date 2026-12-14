@@ -8,6 +8,7 @@
  *   - the Workbench or "My account" has no AppBar of basis-app,
  *   - the page "AI assistants" (#74) shows no address to copy,
  *   - the users area (#85) shows no person or no page for the one chosen,
+ *   - the area Tools (basis-app ADR 0005) cannot call the gateway status over the REST API,
  *   - "My account" does not stand in the three columns (groups, items, the chosen item),
  *   - Enter in a field does not send its form (setup, password, sign-in).
  *
@@ -186,6 +187,14 @@ try {
     await p.click(".ba-entry");
     await p.waitForSelector(".ba-users-page", { timeout: 15_000 });
     await check(p, "users", { appBar: true });
+    // Tools (basis-app ADR 0005): the gateway's own status tool, called for real over the REST API.
+    await p.goto(`${BASE}/workbench/tools/custoshome.gateway.status`);
+    await p.waitForSelector(".ba-tools-form button[type=submit]", { timeout: 15_000 });
+    await p.click(".ba-tools-form button[type=submit]");
+    await p.waitForSelector(".ba-tools-answer", { timeout: 15_000 });
+    if (!(await p.textContent(".ba-tools-answer"))?.includes("200"))
+      problems.push("tools: calling the gateway status did not answer 200");
+    await check(p, "tools", { appBar: true });
     await p.goto(`${BASE}/account`);
     await p.waitForSelector(".ba-acc .ba-entry", { timeout: 15_000 });
     const columns = await p.evaluate(
@@ -211,5 +220,5 @@ if (problems.length) {
   process.exit(1);
 }
 console.log(
-  `Look check passed: setup, password, sign-in, Workbench, AI assistants, users and my account, light and dark. Screenshots: ${OUT}`,
+  `Look check passed: setup, password, sign-in, Workbench, AI assistants, users, tools and my account, light and dark. Screenshots: ${OUT}`,
 );
