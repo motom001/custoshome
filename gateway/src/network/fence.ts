@@ -77,6 +77,21 @@ export const listOf = (text: unknown): string[] =>
         .filter(Boolean)
     : [];
 
+/**
+ * The host of a listed entry: `smtp://mail.home.example:587`, `mail.home.example:587` and `[fd00::1]:853` name
+ * the hosts `mail.home.example` and `fd00::1`; a DoH address keeps its whole URL besides (`listed` checks both).
+ */
+export function hostOf(entry: string): string {
+  let s = entry.trim().toLowerCase();
+  const scheme = /^[a-z][a-z0-9+.-]*:\/\//u.exec(s);
+  if (scheme) s = s.slice(scheme[0].length);
+  s = s.replace(/[/?#].*$/u, "");
+  const bracket = /^\[([^\]]+)\]/u.exec(s);
+  if (bracket) return bracket[1]!;
+  if (isIP(s) === 6) return s;
+  return s.replace(/:\d+$/u, "").replace(/\.$/u, "");
+}
+
 export interface FenceOptions {
   /** The setting "Allowed ranges"; empty: `ownRanges()`. */
   readonly ranges?: readonly string[];
@@ -105,7 +120,9 @@ export class Fence {
       const r = parseRange(c);
       if (r) this.list.addSubnet(r.net, r.bits, r.v === 4 ? "ipv4" : "ipv6");
     }
-    this.names = new Set((options.names ?? []).map((n) => n.toLowerCase().replace(/\.$/u, "")));
+    this.names = new Set((options.names ?? []).map(hostOf));
+    for (const n of options.names ?? [])
+      if (/^https:\/\//iu.test(n)) this.names.add(n.trim().toLowerCase());
     this.resolve =
       options.resolve ??
       (async (host) => (await lookup(host, { all: true, verbatim: true })).map((a) => a.address));
@@ -113,7 +130,7 @@ export class Fence {
 
   /** The name or address is listed by the owner. */
   listed(host: string): boolean {
-    return this.names.has(host.toLowerCase().replace(/\.$/u, ""));
+    return this.names.has(host.toLowerCase()) || this.names.has(hostOf(host));
   }
 
   /** An address inside the allowed ranges. */
@@ -136,8 +153,8 @@ export class Fence {
         addresses = [];
       }
     }
-    if (this.listed(bare)) return { ok: true, addresses };
     if (addresses.length === 0) return { ok: false, reason: "unknown", addresses };
+    if (this.listed(bare)) return { ok: true, addresses };
     return addresses.every((a) => this.inside(a))
       ? { ok: true, addresses }
       : { ok: false, reason: "outside", addresses };

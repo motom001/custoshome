@@ -13,7 +13,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Account, Actor, AuditLog, LogInput } from "@basis-app/server";
 import { networkApi } from "./api.ts";
 import { ask, blockedHow, decodeAnswer, encodeQuery } from "./dns.ts";
-import { Fence, isPrivate, isPrivateRange, listOf, RateLimit } from "./fence.ts";
+import { Fence, hostOf, isPrivate, isPrivateRange, listOf, RateLimit } from "./fence.ts";
 import { checkCertificate } from "./tls.ts";
 
 /** The network tools' API (ADR 0002, step 2). Made-up names and addresses; servers run on 127.0.0.1 in the test. */
@@ -55,6 +55,22 @@ describe("fence", () => {
     expect(await fence.check("mail.example.org")).toMatchObject({ ok: true });
     expect(await fence.check("split.example.org")).toMatchObject({ ok: false, reason: "outside" });
     expect(await fence.check("nowhere.example")).toMatchObject({ ok: false, reason: "unknown" });
+    // Entries of a setting may carry a scheme and port; a DoH address is listed as a whole too.
+    const listed = new Fence({
+      names: [
+        "smtp://Mail.Example.org:587",
+        "[2001:db8::53]:853",
+        "https://dns.example.net/dns-query",
+      ],
+      resolve: async () => ["203.0.113.10"],
+    });
+    expect(listed.listed("mail.example.org")).toBe(true);
+    expect(listed.listed("2001:db8::53")).toBe(true);
+    expect(listed.listed("https://dns.example.net/dns-query")).toBe(true);
+    expect(listed.listed("dns.example.net")).toBe(true);
+    expect(listed.listed("other.example.net")).toBe(false);
+    expect(hostOf("nas.home.example.:443")).toBe("nas.home.example");
+    expect(hostOf("fd00::1")).toBe("fd00::1");
     // Empty setting: the networks CustosHome is in.
     expect(new Fence({ own: () => ["10.1.0.0/16"] }).ranges).toEqual(["10.1.0.0/16"]);
   });
