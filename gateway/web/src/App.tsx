@@ -8,11 +8,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { APP_BAR_TEXTS_DE, APP_BAR_TEXTS_EN, AppBar } from "@basis-app/ui";
 import {
   AiAssistantList,
+  ApiKeyList,
+  ApiKeyPage,
   CallList,
   CallPage,
   useCalls,
   AiAssistantPage,
   useAiAssistants,
+  useApiKeys,
   BrandMark,
   ConnectionList,
   ConnectionPage,
@@ -144,6 +147,8 @@ export function App() {
   const connections = useConnections(packages, area === "packages" || area === "connections");
   const assistants = useAiAssistants({ texts, enabled: area === "ai-assistants" });
   const calls = useCalls({ visible: area === "calls" });
+  // Every API key of every account, for admins (basis-app #319).
+  const apiKeys = useApiKeys({ visible: area === "api-keys" });
   // Every tool, as the REST API describes it for the person signed in (basis-app ADR 0005).
   const tools = useTools({ language, visible: area === "tools" });
   // What CustosHome found stands at the bottom of the overview (ADR 0002); while findings are being set up, it stays
@@ -342,6 +347,22 @@ export function App() {
               rightsHref={href("rights")}
               hrefOf={(e) => href("ai-assistants", e)}
               go={(to) => go(to)}
+            />
+          ),
+        };
+      case "api-keys":
+        return {
+          list: (
+            <ApiKeyList view={apiKeys} texts={texts} {...cur} hrefOf={(e) => href("api-keys", e)} />
+          ),
+          page: (
+            <ApiKeyPage
+              view={apiKeys}
+              texts={texts}
+              {...(entry === undefined ? {} : { entry })}
+              narrow={narrow}
+              accountHref={accountHref("interfaces", "keys")}
+              here={href("api-keys", entry)}
             />
           ),
         };
