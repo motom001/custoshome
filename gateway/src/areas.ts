@@ -17,8 +17,10 @@
  *   it still decides what an assistant may change.
  * - `ai-assistants`: in three columns like `users` (basis-app #324): the help to connect Claude or another AI
  *   assistant and every approved one in the middle, each opening like a user with its rights and "Disconnect" (#74).
+ * - `api-keys`: every API key of every account, for admins (basis-app #319): whose it is, what it may, when it was
+ *   last used and when it ends, and "Revoke". People make their own keys in "My account".
  *
- * Users, AI assistants, read rules and rights stand together under "Accounts and security" (#89): who may do what.
+ * Users, AI assistants, API keys, read rules and rights stand together under "Accounts and security" (#89): who may do what.
  * - `calls`: every call of a tool, like the network panel of a browser (basis-app #322): who called which tool on which
  *   connection, how it ended, how long it took, and the package's requests to the device, summed per host and status.
  * - `versions`: the running version, whether a newer one is on its channel, basis-app, libraries and packages.
@@ -65,6 +67,7 @@ export const AREAS = [
     counter: "ai-assistants",
     help: "ai-assistants/",
   },
+  { path: "api-keys", group: "accounts", middle: true, sensitive: true },
   { path: "read-rules", group: "accounts", onTheGo: 2, help: "rights/" },
   { path: "rights", group: "accounts", help: "rights/" },
   { path: "calls", group: "maintenance", middle: true },
