@@ -538,6 +538,7 @@ export class Discovery {
       suggested: [],
       maybe: [],
       unknown: [],
+      quiet: [],
       known: [],
       hidden: [],
     };
@@ -646,7 +647,20 @@ export class Discovery {
         if (hiddenKeys.has(key)) view.hidden.push(s);
         else (sign.hint ? view.maybe : view.suggested).push(s);
       }
-      if (!matched) {
+      if (!matched && HINT_TYPES.has(f.type)) {
+        const key = `${f.finder}|${f.type}|${f.value}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const q = view.quiet.find((x) => x.finder === f.finder && x.type === f.type);
+        if (q) q.count++;
+        else
+          view.quiet.push({
+            finder: f.finder,
+            name: installed.find((p) => p.id === f.finder)?.name ?? f.finder,
+            type: f.type,
+            count: 1,
+          });
+      } else if (!matched) {
         const key = `${f.type}:${f.value}|${where}`;
         if (seen.has(key)) continue;
         seen.add(key);

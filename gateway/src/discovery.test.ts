@@ -168,6 +168,8 @@ describe("Discovery", () => {
       /** Connections per package (ADR 0004), with their settings by instance id. */
       connections?: Record<string, Record<string, Record<string, string>>>;
       dockerHosts?: string[];
+      /** More findings of the same finder. */
+      more?: Array<Record<string, unknown>>;
     } = {},
   ) => {
     const kept = new Map<string, unknown>();
@@ -207,6 +209,7 @@ describe("Discovery", () => {
                 value: "ghcr.io/motom001/custoshome:next",
                 source: "container custoshome",
               },
+              ...(o.more ?? []),
             ],
           },
         };
@@ -283,6 +286,22 @@ describe("Discovery", () => {
   it("leaves out the container of CustosHome itself", async () => {
     const v = await setup().discovery.view();
     expect(JSON.stringify(v)).not.toContain("motom001/custoshome");
+  });
+
+  it("counts MAC addresses no package fits per finder instead of listing each (#109)", async () => {
+    const mac = (value: string) => ({ type: "mac", value, source: `client ${value}` });
+    const v = await setup({
+      more: [mac("02-00-5E-00-00-01"), mac("02-00-5E-00-00-02"), mac("02-00-5E-00-00-02")],
+    }).discovery.view();
+    expect(v.quiet).toEqual([{ finder: "docker", name: "docker", type: "mac", count: 2 }]);
+    expect(v.unknown.map((u) => u.type)).not.toContain("mac");
+    expect(v.unknown.map((u) => u.value)).toEqual(["example/weather:1.0"]);
+    const text = (await suggestionsTool(setup({ more: [mac("02-00-5E-00-00-03")] }).discovery).run(
+      {},
+      { actor: {} as never, scopes: [] },
+    )) as { text: string };
+    expect(text.text).toContain("- docker [docker]: 1 MAC address");
+    expect(text.text).not.toContain("02-00-5E");
   });
 
   it("gives the assistant the same suggestions as a read tool, without setting values (#107)", async () => {

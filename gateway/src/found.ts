@@ -35,6 +35,11 @@ export interface DiscoveryView {
     where: string;
     hidden: boolean;
   }>;
+  /**
+   * Findings that are only hints (a MAC address, an open port) and fit no package, counted per finder (#109): one
+   * by one they would bury the rest, and that no package knows a network card says little.
+   */
+  quiet: Array<{ finder: string; name: string; type: string; count: number }>;
   known: Array<{ package: string; name: string; where: string }>;
   hidden: Suggestion[];
 }
