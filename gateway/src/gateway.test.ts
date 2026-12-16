@@ -134,7 +134,10 @@ describe("connecting Claude to CustosHome", () => {
   it("answers the status tool after one sign-in, and logs the call", async () => {
     const client = await connect();
     const tools = (await client.listTools()).tools;
-    expect(tools.map((t) => t.name)).toEqual(["custoshome_gateway_status"]);
+    expect(tools.map((t) => t.name)).toEqual([
+      "custoshome_gateway_status",
+      "custoshome_gateway_suggestions",
+    ]);
     expect(tools[0]?.annotations?.readOnlyHint).toBe(true);
     const answer = text(
       await client.callTool({ name: "custoshome_gateway_status", arguments: {} }),
@@ -162,6 +165,7 @@ describe("connecting Claude to CustosHome", () => {
     const client = await connect();
     expect((await client.listTools()).tools.map((t) => t.name)).toEqual([
       "custoshome_gateway_status",
+      "custoshome_gateway_suggestions",
     ]);
     const refused = await client.callTool({ name: "custoshome_gateway_restart", arguments: {} });
     expect(refused.isError).toBe(true);
@@ -201,7 +205,10 @@ describe("the REST API of CustosHome", () => {
       paths: Record<string, unknown>;
     };
     expect(doc.openapi).toBe("3.1.0");
-    expect(Object.keys(doc.paths)).toEqual(["/custoshome/gateway/status"]);
+    expect(Object.keys(doc.paths)).toEqual([
+      "/custoshome/gateway/status",
+      "/custoshome/gateway/suggestions",
+    ]);
     const answer = await fetch(`${base}/rest/v1/custoshome/gateway/status`, { headers: auth });
     expect(answer.status).toBe(200);
     expect(((await answer.json()) as { text: string }).text).toContain("Connected systems: none");

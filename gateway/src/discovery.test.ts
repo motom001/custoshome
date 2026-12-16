@@ -1,3 +1,4 @@
+import { suggestionsTool } from "./suggestions.ts";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -282,6 +283,32 @@ describe("Discovery", () => {
   it("leaves out the container of CustosHome itself", async () => {
     const v = await setup().discovery.view();
     expect(JSON.stringify(v)).not.toContain("motom001/custoshome");
+  });
+
+  it("gives the assistant the same suggestions as a read tool, without setting values (#107)", async () => {
+    const { discovery } = setup({ installed: ["docker", "ablago"] });
+    const tool = suggestionsTool(discovery);
+    expect(tool.kind).toBe("read");
+    const answer = (await tool.run({}, { actor: {} as never, scopes: [] })) as {
+      text: string;
+      data: Record<string, unknown>;
+    };
+    expect(answer.text).toContain("Last search: 2026-12-13T18:00:00.000Z.");
+    expect(answer.text).toContain("Finders: docker.");
+    expect(answer.text).toContain("the package network_discovery is not installed");
+    expect(answer.text).toContain(
+      "- Nginx Proxy Manager [npm]: NPM container (docker.image, 172.18.0.1:81, answers, found by docker)",
+    );
+    expect(answer.text).toContain("- Ablago [ablago] (installed, not yet set up for this address)");
+    expect(answer.text).toContain("Found, but no package knows it:\n- example/weather:1.0");
+    expect(answer.text).not.toContain("Set aside");
+    expect(JSON.stringify(answer.data)).not.toContain("values");
+    expect(answer.data.unknown).toContainEqual({
+      type: "docker.image",
+      value: "example/weather:1.0",
+      source: "container weather",
+      where: "",
+    });
   });
 
   it("finds the address that answers when nothing is published, and says when it only guesses", async () => {

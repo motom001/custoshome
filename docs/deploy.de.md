@@ -49,6 +49,8 @@ Der Container startet nur als Root, um seinem Benutzer ohne Rechte die Gruppe de
 
 Das Paket **Netzwerksuche** (`network_discovery`) findet Geräte, die sich über mDNS (Bonjour) und SSDP (UPnP) melden: Hue-Bridges, Chromecasts, Drucker, SAT>IP-Server, den Router. Multicast verlässt ein Docker-Bridge-Netz nicht, in der Standardeinrichtung hört es also nichts. Dafür läuft CustosHome im Netz des Hosts: in `docker-compose.yml` `ports` löschen, `network_mode: host` einkommentieren und `CUSTOSHOME_HOST=127.0.0.1` setzen, damit Port 3000 nur von diesem Host aus erreichbar bleibt. Ein macvlan-Netz geht auch, mit einer eigenen Adresse im Heimnetz.
 
+Was die Seite **Gefunden** vorschlägt, liest dein KI-Assistent auch, mit dem Werkzeug `custoshome_gateway_suggestions`: welche Pakete zu den gefundenen Systemen passen, unter welcher Adresse, und welche Funde noch kein Paket kennt. Zusammen mit den Gerätelisten des Routers (FRITZ!Box, Omada) und `network_discovery_mdns_list` kann er dir sagen, was sich hinter einer Adresse verbirgt. Er liest nur; installieren bleibt bei dir in der Workbench.
+
 ## Was die Compose-Datei tut
 
 | Einstellung                                        | Warum                                                                                              |
