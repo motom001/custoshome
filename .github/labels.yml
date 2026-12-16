@@ -53,10 +53,7 @@
 - {name: "system:zigbee2mqtt", color: "d4c5f9", description: "Zigbee2MQTT, read over the WebSocket of its frontend"}
 - {name: "system:printer", color: "d4c5f9", description: "Printers in the home network, over IPP"}
 
-# Status: lifecycle of an open issue (basis-app docs/guides/issue-lifecycle.md). No status label means
-# backlog; a closed issue is done. At most one of todo, in-progress, in-review.
-- {name: "status:todo", color: "c2e0c6", description: "Approved: can be built now, without open questions"}
-- {name: "status:in-progress", color: "fbca04", description: "Being built; a draft pull request may exist"}
-- {name: "status:in-review", color: "5319e7", description: "A pull request ready for review closes it"}
+# Status: why a backlog issue waits. Where an issue stands is GitHub's own issue status
+# (basis-app docs/guides/issue-lifecycle.md).
 - {name: "status:deferred", color: "d4c5f9", description: "Put back on purpose: not now, looked at again later"}
 - {name: "status:needs-decision", color: "d93f0b", description: "Waits for a decision by the maintainer"}
