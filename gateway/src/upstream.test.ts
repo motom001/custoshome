@@ -8,6 +8,9 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { type Gateway, createGateway } from "./app.ts";
+
+/** The tools of CustosHome itself, before any package. */
+const GATEWAY_TOOLS = ["custoshome.gateway.status", "custoshome.gateway.suggestions"];
 import { checkUpstream, localName, snake } from "./upstream.ts";
 
 const TOKEN = "demo-token-for-tests";
@@ -132,6 +135,7 @@ describe("passing an MCP server through (Home Assistant)", () => {
     const tools = new Map(gateway.tools.list().map((t) => [t.name, t]));
     expect([...tools.keys()].sort()).toEqual([
       "custoshome.gateway.status",
+      "custoshome.gateway.suggestions",
       "home_assistant.config.get_area_settings",
       "home_assistant.homeassistant.get_live_context",
       "home_assistant.intent.hass_turn_on",
@@ -169,17 +173,17 @@ describe("passing an MCP server through (Home Assistant)", () => {
       admin,
     );
     await expect.poll(() => gateway.packages.upstreams.list()[0]?.state.state).toBe("failed");
-    expect(gateway.tools.list().map((t) => t.name)).toEqual(["custoshome.gateway.status"]);
+    expect(gateway.tools.list().map((t) => t.name)).toEqual(GATEWAY_TOOLS);
 
     await gateway.packages.manager.saveSettings(
       "home_assistant",
       { url: address, token: TOKEN },
       admin,
     );
-    await expect.poll(() => gateway.tools.list().length).toBe(4);
+    await expect.poll(() => gateway.tools.list().length).toBe(5);
     const plan = await gateway.packages.manager.planRemove(["home_assistant"], admin);
     await gateway.packages.manager.run(plan.id, {}, admin);
-    expect(gateway.tools.list().map((t) => t.name)).toEqual(["custoshome.gateway.status"]);
+    expect(gateway.tools.list().map((t) => t.name)).toEqual(GATEWAY_TOOLS);
     expect(gateway.packages.upstreams.list()).toEqual([]);
   });
 });

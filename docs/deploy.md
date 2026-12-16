@@ -49,6 +49,8 @@ The container starts as root only to give its unprivileged user the group that o
 
 The package **Network discovery** (`network_discovery`) finds devices that announce themselves over mDNS (Bonjour) and SSDP (UPnP): Hue bridges, Chromecasts, printers, SAT>IP servers, the router. Multicast does not leave a Docker bridge network, so in the default setup it hears nothing. To use it, run CustosHome in the network of the host: in `docker-compose.yml` delete `ports`, uncomment `network_mode: host` and set `CUSTOSHOME_HOST=127.0.0.1`, so that port 3000 stays reachable only from this host. A macvlan network works too, with an address of its own in the home network.
 
+What the page **Found** suggests, your assistant reads too, with the tool `custoshome_gateway_suggestions`: which packages fit the systems found, at which address, and which findings no package knows yet. Together with the device lists of the router (FRITZ!Box, Omada) and `network_discovery_mdns_list` it can tell you what hides behind an address. It only reads; installing stays with you in the Workbench.
+
 ## What the compose file does
 
 | Setting                                           | Why                                                                                  |
