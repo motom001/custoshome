@@ -10,6 +10,16 @@ import {
 } from "./dns.ts";
 import { Fence, listOf, RateLimit } from "./fence.ts";
 import { browseMdns, searchSsdp, type ListenOptions } from "./listen.ts";
+import {
+  addressesOf,
+  checkPorts,
+  COMMON_PORTS,
+  identifyHttp,
+  KNOCK_PORTS,
+  knockHosts,
+  SCAN_HOSTS_MAX,
+  SCAN_PORTS_MAX,
+} from "./scan.ts";
 import { checkCertificate, DEFAULT_PORTS, PROTOCOLS, type TlsProtocol } from "./tls.ts";
 
 /**
@@ -24,6 +34,9 @@ import { checkCertificate, DEFAULT_PORTS, PROTOCOLS, type TlsProtocol } from "./
  * - `POST /network/adblock`      `{ server, transport?, … }` → which known ad domains the server blocks, and how
  * - `POST /network/mdns`         `{ seconds? }` → the services devices announce over mDNS
  * - `POST /network/ssdp`         `{ seconds?, target? }` → the devices that answer an SSDP search
+ * - `POST /network/ping`         `{ targets, ports? }` → which addresses answer a TCP knock
+ * - `POST /network/ports`        `{ host, ports? }` → open, closed or filtered per port
+ * - `POST /network/http`         `{ host, port?, tls? }` → status, title and server line of the web page
  */
 
 /** The rights of package code that CustosHome offers (registry.yaml `code.rights`, the same names). */
@@ -31,6 +44,7 @@ export const NETWORK_RIGHTS = {
   "network.tls": "custoshome.right.network.tls",
   "network.dns": "custoshome.right.network.dns",
   "network.listen": "custoshome.right.network.listen",
+  "network.scan": "custoshome.right.network.scan",
 } as const;
 
 /** Labels of the rights in the install preview; added to the package manager's texts (`TEXTS_EN`, `TEXTS_DE`). */
@@ -42,6 +56,8 @@ export const NETWORK_RIGHT_TEXTS = {
       "Ask DNS servers in the home network and those you list (names to look up are free)",
     "custoshome.right.network.listen":
       "Ask which devices of the home network announce themselves (mDNS, SSDP) and read their UPnP description",
+    "custoshome.right.network.scan":
+      "Knock on addresses and ports of the home network and read the title of web pages (at most 256 addresses)",
   },
   de: {
     "custoshome.right.network.tls":
@@ -50,6 +66,8 @@ export const NETWORK_RIGHT_TEXTS = {
       "DNS-Server im Heimnetz und die, die du einträgst, befragen (die gefragten Namen sind frei)",
     "custoshome.right.network.listen":
       "Fragen, welche Geräte im Heimnetz sich melden (mDNS, SSDP), und ihre UPnP-Beschreibung lesen",
+    "custoshome.right.network.scan":
+      "An Adressen und Ports im Heimnetz anklopfen und den Titel von Webseiten lesen (höchstens 256 Adressen)",
   },
 } as const;
 
@@ -91,6 +109,9 @@ export const DNS_PER_CALL = 50;
 export const TLS_PER_MINUTE = 30;
 /** mDNS and SSDP: at most 10 a minute per package, one at a time in all of CustosHome, 1 to 10 seconds each. */
 export const LISTEN_PER_MINUTE = 10;
+/** Scans: at most 10 a minute per package, one at a time in all of CustosHome, 60 seconds each. */
+export const SCANS_PER_MINUTE = 10;
+const SCAN_MS = 60_000;
 const TRANSPORTS: readonly Transport[] = ["udp", "tcp", "dot", "doh"];
 
 const str = (x: unknown, max = 255) =>
@@ -130,6 +151,8 @@ export function networkApi(o: NetworkApiOptions) {
   const tlsLimit = new RateLimit(TLS_PER_MINUTE, 60_000, o.clock);
   const listenLimit = new RateLimit(LISTEN_PER_MINUTE, 60_000, o.clock);
   let listening = false;
+  const scanLimit = new RateLimit(SCANS_PER_MINUTE, 60_000, o.clock);
+  let scanning = false;
 
   const fenceFor = async (packageId: string, names: "hosts" | "servers") => {
     const s = await o.settingsOf(packageId);
@@ -354,6 +377,119 @@ export function networkApi(o: NetworkApiOptions) {
         return reply(502, { error: message });
       } finally {
         listening = false;
+      }
+    }
+    if (path === "/network/ping" || path === "/network/ports" || path === "/network/http") {
+      if (!rights.includes("network.scan"))
+        return reply(403, { error: "right network.scan missing" });
+      const fence = await fenceFor(pkg, "hosts");
+      const action = `network.${path.slice("/network/".length)}`;
+      const ports = (x: unknown, max: number) =>
+        Array.isArray(x) && x.length >= 1 && x.length <= max
+          ? x.every((p) => int(p, 1, 65535) !== null)
+            ? [...new Set(x as number[])]
+            : null
+          : null;
+      // What to knock on, checked against the fence before anything is sent.
+      let addresses: string[];
+      let host = "";
+      let portList: number[] = [];
+      if (path === "/network/ping") {
+        const targets = str(body.targets, 2000);
+        const list = targets ? addressesOf(targets) : null;
+        if (!list)
+          return reply(400, {
+            error: `targets not valid: IPv4 addresses, ranges like 192.168.1.0/24 or 192.168.1.10-40, at most ${SCAN_HOSTS_MAX}`,
+          });
+        portList = body.ports === undefined ? [...KNOCK_PORTS] : (ports(body.ports, 10) ?? []);
+        if (!portList.length) return reply(400, { error: "ports: 1 to 10 port numbers" });
+        addresses = list;
+        const outside = list.filter((a) => !fence.inside(a));
+        if (outside.length) {
+          await logged(actor, action, targets!, "refused", { outside: outside.length });
+          return reply(403, {
+            error: "outside the allowed ranges",
+            outside: outside.slice(0, 5),
+            ranges: fence.ranges,
+          });
+        }
+      } else {
+        host = str(body.host) ?? "";
+        if (path === "/network/ports")
+          portList =
+            body.ports === undefined
+              ? [...COMMON_PORTS]
+              : (ports(body.ports, SCAN_PORTS_MAX) ?? []);
+        else {
+          const tls = body.tls === true;
+          const p = body.port === undefined ? (tls ? 443 : 80) : int(body.port, 1, 65535);
+          portList = p === null ? [] : [p];
+        }
+        if (!host || !portList.length)
+          return reply(400, {
+            error: `host and ports (1 to ${SCAN_PORTS_MAX} port numbers) needed`,
+          });
+        const f = await fence.check(host);
+        // Only the ranges count here: a scan never goes to a listed public name.
+        if (!f.ok || !f.addresses.every((a) => fence.inside(a))) {
+          await logged(actor, action, host, "refused", { reason: f.ok ? "outside" : f.reason });
+          return reply(403, {
+            error: "outside the allowed ranges",
+            reason: f.ok ? "outside" : f.reason,
+            ranges: fence.ranges,
+          });
+        }
+        addresses = [f.addresses[0]!];
+      }
+      if (scanning) return reply(429, { error: "another scan is running, try again shortly" });
+      if (!scanLimit.take(pkg)) return reply(429, { error: "too many scans, at most 10 a minute" });
+      scanning = true;
+      const started = Date.now();
+      const target = path === "/network/ping" ? str(body.targets, 2000)! : host;
+      try {
+        const work = (async () => {
+          if (path === "/network/ping") {
+            const hosts = await knockHosts(addresses, portList);
+            const up = hosts.filter((h) => h.up);
+            await logged(actor, action, target, "ok", {
+              addresses: addresses.length,
+              ports: portList.length,
+              up: up.length,
+            });
+            return { targets: target, ports: portList, checked: addresses.length, up };
+          }
+          if (path === "/network/ports") {
+            const states = await checkPorts(addresses[0]!, portList);
+            const open = states.filter((x) => x.state === "open");
+            await logged(actor, action, host, "ok", { ports: portList.length, open: open.length });
+            return { host, address: addresses[0], checked: portList.length, ports: states };
+          }
+          const tls = body.tls === true;
+          const identity = await identifyHttp({
+            host,
+            address: addresses[0]!,
+            port: portList[0]!,
+            tls,
+          });
+          await logged(actor, action, host, "ok", { port: portList[0], tls });
+          return { host, address: addresses[0], port: portList[0], ...identity };
+        })();
+        const answer = await Promise.race([
+          work,
+          new Promise<never>((_, reject) =>
+            setTimeout(
+              () => reject(new Error("the scan took longer than 60 seconds")),
+              SCAN_MS,
+            ).unref(),
+          ),
+        ]);
+        return reply(200, { ...answer, ms: Date.now() - started });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        await logged(actor, action, target, "failed", { error: message.slice(0, 120) });
+        return reply(502, { error: message });
+      } finally {
+        scanning = false;
       }
     }
     return reply(404, { error: "no such path" });

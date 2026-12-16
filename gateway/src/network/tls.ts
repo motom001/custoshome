@@ -191,9 +191,13 @@ export interface CertificateQuestion {
   readonly port?: number;
   readonly protocol?: TlsProtocol;
   readonly timeoutMs?: number;
+  /** After the certificate is read, one more step over the same connection (the HTTP title of `network_scan`). */
+  readonly exchange?: (socket: TLSSocket) => Promise<unknown>;
 }
 
-export async function checkCertificate(q: CertificateQuestion): Promise<CertificateCheck> {
+export async function checkCertificate(
+  q: CertificateQuestion,
+): Promise<CertificateCheck & { exchanged?: unknown }> {
   const protocol = q.protocol ?? "https";
   const port = q.port ?? DEFAULT_PORTS[protocol];
   const ms = q.timeoutMs ?? 10_000;
@@ -232,6 +236,7 @@ export async function checkCertificate(q: CertificateQuestion): Promise<Certific
       .filter((n) => n.startsWith("DNS:") || n.startsWith("IP Address:"))
       .map((n) => n.replace(/^(DNS|IP Address):/u, ""));
     const validTo = new Date(cert.valid_to);
+    const exchanged = q.exchange ? await q.exchange(tls) : undefined;
     return {
       host: q.host,
       port,
@@ -248,6 +253,7 @@ export async function checkCertificate(q: CertificateQuestion): Promise<Certific
       cipher: tls.getCipher()?.name ?? null,
       chain: chainOf(cert),
       ms: Math.round(performance.now() - started),
+      ...(q.exchange ? { exchanged } : {}),
     };
   } finally {
     secure?.destroy();
