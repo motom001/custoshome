@@ -154,6 +154,18 @@ describe("passing an MCP server through (Home Assistant)", () => {
     );
     expect(calls).toEqual([]);
     expect(await turnOn.run({ name: "Kitchen light" }, context)).toBe("Kitchen light is on");
+    // Each request to the upstream is a step of the call in the log of requests (#118).
+    const traced: { kind: string; method?: string; host?: string; status?: number | null }[] = [];
+    await tools
+      .get("home_assistant.config.get_area_settings")!
+      .run({ area: "kitchen" }, { ...context, trace: (s) => traced.push(s) });
+    expect(traced.length).toBeGreaterThan(0);
+    expect(traced[0]).toMatchObject({
+      kind: "net",
+      method: "POST",
+      host: new URL(address).host,
+      status: 200,
+    });
     expect(calls).toEqual(["turn on Kitchen light"]);
 
     const status = await tools.get("custoshome.gateway.status")!.run({}, context);

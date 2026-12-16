@@ -1,6 +1,7 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import type { ContentKind, Logger, PackageManager, PackageRef } from "@basis-app/packages";
-import type { McpTool, McpTools } from "@basis-app/server";
+import type { McpTool, McpTools, ToolStep } from "@basis-app/server";
 import { NAME, VERSION } from "./version.ts";
 
 /**
@@ -114,6 +115,9 @@ interface Content {
 }
 
 /** A connection to one upstream; `call` connects again once when the upstream forgot the session. */
+/** The steps of the call running now, for the requests it sends to the upstream (#118). */
+const steps = new AsyncLocalStorage<(step: ToolStep) => void>();
+
 interface Link {
   client: Client;
   close(): Promise<void>;
@@ -223,9 +227,34 @@ export class Upstreams {
     if (typeof base !== "string" || !base || typeof token !== "string" || !token) return null;
     const url = new URL(`${base.replace(/\/+$/u, "")}${upstream.path}`);
     const client = new Client({ name: "custoshome", version: VERSION });
+    const plain = this.o.fetch ?? fetch;
+    // Each request of a call goes into the call's steps (#118): host, method, status and sizes, never paths or bodies.
+    const traced: typeof fetch = async (input, init) => {
+      const trace = steps.getStore();
+      const method = (
+        init?.method ?? (input instanceof Request ? input.method : "GET")
+      ).toUpperCase();
+      const sent = typeof init?.body === "string" ? Buffer.byteLength(init.body) : 0;
+      try {
+        const r = await plain(input, init);
+        trace?.({
+          kind: "net",
+          method,
+          host: url.host,
+          status: r.status,
+          count: 1,
+          sent,
+          received: Number(r.headers.get("content-length")) || 0,
+        });
+        return r;
+      } catch (error) {
+        trace?.({ kind: "net", method, host: url.host, status: null, count: 1, sent, received: 0 });
+        throw error;
+      }
+    };
     const transport = new StreamableHTTPClientTransport(url, {
       authProvider: { token: async () => token },
-      ...(this.o.fetch ? { fetch: this.o.fetch } : {}),
+      fetch: traced,
     });
     await client.connect(transport);
     return { client, close: () => client.close() };
@@ -303,7 +332,8 @@ export class Upstreams {
         description: `${title} (through ${NAME}): ${(t.description ?? label).slice(0, 2000)}`,
         kind: reads ? "read" : "write",
         ...(schema ? { inputSchema: schema as McpTool["inputSchema"] & object } : {}),
-        run: call,
+        run: (input, context) =>
+          context?.trace ? steps.run(context.trace, () => call(input)) : call(input),
         ...(reads
           ? {}
           : {
