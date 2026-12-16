@@ -47,6 +47,7 @@ import {
   WORKBENCH_BASE,
 } from "./areas.ts";
 import type { Discovery } from "./discovery.ts";
+import type { Upstreams } from "./upstream.ts";
 import { COMMIT, IMAGE, NAME, VERSION } from "./version.ts";
 
 /**
@@ -66,6 +67,8 @@ export function workbenchRoutes(options: {
     runner: PackageRunner;
     store: Store;
     discovery?: Discovery;
+    /** Pass-through packages: "Test connection" connects to their MCP server, they have no code to call. */
+    upstreams?: Pick<Upstreams, "check">;
     /** The system accounts the packages run under, shown in the users area. */
     serviceAccounts?: ServiceAccounts;
   };
@@ -102,10 +105,22 @@ export function workbenchRoutes(options: {
     return info ? ((await sessionOf(sessions, request, info))?.actor ?? null) : null;
   };
 
+  const runner = options.packages.runner;
+  const upstreams = options.packages.upstreams;
   const packages = createPackagesServer({
     manager: options.packages.manager,
     catalogues: options.packages.catalogues,
-    runner: options.packages.runner,
+    runner: {
+      states: () => runner.states(),
+      action: (...a) => runner.action(...a),
+      usage: (...a) => runner.usage(...a),
+      tryOut: (...a) => runner.tryOut(...a),
+      switchedOff: (...a) => runner.switchedOff(...a),
+      switchOn: (...a) => runner.switchOn(...a),
+      // A pass-through package (DomusVox, Home Assistant …) is tested at its MCP server, not by its code.
+      checkConnection: async (id, instance) =>
+        (await upstreams?.check(id)) ?? runner.checkConnection(id, instance),
+    },
     store: options.packages.store,
     actor: async (request) => {
       const actor = await actorOf(request);
