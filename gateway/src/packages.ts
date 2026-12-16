@@ -9,6 +9,8 @@ import {
   PackageRunner,
   type PackageToolHandle,
   type Store as PackageStore,
+  TEXTS_DE,
+  TEXTS_EN,
   toolSync,
 } from "@basis-app/packages";
 import {
@@ -24,6 +26,7 @@ import {
 import { Discovery, finderTools } from "./discovery.ts";
 import { HOME_KIND, Home } from "./home.ts";
 import { Upstreams } from "./upstream.ts";
+import { NETWORK_RIGHT_TEXTS, NETWORK_RIGHTS, networkApi } from "./network/api.ts";
 import { NAME, VERSION } from "./version.ts";
 
 /** The signed catalogue of custoshome-registry. Its key comes into the app once the registry signs (ADR 0001). */
@@ -163,13 +166,29 @@ export function createPackages(options: {
     catalogueKeys: [{ role: "signing" as const, pem: CATALOGUE_KEY }],
     publisher: "de.custoshome",
   };
-  // CustosHome offers package code no events and no rights of its own API: packages bring MCP tools.
-  const runnerApp = { events: {}, rights: {} };
+  // CustosHome offers package code no events; its rights are the network tools' (ADR 0002): checking
+  // certificates and asking DNS servers, through CustosHome's own API behind a fence.
+  const runnerApp = { events: {}, rights: { ...NETWORK_RIGHTS } };
+  Object.assign(TEXTS_EN, NETWORK_RIGHT_TEXTS.en);
+  Object.assign(TEXTS_DE, NETWORK_RIGHT_TEXTS.de);
   const accounts = new ServiceAccounts({ store: options.store, log: options.log });
+  // The manager comes below; the API asks it for the settings of the package that calls.
+  let settingsOf: (id: string) => Promise<Readonly<Record<string, unknown>>> = async () => ({});
+  const network = networkApi({
+    log: options.log,
+    rightsOf: async (actor) =>
+      actor.account
+        ? ((await options.store.serviceAccounts?.get(actor.account.id))?.rights ?? [])
+        : [],
+    settingsOf: (id) => settingsOf(id),
+  });
   const runner = new PackageRunner({
     app: runnerApp,
-    // Package code gets no API of CustosHome yet.
-    accounts: accounts.forRunner(async () => ({ status: 404, body: new Uint8Array() })),
+    // Package code reaches only the network API of CustosHome (ADR 0002); everything else is 404.
+    accounts: accounts.forRunner(
+      async (actor, request) =>
+        (await network(actor, request)) ?? { status: 404, body: new Uint8Array() },
+    ),
     store,
     logger,
   });
@@ -218,6 +237,7 @@ export function createPackages(options: {
       unseal: (sealed) => unseal(options.key, "package-setting", sealed).toString("utf8"),
     },
   });
+  settingsOf = async (id) => (await manager.settings(id)).values;
   upstreams = new Upstreams({
     manager,
     tools: options.tools,
