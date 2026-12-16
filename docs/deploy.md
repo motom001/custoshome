@@ -45,6 +45,10 @@ The container starts as root only to give its unprivileged user the group that o
 2. In CustosHome install the package `home_assistant` (as for Docker), and enter under **Settings** the address that CustosHome reaches Home Assistant at, for example `http://192.168.1.20:8123` (inside Docker an IP address works better than `homeassistant.local`), and the token. The token is stored sealed.
 3. CustosHome connects and offers Home Assistant's tools as `home_assistant.<group>.<tool>`. Reading tools are open to a newly connected assistant; switching and changing tools stay hidden until you allow them under **Rights**, and then each call asks for your confirmation. The status tool `custoshome_gateway_status` tells whether the connection stands.
 
+## Find devices in the home network
+
+The package **Network discovery** (`network_discovery`) finds devices that announce themselves over mDNS (Bonjour) and SSDP (UPnP): Hue bridges, Chromecasts, printers, SAT>IP servers, the router. Multicast does not leave a Docker bridge network, so in the default setup it hears nothing. To use it, run CustosHome in the network of the host: in `docker-compose.yml` delete `ports`, uncomment `network_mode: host` and set `CUSTOSHOME_HOST=127.0.0.1`, so that port 3000 stays reachable only from this host. A macvlan network works too, with an address of its own in the home network.
+
 ## What the compose file does
 
 | Setting                                           | Why                                                                                  |
@@ -75,6 +79,7 @@ None is required. Each one only overrides; all start with `CUSTOSHOME_`. The old
 | `CUSTOSHOME_DOCKER_BRIDGE_PORT` | `2375`                                    | port of the reading list inside the container                        |
 | `CUSTOSHOME_TRUST_PROXY`        | `auto`                                    | which proxies may set the client address (see basis-app)             |
 | `CUSTOSHOME_PORT`               | `3000`                                    | port inside the container                                            |
+| `CUSTOSHOME_HOST`               | all addresses                             | address to listen on; `127.0.0.1` with `network_mode: host`          |
 | `CUSTOSHOME_DATA_DIR`           | `/data`                                   | database, server key, `RESCUE` file                                  |
 
 The public address is not read from each request's Host header: it goes into the sign-in answers for claude.ai (OAuth), and a forged header must not change it. It is confirmed once on the setup page and kept.

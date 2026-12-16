@@ -9,6 +9,7 @@ import {
   type Transport,
 } from "./dns.ts";
 import { Fence, listOf, RateLimit } from "./fence.ts";
+import { browseMdns, searchSsdp, type ListenOptions } from "./listen.ts";
 import { checkCertificate, DEFAULT_PORTS, PROTOCOLS, type TlsProtocol } from "./tls.ts";
 
 /**
@@ -21,12 +22,15 @@ import { checkCertificate, DEFAULT_PORTS, PROTOCOLS, type TlsProtocol } from "./
  * - `POST /network/dns`          `{ name, type?, server, transport?, port?, serverName? }` → one answer
  * - `POST /network/dns/compare`  `{ name, type?, servers: [{ server, transport?, … }] }` → one answer per server
  * - `POST /network/adblock`      `{ server, transport?, … }` → which known ad domains the server blocks, and how
+ * - `POST /network/mdns`         `{ seconds? }` → the services devices announce over mDNS
+ * - `POST /network/ssdp`         `{ seconds?, target? }` → the devices that answer an SSDP search
  */
 
 /** The rights of package code that CustosHome offers (registry.yaml `code.rights`, the same names). */
 export const NETWORK_RIGHTS = {
   "network.tls": "custoshome.right.network.tls",
   "network.dns": "custoshome.right.network.dns",
+  "network.listen": "custoshome.right.network.listen",
 } as const;
 
 /** Labels of the rights in the install preview; added to the package manager's texts (`TEXTS_EN`, `TEXTS_DE`). */
@@ -36,12 +40,16 @@ export const NETWORK_RIGHT_TEXTS = {
       "Check the certificates of servers in the home network and of names you list",
     "custoshome.right.network.dns":
       "Ask DNS servers in the home network and those you list (names to look up are free)",
+    "custoshome.right.network.listen":
+      "Ask which devices of the home network announce themselves (mDNS, SSDP) and read their UPnP description",
   },
   de: {
     "custoshome.right.network.tls":
       "Zertifikate von Servern im Heimnetz und von Namen, die du einträgst, prüfen",
     "custoshome.right.network.dns":
       "DNS-Server im Heimnetz und die, die du einträgst, befragen (die gefragten Namen sind frei)",
+    "custoshome.right.network.listen":
+      "Fragen, welche Geräte im Heimnetz sich melden (mDNS, SSDP), und ihre UPnP-Beschreibung lesen",
   },
 } as const;
 
@@ -67,6 +75,8 @@ export interface NetworkApiOptions {
   readonly own?: () => string[];
   readonly fetch?: typeof fetch;
   readonly clock?: () => number;
+  /** For tests: where mDNS and SSDP questions go instead of the multicast groups. */
+  readonly listenTargets?: { mdns: ListenOptions["target"]; ssdp: ListenOptions["target"] };
 }
 
 const enc = new TextEncoder();
@@ -79,6 +89,8 @@ const reply = (status: number, body: unknown): ApiAnswer => ({
 export const DNS_PER_MINUTE = 60;
 export const DNS_PER_CALL = 50;
 export const TLS_PER_MINUTE = 30;
+/** mDNS and SSDP: at most 10 a minute per package, one at a time in all of CustosHome, 1 to 10 seconds each. */
+export const LISTEN_PER_MINUTE = 10;
 const TRANSPORTS: readonly Transport[] = ["udp", "tcp", "dot", "doh"];
 
 const str = (x: unknown, max = 255) =>
@@ -116,6 +128,8 @@ function serverOf(x: unknown): Server | null {
 export function networkApi(o: NetworkApiOptions) {
   const dnsLimit = new RateLimit(DNS_PER_MINUTE, 60_000, o.clock);
   const tlsLimit = new RateLimit(TLS_PER_MINUTE, 60_000, o.clock);
+  const listenLimit = new RateLimit(LISTEN_PER_MINUTE, 60_000, o.clock);
+  let listening = false;
 
   const fenceFor = async (packageId: string, names: "hosts" | "servers") => {
     const s = await o.settingsOf(packageId);
@@ -293,6 +307,54 @@ export function networkApi(o: NetworkApiOptions) {
         servers: allowed.length,
       });
       return reply(200, path === "/network/dns" ? results[0] : { name: names[0], type, results });
+    }
+    if (path === "/network/mdns" || path === "/network/ssdp") {
+      if (!rights.includes("network.listen"))
+        return reply(403, { error: "right network.listen missing" });
+      const seconds = body.seconds === undefined ? 3 : int(body.seconds, 1, 10);
+      const target = body.target === undefined ? "ssdp:all" : str(body.target, 200);
+      if (seconds === null || target === null || /[\r\n]/u.test(target))
+        return reply(400, { error: "seconds (1 to 10) or target not valid" });
+      if (listening) return reply(429, { error: "another search is running, try again shortly" });
+      if (!listenLimit.take(pkg))
+        return reply(429, { error: "too many searches, at most 10 a minute" });
+      const fence = await fenceFor(pkg, "hosts");
+      const action = path === "/network/mdns" ? "network.mdns" : "network.ssdp";
+      listening = true;
+      try {
+        const common = { ms: seconds * 1000, accept: (a: string) => fence.inside(a) };
+        if (path === "/network/mdns") {
+          const services = await browseMdns({
+            ...common,
+            ...(o.listenTargets?.mdns ? { target: o.listenTargets.mdns } : {}),
+          });
+          await logged(actor, action, fence.ranges.join(", "), "ok", {
+            seconds,
+            services: services.length,
+          });
+          return reply(200, { seconds, ranges: fence.ranges, services });
+        }
+        const devices = await searchSsdp({
+          ...common,
+          target_st: target,
+          ...(o.fetch ? { fetch: o.fetch } : {}),
+          ...(o.listenTargets?.ssdp ? { target: o.listenTargets.ssdp } : {}),
+        });
+        await logged(actor, action, fence.ranges.join(", "), "ok", {
+          seconds,
+          target,
+          devices: devices.length,
+        });
+        return reply(200, { seconds, target, ranges: fence.ranges, devices });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        await logged(actor, action, fence.ranges.join(", "), "failed", {
+          error: message.slice(0, 120),
+        });
+        return reply(502, { error: message });
+      } finally {
+        listening = false;
+      }
     }
     return reply(404, { error: "no such path" });
   };

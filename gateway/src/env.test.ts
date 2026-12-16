@@ -19,6 +19,11 @@ describe("environment variables (#37)", () => {
     expect(warned[0]).toContain("CUSTOSHOME_PUBLIC_URL");
   });
 
+  it("never takes a plain HOST, which many systems set for something else", () => {
+    expect(envSetting("HOST", { HOST: "nas" }, () => {})).toBeUndefined();
+    expect(envSetting("HOST", { CUSTOSHOME_HOST: "127.0.0.1" }, () => {})).toBe("127.0.0.1");
+  });
+
   it("counts empty as not set", () => {
     expect(envSetting("ADMIN_EMAIL", { CUSTOSHOME_ADMIN_EMAIL: "  " }, () => {})).toBeUndefined();
   });

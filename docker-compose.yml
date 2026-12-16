@@ -18,6 +18,10 @@ services:
     ports:
       # Only on this host: your reverse proxy forwards to it.
       - "127.0.0.1:3000:3000"
+    # The package network_discovery (mDNS, SSDP) hears devices only in the host's network. For it, delete the ports
+    # above and uncomment these lines; CUSTOSHOME_HOST keeps port 3000 on this host (docs/deploy.md).
+    # network_mode: host
+    # environment: [CUSTOSHOME_HOST=127.0.0.1]
     volumes:
       - custoshome-data:/data
       - /var/run/docker.sock:/var/run/docker.sock:ro

@@ -45,6 +45,10 @@ Der Container startet nur als Root, um seinem Benutzer ohne Rechte die Gruppe de
 2. Installiere in CustosHome das Paket `home_assistant` (wie bei Docker) und trag unter **Einstellungen** die Adresse ein, unter der CustosHome Home Assistant erreicht, zum Beispiel `http://192.168.1.20:8123` (in Docker klappt eine IP-Adresse besser als `homeassistant.local`), dazu das Token. Das Token wird versiegelt gespeichert.
 3. CustosHome verbindet sich und bietet die Werkzeuge von Home Assistant als `home_assistant.<gruppe>.<werkzeug>` an. Lesende Werkzeuge sind für einen neu zugelassenen KI-Assistenten offen; schaltende und ändernde bleiben verborgen, bis du sie unter **Berechtigungen** erlaubst, und dann fragt jeder Aufruf nach deiner Bestätigung. Das Status-Werkzeug `custoshome_gateway_status` sagt, ob die Verbindung steht.
 
+## Geräte im Heimnetz finden
+
+Das Paket **Netzwerksuche** (`network_discovery`) findet Geräte, die sich über mDNS (Bonjour) und SSDP (UPnP) melden: Hue-Bridges, Chromecasts, Drucker, SAT>IP-Server, den Router. Multicast verlässt ein Docker-Bridge-Netz nicht, in der Standardeinrichtung hört es also nichts. Dafür läuft CustosHome im Netz des Hosts: in `docker-compose.yml` `ports` löschen, `network_mode: host` einkommentieren und `CUSTOSHOME_HOST=127.0.0.1` setzen, damit Port 3000 nur von diesem Host aus erreichbar bleibt. Ein macvlan-Netz geht auch, mit einer eigenen Adresse im Heimnetz.
+
 ## Was die Compose-Datei tut
 
 | Einstellung                                        | Warum                                                                                              |
@@ -75,6 +79,7 @@ Keine ist Pflicht. Jede überschreibt nur; alle beginnen mit `CUSTOSHOME_`. Die 
 | `CUSTOSHOME_DOCKER_BRIDGE_PORT` | `2375`                                        | Port der Leseliste im Container                                                        |
 | `CUSTOSHOME_TRUST_PROXY`        | `auto`                                        | welche Proxys die Client-Adresse setzen dürfen (siehe basis-app)                       |
 | `CUSTOSHOME_PORT`               | `3000`                                        | Port im Container                                                                      |
+| `CUSTOSHOME_HOST`               | alle Adressen                                 | Adresse, auf der CustosHome lauscht; `127.0.0.1` bei `network_mode: host`              |
 | `CUSTOSHOME_DATA_DIR`           | `/data`                                       | Datenbank, Server-Schlüssel, Datei `RESCUE`                                            |
 
 Die öffentliche Adresse wird nicht bei jeder Anfrage aus dem Host-Header gelesen: Sie steht in den Anmelde-Antworten für claude.ai (OAuth), und ein gefälschter Header darf sie nicht ändern. Sie wird einmal auf der Einrichtungsseite bestätigt und gespeichert.
