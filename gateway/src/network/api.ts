@@ -8,7 +8,7 @@ import {
   type RecordType,
   type Transport,
 } from "./dns.ts";
-import { Fence, listOf, RateLimit } from "./fence.ts";
+import { Fence, hostOf, listOf, RateLimit } from "./fence.ts";
 import { browseMdns, searchSsdp, type ListenOptions } from "./listen.ts";
 import {
   addressesOf,
@@ -28,7 +28,8 @@ import { checkCertificate, DEFAULT_PORTS, PROTOCOLS, type TlsProtocol } from "./
  * install (`network.tls`, `network.dns`); targets must pass the fence of the package's own settings ("Allowed
  * ranges", and the names the owner lists). Every call is in the log with who, what and how many, never answers.
  *
- * - `POST /network/tls`          `{ host, port?, protocol? }` → the certificate check
+ * - `POST /network/tls`          `{ host, address?, port?, protocol? }` → the certificate check; `address` is where to
+ *                                 connect (a reverse proxy), `host` the name sent as SNI and checked
  * - `POST /network/dns`          `{ name, type?, server, transport?, port?, serverName? }` → one answer
  * - `POST /network/dns/compare`  `{ name, type?, servers: [{ server, transport?, … }] }` → one answer per server
  * - `POST /network/adblock`      `{ server, transport?, … }` → which known ad domains the server blocks, and how
@@ -88,6 +89,8 @@ export interface NetworkApiOptions {
   rightsOf(actor: Actor): Promise<readonly string[]>;
   /** The saved settings of the package that asks (`ranges`, `hosts`, `servers`). */
   settingsOf(packageId: string): Promise<Readonly<Record<string, unknown>>>;
+  /** The ranges other network packages name ("Allowed ranges"); used by a package whose own setting is empty. */
+  sharedRanges?(): Promise<readonly string[]>;
   /** For tests. */
   readonly resolve?: (host: string) => Promise<string[]>;
   readonly own?: () => string[];
@@ -112,6 +115,8 @@ export const LISTEN_PER_MINUTE = 10;
 /** Scans: at most 10 a minute per package, one at a time in all of CustosHome, 60 seconds each. */
 export const SCANS_PER_MINUTE = 10;
 const SCAN_MS = 60_000;
+/** A search or scan waits at most this long for the one before it, then says it is busy. */
+export const WAIT_MS = 30_000;
 const TRANSPORTS: readonly Transport[] = ["udp", "tcp", "dot", "doh"];
 
 const str = (x: unknown, max = 255) =>
@@ -124,17 +129,60 @@ interface Server {
   transport: Transport;
   port?: number;
   serverName?: string;
+  /** How the server as written was understood (a web page address …). */
+  note?: string;
+}
+
+/** The transport a scheme names: `tls://` is DNS over TLS, `https://` DNS over HTTPS. */
+const SCHEMES: Record<string, Transport> = {
+  udp: "udp",
+  tcp: "tcp",
+  tls: "dot",
+  dot: "dot",
+  https: "doh",
+};
+
+/**
+ * A server as the owner or the assistant writes it, made plain: `tls://dns.home.example` asks over DNS over TLS,
+ * `192.168.1.2:5353` on that port, and the address of a web page (`http://192.168.1.2:8085`, AdGuard Home's or
+ * Pi-hole's) means its host on port 53: the port of a web page is never the DNS port.
+ */
+export function plainServer(
+  server: string,
+  transport: Transport | undefined,
+): { server: string; transport: Transport; port?: number; note?: string } {
+  const s = server.trim();
+  const scheme = /^([a-z][a-z0-9+.-]*):\/\//iu.exec(s)?.[1]?.toLowerCase();
+  if (scheme === "https" && (transport === undefined || transport === "doh"))
+    return { server: s, transport: "doh" };
+  const host = hostOf(s);
+  const port = /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:\[[^\]]+\]|[^:/[\]]+):(\d{1,5})(?:[/?#]|$)/iu.exec(
+    s,
+  )?.[1];
+  if (scheme === "http" || scheme === "https")
+    return {
+      server: host,
+      transport: transport ?? "udp",
+      note: `${s} is the address of a web page; asked ${host} on the DNS port instead`,
+    };
+  return {
+    server: host,
+    transport: transport ?? (scheme ? SCHEMES[scheme] : undefined) ?? "udp",
+    ...(port ? { port: Number(port) } : {}),
+  };
 }
 
 function serverOf(x: unknown): Server | null {
   if (!x || typeof x !== "object") return null;
   const o = x as Record<string, unknown>;
-  const transport = (o.transport ?? "udp") as Transport;
-  if (!TRANSPORTS.includes(transport)) return null;
-  const server = str(o.server, 2000);
+  if (o.transport !== undefined && !TRANSPORTS.includes(o.transport as Transport)) return null;
+  const given = str(o.server, 2000);
+  if (!given) return null;
+  const plain = plainServer(given, o.transport as Transport | undefined);
+  const { server, transport } = plain;
   if (!server) return null;
   if (transport === "doh" && !server.startsWith("https://")) return null;
-  const port = o.port === undefined ? undefined : int(o.port, 1, 65535);
+  const port = o.port === undefined ? plain.port : int(o.port, 1, 65535);
   if (port === null) return null;
   const serverName = o.serverName === undefined ? undefined : str(o.serverName);
   if (serverName === null) return null;
@@ -143,26 +191,82 @@ function serverOf(x: unknown): Server | null {
     transport,
     ...(port !== undefined ? { port } : {}),
     ...(serverName ? { serverName } : {}),
+    ...(plain.note ? { note: plain.note } : {}),
   };
+}
+
+/**
+ * An OpenSSL error said plainly. Alert 112 (unrecognized name): the server, often a reverse proxy, serves no site
+ * for the name sent as SNI, or got none because the host was an address.
+ */
+export function plainTlsError(message: string, host: string): string {
+  if (/unrecognized name|alert number 112/iu.test(message))
+    return /^[\d.:[\]]+$/u.test(host)
+      ? "the server wants a name (SNI) and an address sends none: name the host it serves and give the address apart"
+      : `the server serves no site for ${host} (TLS alert 112, unrecognized name)`;
+  const alert = /alert number (\d+)/u.exec(message);
+  const reason = /:([a-z0-9 ]+):[^:]*:\d+:SSL alert/iu.exec(message)?.[1];
+  if (alert)
+    return `the server ended the handshake (TLS alert ${alert[1]}${reason ? `, ${reason}` : ""})`;
+  return message.trim();
 }
 
 export function networkApi(o: NetworkApiOptions) {
   const dnsLimit = new RateLimit(DNS_PER_MINUTE, 60_000, o.clock);
   const tlsLimit = new RateLimit(TLS_PER_MINUTE, 60_000, o.clock);
   const listenLimit = new RateLimit(LISTEN_PER_MINUTE, 60_000, o.clock);
-  let listening = false;
   const scanLimit = new RateLimit(SCANS_PER_MINUTE, 60_000, o.clock);
-  let scanning = false;
 
   const fenceFor = async (packageId: string, names: "hosts" | "servers") => {
     const s = await o.settingsOf(packageId);
+    const own = listOf(s.ranges);
     return new Fence({
-      ranges: listOf(s.ranges),
+      ranges: own,
+      ...(own.length === 0 && o.sharedRanges ? { shared: await o.sharedRanges() } : {}),
       names: listOf(s[names]),
       ...(o.resolve ? { resolve: o.resolve } : {}),
       ...(o.own ? { own: o.own } : {}),
     });
   };
+
+  /** What a refusal tells about the fence: its ranges, where they come from, and entries not taken. */
+  const about = (fence: Fence) => ({
+    ranges: fence.ranges,
+    from: fence.from,
+    ...(fence.refused.length ? { refused: fence.refused } : {}),
+  });
+
+  /**
+   * One search (mDNS, SSDP) or one scan at a time in all of CustosHome: the next one waits for the one before, at
+   * most `WAIT_MS`, instead of failing at once.
+   */
+  const queue = () => {
+    let tail: Promise<void> = Promise.resolve();
+    return async <T>(work: () => Promise<T>): Promise<T | "busy"> => {
+      const before = tail;
+      let done!: () => void;
+      const mine = new Promise<void>((r) => (done = r));
+      tail = before.then(() => mine);
+      let timer: NodeJS.Timeout | undefined;
+      const waited = await Promise.race([
+        before.then(() => true),
+        new Promise<false>((r) => (timer = setTimeout(() => r(false), WAIT_MS))),
+      ]);
+      clearTimeout(timer);
+      if (!waited) {
+        // Give up the place: the one after waits only for the one before.
+        void before.then(done);
+        return "busy";
+      }
+      try {
+        return await work();
+      } finally {
+        done();
+      }
+    };
+  };
+  const listenQueue = queue();
+  const scanQueue = queue();
 
   const logged = (
     actor: Actor,
@@ -215,18 +319,22 @@ export function networkApi(o: NetworkApiOptions) {
       if (!rights.includes("network.tls"))
         return reply(403, { error: "right network.tls missing" });
       const host = str(body.host);
+      const via = body.address === undefined ? undefined : str(body.address);
       const protocol = (body.protocol ?? "https") as TlsProtocol;
       const port = body.port === undefined ? DEFAULT_PORTS[protocol] : int(body.port, 1, 65535);
-      if (!host || !PROTOCOLS.includes(protocol) || port === null)
-        return reply(400, { error: "host, port or protocol not valid" });
+      if (!host || via === null || !PROTOCOLS.includes(protocol) || port === null)
+        return reply(400, { error: "host, address, port or protocol not valid" });
       const fence = await fenceFor(pkg, "hosts");
-      const f = await fence.check(host);
+      // With an address (a reverse proxy in the home network), that address must pass the fence; the host is then
+      // only the name sent as SNI and checked against the certificate, wherever it resolves.
+      const f = await fence.check(via ? hostOf(via) : host);
       if (!f.ok) {
         await logged(actor, "network.tls", host, "refused", { port, protocol, reason: f.reason });
         return reply(403, {
           error: "outside the allowed ranges",
           reason: f.reason,
-          ranges: fence.ranges,
+          ...(via ? { address: via } : {}),
+          ...about(fence),
         });
       }
       if (!tlsLimit.take(pkg)) return reply(429, { error: "too many checks, at most 30 a minute" });
@@ -241,7 +349,7 @@ export function networkApi(o: NetworkApiOptions) {
           protocol,
           error: message.slice(0, 120),
         });
-        return reply(502, { error: message });
+        return reply(502, { error: plainTlsError(message, host) });
       }
     }
 
@@ -276,7 +384,7 @@ export function networkApi(o: NetworkApiOptions) {
             error: "server outside the allowed ranges",
             server: s.server,
             reason: a.reason,
-            ranges: fence.ranges,
+            ...about(fence),
           });
         }
         allowed.push({ s, address: a.address });
@@ -289,6 +397,7 @@ export function networkApi(o: NetworkApiOptions) {
           return {
             server: s.server,
             transport: s.transport,
+            ...(s.note ? { note: s.note } : {}),
             name,
             ...(await askAt(name, type, s, address)),
           };
@@ -296,6 +405,7 @@ export function networkApi(o: NetworkApiOptions) {
           return {
             server: s.server,
             transport: s.transport,
+            ...(s.note ? { note: s.note } : {}),
             name,
             error: error instanceof Error ? error.message : String(error),
           };
@@ -338,46 +448,47 @@ export function networkApi(o: NetworkApiOptions) {
       const target = body.target === undefined ? "ssdp:all" : str(body.target, 200);
       if (seconds === null || target === null || /[\r\n]/u.test(target))
         return reply(400, { error: "seconds (1 to 10) or target not valid" });
-      if (listening) return reply(429, { error: "another search is running, try again shortly" });
       if (!listenLimit.take(pkg))
         return reply(429, { error: "too many searches, at most 10 a minute" });
       const fence = await fenceFor(pkg, "hosts");
       const action = path === "/network/mdns" ? "network.mdns" : "network.ssdp";
-      listening = true;
-      try {
-        const common = { ms: seconds * 1000, accept: (a: string) => fence.inside(a) };
-        if (path === "/network/mdns") {
-          const services = await browseMdns({
+      const answer = await listenQueue(async () => {
+        try {
+          const common = { ms: seconds * 1000, accept: (a: string) => fence.inside(a) };
+          if (path === "/network/mdns") {
+            const services = await browseMdns({
+              ...common,
+              ...(o.listenTargets?.mdns ? { target: o.listenTargets.mdns } : {}),
+            });
+            await logged(actor, action, fence.ranges.join(", "), "ok", {
+              seconds,
+              services: services.length,
+            });
+            return reply(200, { seconds, ...about(fence), services });
+          }
+          const devices = await searchSsdp({
             ...common,
-            ...(o.listenTargets?.mdns ? { target: o.listenTargets.mdns } : {}),
+            target_st: target,
+            ...(o.fetch ? { fetch: o.fetch } : {}),
+            ...(o.listenTargets?.ssdp ? { target: o.listenTargets.ssdp } : {}),
           });
           await logged(actor, action, fence.ranges.join(", "), "ok", {
             seconds,
-            services: services.length,
+            target,
+            devices: devices.length,
           });
-          return reply(200, { seconds, ranges: fence.ranges, services });
+          return reply(200, { seconds, target, ...about(fence), devices });
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          await logged(actor, action, fence.ranges.join(", "), "failed", {
+            error: message.slice(0, 120),
+          });
+          return reply(502, { error: message });
         }
-        const devices = await searchSsdp({
-          ...common,
-          target_st: target,
-          ...(o.fetch ? { fetch: o.fetch } : {}),
-          ...(o.listenTargets?.ssdp ? { target: o.listenTargets.ssdp } : {}),
-        });
-        await logged(actor, action, fence.ranges.join(", "), "ok", {
-          seconds,
-          target,
-          devices: devices.length,
-        });
-        return reply(200, { seconds, target, ranges: fence.ranges, devices });
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        await logged(actor, action, fence.ranges.join(", "), "failed", {
-          error: message.slice(0, 120),
-        });
-        return reply(502, { error: message });
-      } finally {
-        listening = false;
-      }
+      });
+      return answer === "busy"
+        ? reply(429, { error: "another search is still running, try again shortly" })
+        : answer;
     }
     if (path === "/network/ping" || path === "/network/ports" || path === "/network/http") {
       if (!rights.includes("network.scan"))
@@ -410,7 +521,7 @@ export function networkApi(o: NetworkApiOptions) {
           return reply(403, {
             error: "outside the allowed ranges",
             outside: outside.slice(0, 5),
-            ranges: fence.ranges,
+            ...about(fence),
           });
         }
       } else {
@@ -436,61 +547,65 @@ export function networkApi(o: NetworkApiOptions) {
           return reply(403, {
             error: "outside the allowed ranges",
             reason: f.ok ? "outside" : f.reason,
-            ranges: fence.ranges,
+            ...about(fence),
           });
         }
         addresses = [f.addresses[0]!];
       }
-      if (scanning) return reply(429, { error: "another scan is running, try again shortly" });
       if (!scanLimit.take(pkg)) return reply(429, { error: "too many scans, at most 10 a minute" });
-      scanning = true;
-      const started = Date.now();
       const target = path === "/network/ping" ? str(body.targets, 2000)! : host;
-      try {
-        const work = (async () => {
-          if (path === "/network/ping") {
-            const hosts = await knockHosts(addresses, portList);
-            const up = hosts.filter((h) => h.up);
-            await logged(actor, action, target, "ok", {
-              addresses: addresses.length,
-              ports: portList.length,
-              up: up.length,
+      const answer = await scanQueue(async () => {
+        const started = Date.now();
+        try {
+          const work = (async () => {
+            if (path === "/network/ping") {
+              const hosts = await knockHosts(addresses, portList);
+              const up = hosts.filter((h) => h.up);
+              await logged(actor, action, target, "ok", {
+                addresses: addresses.length,
+                ports: portList.length,
+                up: up.length,
+              });
+              return { targets: target, ports: portList, checked: addresses.length, up };
+            }
+            if (path === "/network/ports") {
+              const states = await checkPorts(addresses[0]!, portList);
+              const open = states.filter((x) => x.state === "open");
+              await logged(actor, action, host, "ok", {
+                ports: portList.length,
+                open: open.length,
+              });
+              return { host, address: addresses[0], checked: portList.length, ports: states };
+            }
+            const tls = body.tls === true;
+            const identity = await identifyHttp({
+              host,
+              address: addresses[0]!,
+              port: portList[0]!,
+              tls,
             });
-            return { targets: target, ports: portList, checked: addresses.length, up };
-          }
-          if (path === "/network/ports") {
-            const states = await checkPorts(addresses[0]!, portList);
-            const open = states.filter((x) => x.state === "open");
-            await logged(actor, action, host, "ok", { ports: portList.length, open: open.length });
-            return { host, address: addresses[0], checked: portList.length, ports: states };
-          }
-          const tls = body.tls === true;
-          const identity = await identifyHttp({
-            host,
-            address: addresses[0]!,
-            port: portList[0]!,
-            tls,
-          });
-          await logged(actor, action, host, "ok", { port: portList[0], tls });
-          return { host, address: addresses[0], port: portList[0], ...identity };
-        })();
-        const answer = await Promise.race([
-          work,
-          new Promise<never>((_, reject) =>
-            setTimeout(
-              () => reject(new Error("the scan took longer than 60 seconds")),
-              SCAN_MS,
-            ).unref(),
-          ),
-        ]);
-        return reply(200, { ...answer, ms: Date.now() - started });
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        await logged(actor, action, target, "failed", { error: message.slice(0, 120) });
-        return reply(502, { error: message });
-      } finally {
-        scanning = false;
-      }
+            await logged(actor, action, host, "ok", { port: portList[0], tls });
+            return { host, address: addresses[0], port: portList[0], ...identity };
+          })();
+          const answer = await Promise.race([
+            work,
+            new Promise<never>((_, reject) =>
+              setTimeout(
+                () => reject(new Error("the scan took longer than 60 seconds")),
+                SCAN_MS,
+              ).unref(),
+            ),
+          ]);
+          return reply(200, { ...answer, ms: Date.now() - started });
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          await logged(actor, action, target, "failed", { error: message.slice(0, 120) });
+          return reply(502, { error: message });
+        }
+      });
+      return answer === "busy"
+        ? reply(429, { error: "another scan is still running, try again shortly" })
+        : answer;
     }
     return reply(404, { error: "no such path" });
   };
