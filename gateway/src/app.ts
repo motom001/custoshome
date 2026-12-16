@@ -1,3 +1,4 @@
+import { suggestionsTool } from "./suggestions.ts";
 import {
   Accounts,
   ApiKeys,
@@ -201,6 +202,8 @@ export function createGateway(options: {
     ...(options.logger ? { logger: options.logger } : {}),
     ...(options.fetch ? { fetch: options.fetch } : {}),
   });
+  // The page "Found" for the assistant (#107): it recommends packages, the admin installs them.
+  tools.add(suggestionsTool(packages.discovery));
   // "Web interface from the local network only" (basis-app #301): the admin switches it on the users page; AI
   // assistants keep reaching /mcp and OAuth from outside.
   const webAccess = new WebAccess(store.settings, log);
