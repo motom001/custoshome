@@ -11,9 +11,17 @@ import { join } from "node:path";
 import { createServer as createTlsServer, TLSSocket } from "node:tls";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Account, Actor, AuditLog, LogInput } from "@basis-app/server";
-import { networkApi } from "./api.ts";
+import { networkApi, plainServer, plainTlsError } from "./api.ts";
 import { ask, blockedHow, decodeAnswer, encodeQuery } from "./dns.ts";
-import { Fence, hostOf, isPrivate, isPrivateRange, listOf, RateLimit } from "./fence.ts";
+import {
+  Fence,
+  hostOf,
+  isPrivate,
+  isPrivateRange,
+  listOf,
+  rangeProblem,
+  RateLimit,
+} from "./fence.ts";
 import { checkCertificate } from "./tls.ts";
 
 /** The network tools' API (ADR 0002, step 2). Made-up names and addresses; servers run on 127.0.0.1 in the test. */
@@ -73,6 +81,55 @@ describe("fence", () => {
     expect(hostOf("fd00::1")).toBe("fd00::1");
     // Empty setting: the networks CustosHome is in.
     expect(new Fence({ own: () => ["10.1.0.0/16"] }).ranges).toEqual(["10.1.0.0/16"]);
+  });
+
+  it("refuses a range wider than its private block, says what was meant, and never reaches public addresses", async () => {
+    expect(isPrivateRange("192.168.0.0/8")).toBe(false);
+    expect(isPrivateRange("172.16.0.0/8")).toBe(false);
+    expect(isPrivateRange("172.16.0.0/12")).toBe(true);
+    expect(isPrivateRange("10.0.0.0/8")).toBe(true);
+    expect(isPrivateRange("192.168.0.0/16")).toBe(true);
+    expect(isPrivateRange("fd00::/8")).toBe(true);
+    expect(rangeProblem("192.168.0.0/8")).toEqual({
+      range: "192.168.0.0/8",
+      problem: "wider than the private block 192.168.0.0/16",
+      meant: "192.168.0.0/16",
+    });
+    expect(rangeProblem("8.8.8.0/24")).toMatchObject({ problem: "not a private range" });
+    expect(rangeProblem("192.168.1.0")).toMatchObject({
+      problem: expect.stringMatching(/no range/u),
+    });
+    expect(rangeProblem("192.168.10.0/24")).toBeNull();
+    const fence = new Fence({
+      ranges: ["192.168.0.0/8"],
+      own: () => ["192.168.11.0/24"],
+      resolve: async () => [],
+    });
+    expect(fence.ranges).toEqual(["192.168.11.0/24"]);
+    expect(fence.from).toBe("own");
+    expect(fence.refused).toHaveLength(1);
+    expect(fence.inside("192.0.2.1")).toBe(false);
+  });
+
+  it("uses the ranges other network packages name when its own setting is empty", () => {
+    const shared = new Fence({
+      shared: ["192.168.10.0/24", "192.168.21.0/24"],
+      own: () => ["192.168.11.0/24"],
+    });
+    expect(shared.ranges).toEqual(["192.168.10.0/24", "192.168.21.0/24"]);
+    expect(shared.from).toBe("shared");
+    expect(shared.inside("192.168.21.35")).toBe(true);
+    const ownSetting = new Fence({ ranges: ["192.168.11.0/24"], shared: ["192.168.10.0/24"] });
+    expect(ownSetting.ranges).toEqual(["192.168.11.0/24"]);
+    expect(ownSetting.from).toBe("setting");
+  });
+
+  it("lists every name below a domain with a wildcard", () => {
+    const fence = new Fence({ names: ["*.home.example"], own: () => [] });
+    expect(fence.listed("nas.home.example")).toBe(true);
+    expect(fence.listed("a.b.home.example")).toBe(true);
+    expect(fence.listed("home.example")).toBe(false);
+    expect(fence.listed("nas.home.example.evil.example")).toBe(false);
   });
 
   it("counts uses per package in a window", () => {
@@ -192,6 +249,42 @@ describe("dns", () => {
       fetch: fetcher,
     });
     expect(a.answers[0]!.data).toBe("192.168.1.30");
+  });
+
+  it("makes a server as written plain: schemes, ports and the address of a web page", () => {
+    expect(plainServer("192.168.1.2", undefined)).toEqual({
+      server: "192.168.1.2",
+      transport: "udp",
+    });
+    expect(plainServer("http://192.168.1.2:8085", undefined)).toMatchObject({
+      server: "192.168.1.2",
+      transport: "udp",
+      note: expect.stringMatching(/web page/u),
+    });
+    expect(plainServer("http://192.168.1.2:8085", undefined).port).toBeUndefined();
+    expect(plainServer("https://dns.home.example/dns-query", undefined)).toEqual({
+      server: "https://dns.home.example/dns-query",
+      transport: "doh",
+    });
+    expect(plainServer("https://adguard.home.example", "udp")).toMatchObject({
+      server: "adguard.home.example",
+      transport: "udp",
+    });
+    expect(plainServer("tls://dns.home.example", undefined)).toEqual({
+      server: "dns.home.example",
+      transport: "dot",
+    });
+    expect(plainServer("192.168.1.2:5353", undefined)).toEqual({
+      server: "192.168.1.2",
+      transport: "udp",
+      port: 5353,
+    });
+    expect(plainServer("[fd00::53]:53", "tcp")).toEqual({
+      server: "fd00::53",
+      transport: "tcp",
+      port: 53,
+    });
+    expect(plainServer("fd00::53", undefined)).toEqual({ server: "fd00::53", transport: "udp" });
   });
 
   it("tells a blocked answer from one that is not", () => {
@@ -334,6 +427,78 @@ describe("tls", () => {
     });
     expect(c.names).toEqual(["nas.home.example"]);
     expect(said).toEqual(["EHLO custoshome.invalid", "STARTTLS"]);
+  });
+
+  it("says plainly why a server ended the handshake", () => {
+    const openssl =
+      "C0CB2AD2157F0000:error:0A000458:SSL routines:ssl3_read_bytes:tlsv1 unrecognized name:../deps/openssl/openssl/ssl/record/rec_layer_s3.c:918:SSL alert number 112\n";
+    expect(plainTlsError(openssl, "home.example")).toBe(
+      "the server serves no site for home.example (TLS alert 112, unrecognized name)",
+    );
+    expect(plainTlsError(openssl, "192.168.1.2")).toMatch(/address sends none/u);
+    expect(
+      plainTlsError(
+        "x:error:0A000410:SSL routines:ssl3_read_bytes:sslv3 alert handshake failure:y.c:1:SSL alert number 40",
+        "a.example",
+      ),
+    ).toBe("the server ended the handshake (TLS alert 40, sslv3 alert handshake failure)");
+    expect(plainTlsError("timeout", "a.example")).toBe("timeout");
+  });
+
+  it("connects to the address given and sends the host as SNI, even when the host resolves outside", async () => {
+    let sni: string | undefined;
+    const port = await listen(
+      createTlsServer({ key, cert, SNICallback: (name, cb) => ((sni = name), cb(null)) }, (s) =>
+        s.end(),
+      ),
+    );
+    const lines: Omit<LogInput, "at">[] = [];
+    const log = { record: async (l: Omit<LogInput, "at">) => lines.push(l) } as unknown as AuditLog;
+    const api = networkApi({
+      log,
+      rightsOf: async () => ["network.tls"],
+      settingsOf: async () => ({ ranges: "192.168.1.0/24", hosts: "" }),
+      resolve: async (h) => (h === "nas.home.example" ? ["203.0.113.7"] : []),
+      own: () => [],
+    });
+    const actor: Actor = {
+      account: { id: "svc-tls" } as unknown as Account,
+      via: "service",
+      viaId: "tls_check",
+    };
+    const call = async (body: unknown) => {
+      const a = (await api(actor, { method: "POST", path: "/network/tls", body }))!;
+      return {
+        status: a.status,
+        body: JSON.parse(new TextDecoder().decode(a.body)) as Record<string, unknown>,
+      };
+    };
+    // The name alone resolves to a public address: refused, with where the ranges come from.
+    expect(await call({ host: "nas.home.example", port })).toMatchObject({
+      status: 403,
+      body: { reason: "outside", ranges: ["192.168.1.0/24"], from: "setting" },
+    });
+    // An address outside the ranges is refused too.
+    expect((await call({ host: "nas.home.example", address: "203.0.113.7", port })).status).toBe(
+      403,
+    );
+    // 127.0.0.1 stands in for the reverse proxy; for the test it is put inside the fence.
+    const inside = networkApi({
+      log,
+      rightsOf: async () => ["network.tls"],
+      settingsOf: async () => ({ ranges: "", hosts: "127.0.0.1" }),
+      resolve: async () => ["203.0.113.7"],
+      own: () => [],
+    });
+    const a = (await inside(actor, {
+      method: "POST",
+      path: "/network/tls",
+      body: { host: "nas.home.example", address: "127.0.0.1", port, protocol: "tls" },
+    }))!;
+    const check = JSON.parse(new TextDecoder().decode(a.body)) as Record<string, unknown>;
+    expect(a.status).toBe(200);
+    expect(check).toMatchObject({ host: "nas.home.example", address: "127.0.0.1", nameFits: true });
+    expect(sni).toBe("nas.home.example");
   });
 
   it("says when a server refuses STARTTLS", async () => {

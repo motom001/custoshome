@@ -247,6 +247,12 @@ describe("mDNS and SSDP", () => {
     expect(searches.at(-1)).toContain("ST: upnp:rootdevice");
     expect(lines.at(-1)).toMatchObject({ action: "network.ssdp", details: { devices: 2 } });
     expect(JSON.stringify(lines)).not.toContain("Hue Bridge");
+    // Two searches at once: the second waits for the first instead of failing.
+    const both = await Promise.all([
+      call("/network/mdns", { seconds: 1 }),
+      call("/network/ssdp", { seconds: 1 }),
+    ]);
+    expect(both.map((b) => b.status)).toEqual([200, 200]);
     // A range of its own that leaves the responders out: nothing comes through.
     ranges = "192.168.1.0/24";
     expect(((await call("/network/mdns", { seconds: 1 })).body.services as unknown[]).length).toBe(

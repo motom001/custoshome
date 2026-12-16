@@ -42,11 +42,51 @@ export function parseRange(text: string): { net: string; bits: number; v: 4 | 6 
   return { net: m[1]!, bits, v: v as 4 | 6 };
 }
 
-/** A private range: its first address is private, and it is no wider than the private block it lies in. */
+const PRIVATE_BLOCKS = [...PRIVATE_V4, ...PRIVATE_V6].map((c) => parseRange(c)!);
+
+/** The first address of an IPv4 range, with the host bits cleared. */
+function v4Base(net: string, bits: number): string {
+  const n = net.split(".").reduce((x, p) => (x << 8) + Number(p), 0) >>> 0;
+  const mask = bits === 0 ? 0 : (0xffffffff << (32 - bits)) >>> 0;
+  const base = (n & mask) >>> 0;
+  return [24, 16, 8, 0].map((s) => (base >>> s) & 255).join(".");
+}
+
+/** The private block (`192.168.0.0/16` …) an address lies in. */
+function blockOf(ip: string) {
+  return PRIVATE_BLOCKS.find((b) => {
+    const one = new BlockList();
+    one.addSubnet(b.net, b.bits, b.v === 4 ? "ipv4" : "ipv6");
+    return one.check(ip, b.v === 4 ? "ipv4" : "ipv6");
+  });
+}
+
+/**
+ * A private range: it lies wholly in one private block, so it is no wider than that block (192.168.0.0/8 would
+ * reach 192.0.0.0 to 192.255.255.255, public addresses among them).
+ */
 export function isPrivateRange(text: string): boolean {
   const r = parseRange(text);
   if (!r || !isPrivate(r.net)) return false;
-  return r.v === 4 ? r.bits >= 8 : r.bits >= 7;
+  const block = blockOf(r.net);
+  return !!block && r.bits >= block.bits;
+}
+
+/**
+ * Why an entry of "Allowed ranges" is not taken, and what was likely meant: `192.168.0.0/8` → the block
+ * `192.168.0.0/16`; `8.8.8.0/24` → public. Null when the entry is a private range.
+ */
+export function rangeProblem(
+  text: string,
+): { range: string; problem: string; meant?: string } | null {
+  if (isPrivateRange(text)) return null;
+  const range = text.trim();
+  const r = parseRange(range);
+  if (!r) return { range, problem: "no range (write it like 192.168.1.0/24)" };
+  const block = isPrivate(r.net) ? blockOf(r.net) : undefined;
+  if (!block) return { range, problem: "not a private range" };
+  const meant = `${block.v === 4 ? v4Base(block.net, block.bits) : block.net}/${block.bits}`;
+  return { range, problem: `wider than the private block ${meant}`, meant };
 }
 
 /** The private IPv4 networks of this machine's interfaces, as ranges (the container's or the host's). */
@@ -95,6 +135,8 @@ export function hostOf(entry: string): string {
 export interface FenceOptions {
   /** The setting "Allowed ranges"; empty: `ownRanges()`. */
   readonly ranges?: readonly string[];
+  /** Used when `ranges` is empty, before `own`: the ranges other network packages of this CustosHome name. */
+  readonly shared?: readonly string[];
   /** Names (or addresses) the owner allows besides the ranges. */
   readonly names?: readonly string[];
   /** For tests: how a name becomes addresses. */
@@ -109,13 +151,24 @@ export type FenceAnswer =
 
 export class Fence {
   readonly ranges: string[];
+  /** Entries of the setting that were not taken, with why and what was likely meant. */
+  readonly refused: { range: string; problem: string; meant?: string }[];
+  /** Where the ranges come from: the package's setting, another network package's, or CustosHome's own networks. */
+  readonly from: "setting" | "shared" | "own";
   private readonly names: Set<string>;
   private readonly list = new BlockList();
   private readonly resolve: (host: string) => Promise<string[]>;
 
   constructor(options: FenceOptions = {}) {
     const given = (options.ranges ?? []).filter(isPrivateRange);
-    this.ranges = given.length ? given : (options.own ?? ownRanges)();
+    this.refused = (options.ranges ?? []).map(rangeProblem).filter((p) => p !== null);
+    const shared = (options.shared ?? []).filter(isPrivateRange);
+    this.from = given.length ? "setting" : shared.length ? "shared" : "own";
+    this.ranges = given.length
+      ? given
+      : shared.length
+        ? [...new Set(shared)]
+        : (options.own ?? ownRanges)();
     for (const c of this.ranges) {
       const r = parseRange(c);
       if (r) this.list.addSubnet(r.net, r.bits, r.v === 4 ? "ipv4" : "ipv6");
@@ -128,9 +181,13 @@ export class Fence {
       (async (host) => (await lookup(host, { all: true, verbatim: true })).map((a) => a.address));
   }
 
-  /** The name or address is listed by the owner. */
+  /** The name or address is listed by the owner; `*.home.example` lists every name below home.example. */
   listed(host: string): boolean {
-    return this.names.has(host.toLowerCase()) || this.names.has(hostOf(host));
+    const h = hostOf(host);
+    if (this.names.has(host.toLowerCase()) || this.names.has(h)) return true;
+    for (let at = h.indexOf("."); at > 0; at = h.indexOf(".", at + 1))
+      if (this.names.has(`*${h.slice(at)}`)) return true;
+    return false;
   }
 
   /** An address inside the allowed ranges. */
