@@ -58,7 +58,7 @@ export interface DnsAnswer {
 }
 
 /** A name as labels; throws when it is no valid name. */
-function encodeName(name: string): Buffer {
+export function encodeName(name: string): Buffer {
   const clean = name.replace(/\.$/u, "");
   if (clean.length > 253) throw new Error("name too long");
   const parts: Buffer[] = [];
@@ -85,7 +85,7 @@ export function encodeQuery(id: number, name: string, type: RecordType): Buffer 
   return Buffer.concat([head, encodeName(name), q, opt]);
 }
 
-function readName(buf: Buffer, start: number): { name: string; end: number } {
+export function readName(buf: Buffer, start: number): { name: string; end: number } {
   const labels: string[] = [];
   let at = start;
   let end = -1;
@@ -118,7 +118,7 @@ function ipv6(b: Buffer): string {
   return runs[0] ? s.replace(runs[0][0], "::") : s;
 }
 
-function rdata(buf: Buffer, type: number, at: number, len: number): string {
+export function rdata(buf: Buffer, type: number, at: number, len: number): string {
   const d = buf.subarray(at, at + len);
   switch (type) {
     case TYPES.A:
@@ -189,6 +189,38 @@ export function decodeAnswer(buf: Buffer, id: number): Omit<DnsAnswer, "ms"> {
     truncated: (flags & 0x0200) !== 0,
     answers,
   };
+}
+
+/**
+ * Every record of a message, answers, authority and additional alike, without checking id or flags: mDNS answers
+ * carry what belongs together (PTR, SRV, TXT, A) across the sections. `cls` without the cache-flush bit.
+ */
+export function decodeRecords(buf: Buffer): (DnsRecord & { cls: number })[] {
+  if (buf.length < 12) throw new Error("message too short");
+  const qd = buf.readUInt16BE(4);
+  const total = buf.readUInt16BE(6) + buf.readUInt16BE(8) + buf.readUInt16BE(10);
+  let at = 12;
+  for (let i = 0; i < qd; i++) at = readName(buf, at).end + 4;
+  const out: (DnsRecord & { cls: number })[] = [];
+  for (let i = 0; i < total && i < 200; i++) {
+    const n = readName(buf, at);
+    const type = buf.readUInt16BE(n.end);
+    const cls = buf.readUInt16BE(n.end + 2) & 0x7fff;
+    const ttl = buf.readUInt32BE(n.end + 4);
+    const len = buf.readUInt16BE(n.end + 8);
+    const start = n.end + 10;
+    if (start + len > buf.length) throw new Error("record runs past the message");
+    if (type !== 41)
+      out.push({
+        name: n.name,
+        type: TYPE_NAMES.get(type) ?? String(type),
+        cls,
+        ttl,
+        data: rdata(buf, type, start, len),
+      });
+    at = start + len;
+  }
+  return out;
 }
 
 const withTimeout = <T>(

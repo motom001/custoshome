@@ -25,6 +25,8 @@ import { setupHandler } from "./setup.ts";
  *                           Without it, the setup page of the first start asks for it and keeps it.
  *   CUSTOSHOME_ADMIN_EMAIL  the admin's address for the first start; without it, the setup page asks for it
  *   CUSTOSHOME_PORT         default 3000
+ *   CUSTOSHOME_HOST         the address to listen on; default all. 127.0.0.1 with `network_mode: host`, so that only
+ *                           the reverse proxy on the same host reaches it.
  *   CUSTOSHOME_DATA_DIR     default ./.custoshome-data
  *   CUSTOSHOME_TRUST_PROXY  default auto (see @basis-app/server)
  *   CUSTOSHOME_SITE_DIR     the built Workbench page; default ../web/dist
@@ -38,6 +40,7 @@ const PUBLIC_URL_KEY = "custoshome.publicUrl";
 const DEFAULT_SOCKET = "/var/run/docker.sock";
 
 const port = Number(envSetting("PORT") ?? 3000);
+const host = envSetting("HOST");
 const dir = envSetting("DATA_DIR") ?? ".custoshome-data";
 const { trust, error } = parseTrust(envSetting("TRUST_PROXY"));
 if (error) console.warn(error);
@@ -48,7 +51,7 @@ const startup = new Startup({
   steps: [{ key: "prepare" }, { key: "database" }, { key: "services" }],
   onError: (e, step) => console.error(`Start stopped in step ${step}:`, e),
 });
-const early = await listenEarly(startup, { port, trust });
+const early = await listenEarly(startup, { port, trust, ...(host ? { host } : {}) });
 console.log(`Start page on http://localhost:${early.port}`);
 
 startup.step("prepare");
