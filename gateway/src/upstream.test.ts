@@ -8,7 +8,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { type Gateway, createGateway } from "./app.ts";
-import { checkUpstream, localName, snake } from "./upstream.ts";
+import { checkUpstream, localName, signInFrom, snake } from "./upstream.ts";
 
 const TOKEN = "demo-token-for-tests";
 const enc = (s: string) => new Uint8Array(Buffer.from(s));
@@ -63,7 +63,7 @@ dependencies: {}
 contents:
   mcpUpstream: contents/upstream.yaml
 settings:
-  - { key: url, name: Address, type: address, required: true }
+  - { key: url, name: Address, type: address }
   - { key: token, name: Long-lived access token, type: secret, required: true }
 `;
 const UPSTREAM = `address: url
@@ -182,6 +182,72 @@ describe("passing an MCP server through (Home Assistant)", () => {
     expect(gateway.tools.list().map((t) => t.name)).toEqual(["custoshome.gateway.status"]);
     expect(gateway.packages.upstreams.list()).toEqual([]);
   });
+
+  it("tests the connection at the MCP server, and names why it does not stand", async () => {
+    await install();
+    expect(await gateway.packages.upstreams.check("docker")).toBeNull();
+    expect(await gateway.packages.upstreams.check("home_assistant")).toMatchObject({
+      ok: false,
+      tool: "tools/list",
+      error: "the address or the key is missing",
+    });
+    await gateway.packages.manager.saveSettings(
+      "home_assistant",
+      { url: address, token: "wrong" },
+      admin,
+    );
+    expect(await gateway.packages.upstreams.check("home_assistant")).toMatchObject({
+      ok: false,
+      error: "the key was not accepted (401)",
+    });
+    await gateway.packages.manager.saveSettings(
+      "home_assistant",
+      { url: "http://127.0.0.1:1", token: TOKEN },
+      admin,
+    );
+    expect((await gateway.packages.upstreams.check("home_assistant"))?.error).toMatch(
+      /^nobody answers at this address|^not reachable/u,
+    );
+    await gateway.packages.manager.saveSettings(
+      "home_assistant",
+      { url: address, token: TOKEN },
+      admin,
+    );
+    expect(await gateway.packages.upstreams.check("home_assistant")).toMatchObject({
+      ok: true,
+      tool: "tools/list",
+    });
+  });
+
+  it("takes key and address from the pasted configuration block of the upstream app", async () => {
+    await install();
+    const block = JSON.stringify(
+      {
+        mcpServers: {
+          home: {
+            type: "http",
+            url: `${address}/api/mcp`,
+            headers: { Authorization: `Bearer ${TOKEN}` },
+          },
+        },
+      },
+      null,
+      2,
+    );
+    // No address of its own: the one in the block is used.
+    await gateway.packages.manager.saveSettings("home_assistant", { token: block }, admin);
+    expect(await gateway.packages.upstreams.check("home_assistant")).toMatchObject({ ok: true });
+    expect(gateway.tools.list().filter((t) => t.name.startsWith("home_assistant."))).toHaveLength(
+      3,
+    );
+    // With an address of its own, that one wins over the block's.
+    await gateway.packages.manager.saveSettings(
+      "home_assistant",
+      { url: "http://127.0.0.1:1", token: block },
+      admin,
+    );
+    expect(await gateway.packages.upstreams.check("home_assistant")).toMatchObject({ ok: false });
+  });
 });
 
 describe("upstream names and checks", () => {
@@ -200,6 +266,24 @@ describe("upstream names and checks", () => {
     );
     expect(localName("homey", u, "list_devices")).toBe("homey.other.list_devices");
     expect(localName("homey", u, "!!!")).toBeNull();
+  });
+
+  it("finds the key in what was pasted: plain, with Bearer, or as a configuration block", () => {
+    expect(signInFrom("  demo-key ")).toEqual({ token: "demo-key", url: null });
+    expect(signInFrom("Bearer demo-key")).toEqual({ token: "demo-key", url: null });
+    expect(
+      signInFrom(
+        '{"mcpServers":{"demo":{"type":"http","url":"https://demo.example/mcp","headers":{"Authorization":"Bearer dvxai_demo"}}}}',
+      ),
+    ).toEqual({ token: "dvxai_demo", url: "https://demo.example/mcp" });
+    expect(
+      signInFrom('{"url":"ftp://demo.example/mcp","headers":{"authorization":"demo-key"}}'),
+    ).toEqual({ token: "demo-key", url: null });
+    expect(signInFrom('{"mcpServers":{"demo":{"url":"https://demo.example/mcp"}}}')).toEqual({
+      token: null,
+      url: null,
+    });
+    expect(signInFrom("{ not json")).toEqual({ token: null, url: null });
   });
 
   it("names what is wrong in an mcpUpstream content", () => {
