@@ -1,6 +1,13 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import type { ContentKind, Logger, PackageManager, PackageRef } from "@basis-app/packages";
-import type { McpTool, McpTools } from "@basis-app/server";
+import type {
+  ConnectionCheck,
+  ContentKind,
+  Logger,
+  PackageManager,
+  PackageRef,
+} from "@basis-app/packages";
+import type { McpTool, McpTools, ToolStep } from "@basis-app/server";
 import { NAME, VERSION } from "./version.ts";
 
 /**
@@ -13,6 +20,10 @@ import { NAME, VERSION } from "./version.ts";
  *
  * A tool counts as reading when the upstream marks it `readOnlyHint`, or when the package names it in `read`;
  * everything else is a write: hidden from a new connection, and with a preview and a confirmation per call.
+ *
+ * The token setting takes the plain key, `Bearer <key>`, or the whole client configuration an app shows for its
+ * MCP server (`{"mcpServers": {"x": {"url": …, "headers": {"Authorization": "Bearer …"}}}}`, as DomusVox does).
+ * From that block CustosHome takes the key, and the address when the address setting is left empty.
  */
 
 export const UPSTREAM_KIND = "mcpUpstream";
@@ -34,6 +45,46 @@ export interface Upstream {
   /** Longest answer passed on to the assistant, in characters; default 20000. */
   limit?: number;
 }
+
+/** What "Test connection" does for a pass-through package: connect again and list the upstream tools. */
+export const CHECK_TOOL = "tools/list";
+
+/** The key and, if given, the endpoint from what was pasted into the token setting. */
+export function signInFrom(text: string): { token: string | null; url: string | null } {
+  const plain = text.trim();
+  if (!plain.startsWith("{")) return { token: bearer(plain), url: null };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(plain);
+  } catch {
+    return { token: null, url: null };
+  }
+  let token: string | null = null;
+  let url: string | null = null;
+  // The first server in the block that carries a key; a block may also hold only the server itself.
+  const visit = (x: unknown, depth: number) => {
+    if (token || !x || typeof x !== "object" || Array.isArray(x) || depth > 4) return;
+    const o = x as Record<string, unknown>;
+    const headers = o.headers && typeof o.headers === "object" ? o.headers : null;
+    const auth = headers
+      ? Object.entries(headers).find(([k]) => k.toLowerCase() === "authorization")?.[1]
+      : undefined;
+    if (typeof auth === "string" && bearer(auth)) {
+      token = bearer(auth);
+      url = typeof o.url === "string" && /^https?:\/\//iu.test(o.url) ? o.url.trim() : null;
+      return;
+    }
+    for (const v of Object.values(o)) visit(v, depth + 1);
+  };
+  visit(parsed, 0);
+  return { token, url };
+}
+
+const bearer = (text: string): string | null =>
+  text
+    .trim()
+    .replace(/^bearer\s+/iu, "")
+    .trim() || null;
 
 const NAME_PART = /^[a-z][a-z0-9_]{0,39}$/u;
 const KEY = /^[a-z][a-z0-9_]{0,39}$/u;
@@ -114,6 +165,9 @@ interface Content {
 }
 
 /** A connection to one upstream; `call` connects again once when the upstream forgot the session. */
+/** The steps of the call running now, for the requests it sends to the upstream (#118). */
+const steps = new AsyncLocalStorage<(step: ToolStep) => void>();
+
 interface Link {
   client: Client;
   close(): Promise<void>;
@@ -140,6 +194,9 @@ export class Upstreams {
   private readonly states = new Map<string, UpstreamState>();
   private readonly titles = new Map<string, string>();
   private readonly retries = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Why the last connection failed, kept only for "Test connection" (never logged, never in a tool answer). */
+  private readonly problems = new Map<string, string>();
+  private readonly busy = new Map<string, Promise<void>>();
 
   // A plain field, not a parameter property: Node runs this file with type stripping only (#40).
   private readonly o: UpstreamsOptions;
@@ -180,6 +237,25 @@ export class Upstreams {
     if (p && (await this.o.manager.contents(id))[UPSTREAM_KIND]) await this.connect(p);
   }
 
+  /**
+   * "Test connection" of the Workbench for a pass-through package: connects again with the saved settings and
+   * lists the upstream tools. Null when the package is no pass-through package, so its own code is asked.
+   */
+  async check(id: string): Promise<ConnectionCheck | null> {
+    const p = (await this.o.manager.installed()).find((x) => x.id === id);
+    if (!p || !(await this.o.manager.contents(id))[UPSTREAM_KIND]) return null;
+    const started = Date.now();
+    await this.connect(p);
+    const ms = Date.now() - started;
+    const state = this.states.get(id);
+    if (state?.state === "connected") return { ok: true, ms, tool: CHECK_TOOL };
+    const error =
+      state?.state === "not-set-up"
+        ? "the address or the key is missing"
+        : (this.problems.get(id) ?? "not reachable");
+    return { ok: false, ms, tool: CHECK_TOOL, error };
+  }
+
   /** What each pass-through package is doing, for the status tool. */
   list(): { id: string; name: string; state: UpstreamState }[] {
     return [...this.states].map(([id, state]) => ({ id, name: this.titles.get(id) ?? id, state }));
@@ -208,6 +284,7 @@ export class Upstreams {
     this.setTools(id, []);
     this.states.delete(id);
     this.titles.delete(id);
+    this.problems.delete(id);
   }
 
   private async disconnect(id: string) {
@@ -219,19 +296,62 @@ export class Upstreams {
   private async open(id: string, upstream: Upstream): Promise<Link | null> {
     const values = await this.o.manager.settingValues(id);
     const base = values[upstream.address];
-    const token = values[upstream.signIn.setting];
-    if (typeof base !== "string" || !base || typeof token !== "string" || !token) return null;
-    const url = new URL(`${base.replace(/\/+$/u, "")}${upstream.path}`);
+    const secret = values[upstream.signIn.setting];
+    const signIn = typeof secret === "string" ? signInFrom(secret) : { token: null, url: null };
+    const token = signIn.token;
+    // The address setting wins: CustosHome may reach the upstream at another address than the assistant app.
+    const endpoint =
+      typeof base === "string" && base.trim()
+        ? `${base.trim().replace(/\/+$/u, "")}${upstream.path}`
+        : signIn.url;
+    if (!endpoint || !token) return null;
+    const url = new URL(endpoint);
     const client = new Client({ name: "custoshome", version: VERSION });
+    const plain = this.o.fetch ?? fetch;
+    // Each request of a call goes into the call's steps (#118): host, method, status and sizes, never paths or bodies.
+    const traced: typeof fetch = async (input, init) => {
+      const trace = steps.getStore();
+      const method = (
+        init?.method ?? (input instanceof Request ? input.method : "GET")
+      ).toUpperCase();
+      const sent = typeof init?.body === "string" ? Buffer.byteLength(init.body) : 0;
+      try {
+        const r = await plain(input, init);
+        trace?.({
+          kind: "net",
+          method,
+          host: url.host,
+          status: r.status,
+          count: 1,
+          sent,
+          received: Number(r.headers.get("content-length")) || 0,
+        });
+        return r;
+      } catch (error) {
+        trace?.({ kind: "net", method, host: url.host, status: null, count: 1, sent, received: 0 });
+        throw error;
+      }
+    };
     const transport = new StreamableHTTPClientTransport(url, {
       authProvider: { token: async () => token },
-      ...(this.o.fetch ? { fetch: this.o.fetch } : {}),
+      fetch: traced,
     });
     await client.connect(transport);
     return { client, close: () => client.close() };
   }
 
-  private async connect(pkg: PackageRef): Promise<void> {
+  /** One connection attempt at a time per package: saving the settings and a test may ask at once. */
+  private connect(pkg: PackageRef): Promise<void> {
+    const next = (this.busy.get(pkg.id) ?? Promise.resolve()).then(() => this.connectNow(pkg));
+    const done = next.catch(() => {});
+    this.busy.set(pkg.id, done);
+    void done.then(() => {
+      if (this.busy.get(pkg.id) === done) this.busy.delete(pkg.id);
+    });
+    return next;
+  }
+
+  private async connectNow(pkg: PackageRef): Promise<void> {
     const id = pkg.id;
     this.titles.set(id, pkg.name);
     const upstream = (await this.o.manager.contents(id))[UPSTREAM_KIND] as Upstream | undefined;
@@ -245,6 +365,7 @@ export class Upstreams {
         return;
       }
       this.links.set(id, link);
+      this.problems.delete(id);
       const listed: UpstreamTool[] = [];
       let cursor: string | undefined;
       do {
@@ -262,6 +383,7 @@ export class Upstreams {
       // Only the kind of error: a message of the upstream may echo the address or more.
       const reason = error instanceof Error ? error.name : "error";
       this.states.set(id, { state: "failed", reason });
+      this.problems.set(id, problemOf(error));
       this.o.logger.warn("Upstream not reachable", { package: id, reason });
       this.later(pkg, RETRY_MS);
     }
@@ -303,7 +425,8 @@ export class Upstreams {
         description: `${title} (through ${NAME}): ${(t.description ?? label).slice(0, 2000)}`,
         kind: reads ? "read" : "write",
         ...(schema ? { inputSchema: schema as McpTool["inputSchema"] & object } : {}),
-        run: call,
+        run: (input, context) =>
+          context?.trace ? steps.run(context.trace, () => call(input)) : call(input),
         ...(reads
           ? {}
           : {
@@ -361,6 +484,28 @@ export class Upstreams {
     const answer = short(text, limit);
     return result.isError ? `The system answered with an error: ${answer}` : answer;
   }
+}
+
+/**
+ * Why a connection failed, for the person who tests it: the HTTP status or the network code, never the message
+ * of the upstream (it may echo the address or more).
+ */
+function problemOf(error: unknown): string {
+  if (!(error instanceof Error)) return "not reachable";
+  const text = `${error.name} ${error.message}`;
+  if (/unauthori[sz]ed|\b401\b/iu.test(text)) return "the key was not accepted (401)";
+  if (/forbidden|\b403\b/iu.test(text)) return "the key may not do this (403)";
+  if (/\b404\b|not found/iu.test(text)) return "no MCP server at this address (404)";
+  const cause = (error as { cause?: { code?: unknown } }).cause;
+  const code = typeof cause?.code === "string" ? cause.code : null;
+  if (code === "ECONNREFUSED") return "nobody answers at this address (ECONNREFUSED)";
+  if (code === "ENOTFOUND" || code === "EAI_AGAIN")
+    return `the name of the address is unknown (${code})`;
+  if (code && /CERT|SSL|TLS|SELF_SIGNED/u.test(code))
+    return `the certificate is not trusted (${code})`;
+  if (code) return `not reachable (${code})`;
+  const status = /\b([45]\d\d)\b/u.exec(error.message)?.[1];
+  return status ? `the server answered ${status}` : `not reachable (${error.name})`;
 }
 
 const short = (text: string, max: number) =>

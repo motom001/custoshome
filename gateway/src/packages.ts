@@ -27,6 +27,7 @@ import { Discovery, finderTools } from "./discovery.ts";
 import { HOME_KIND, Home } from "./home.ts";
 import { Upstreams } from "./upstream.ts";
 import { NETWORK_RIGHT_TEXTS, NETWORK_RIGHTS, networkApi } from "./network/api.ts";
+import { listOf } from "./network/fence.ts";
 import { NAME, VERSION } from "./version.ts";
 
 /** The signed catalogue of custoshome-registry. Its key comes into the app once the registry signs (ADR 0001). */
@@ -174,6 +175,7 @@ export function createPackages(options: {
   const accounts = new ServiceAccounts({ store: options.store, log: options.log });
   // The manager comes below; the API asks it for the settings of the package that calls.
   let settingsOf: (id: string) => Promise<Readonly<Record<string, unknown>>> = async () => ({});
+  let sharedRanges: () => Promise<readonly string[]> = async () => [];
   const network = networkApi({
     log: options.log,
     rightsOf: async (actor) =>
@@ -181,6 +183,7 @@ export function createPackages(options: {
         ? ((await options.store.serviceAccounts?.get(actor.account.id))?.rights ?? [])
         : [],
     settingsOf: (id) => settingsOf(id),
+    sharedRanges: () => sharedRanges(),
   });
   const runner = new PackageRunner({
     app: runnerApp,
@@ -238,6 +241,15 @@ export function createPackages(options: {
     },
   });
   settingsOf = async (id) => (await manager.settings(id)).values;
+  // The home networks set once (#113): an empty "Allowed ranges" of a network package uses those another one names.
+  sharedRanges = async () => {
+    const out: string[] = [];
+    for (const p of await manager.installed()) {
+      if (!p.code?.rights?.some((r) => r.startsWith("network."))) continue;
+      out.push(...listOf((await manager.settings(p.id)).values.ranges));
+    }
+    return out;
+  };
   upstreams = new Upstreams({
     manager,
     tools: options.tools,
