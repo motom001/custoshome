@@ -1,17 +1,19 @@
 name: Labels
 
-# Syncs .github/labels.yml to the repository labels with the script of basis-app (no copy here).
-# Change labels in that file, not in the UI.
+# Syncs the shared groups of basis-app plus .github/labels.yml to the repository labels, and keeps the weekly
+# list of issues with missing labels (basis-app docs/guides/ci.md, "Labels"). Change labels in that file, not in
+# the UI.
 on:
   push:
     branches: [main]
     paths: [.github/labels.yml]
   pull_request:
     paths: [.github/labels.yml]
+  schedule:
+    - cron: "0 5 * * 1" # Monday morning: shared changes arrive, the list is written
   workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -19,30 +21,19 @@ concurrency:
 
 jobs:
   sync:
-    name: Sync labels
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+    name: Labels
     permissions:
       contents: read
       issues: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: The sync script of basis-app
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: motom001/basis-app
-          path: basis
-          persist-credentials: false
-          sparse-checkout: scripts
-      - name: Our labels for the script
-        run: mkdir -p basis/.github && cp .github/labels.yml basis/.github/labels.yml
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-      - name: Sync (dry run on pull requests)
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-        run: node basis/scripts/sync-labels.mjs ${{ github.event_name == 'pull_request' && '--dry-run' || '' }}
+    uses: motom001/basis-app/.github/workflows/labels-sync.yml@2acd102e5b6e98c8eee829cfc8a9ff0a2787ce69 # main, 2026-12-17
+    with:
+      basis-ref: 2acd102e5b6e98c8eee829cfc8a9ff0a2787ce69
+  report:
+    name: Report
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+      issues: write
+    uses: motom001/basis-app/.github/workflows/labels-report.yml@2acd102e5b6e98c8eee829cfc8a9ff0a2787ce69 # main, 2026-12-17
+    with:
+      basis-ref: 2acd102e5b6e98c8eee829cfc8a9ff0a2787ce69
