@@ -43,6 +43,6 @@ VOLUME /data
 EXPOSE 3000
 WORKDIR /app/gateway
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
-  CMD wget -q -O /dev/null http://127.0.0.1:3000/signin || exit 1
+  CMD ["sh", "-c", "wget -q -O /dev/null http://127.0.0.1:3000/signin || exit 1"]
 # Starts as root only to give "node" the group of the Docker socket, then drops root before CustosHome runs (#37).
 CMD ["node", "src/launch.ts"]

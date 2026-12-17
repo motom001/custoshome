@@ -6,7 +6,7 @@
  * after the other; the bar `SetupBar` leads from one to the next. Set-up findings disappear, "Not now" hides one.
  */
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Button, ButtonRow, Disclosure, Facts, Notice, SectionTitle, Tag } from "@basis-app/ui";
+import { Button, ButtonRow, Disclosure, Notice, SectionTitle, Tag } from "@basis-app/ui";
 import { connectionPresetQuery, countsChanged } from "@basis-app/workbench";
 import type { DiscoveryView, Suggestion } from "../../src/found.ts";
 
@@ -35,6 +35,18 @@ const WORDS = {
       "No package of the catalogue knows these. Tell us if you wish for one; the details help.",
     sign: "Sign",
     source: "Found by",
+    kinds: {
+      "docker.image": "Docker containers",
+      mdns: "mDNS (Bonjour)",
+      ssdp: "SSDP (UPnP)",
+      "http.title": "Web pages",
+    } as Record<string, string>,
+    other: "Other",
+    plusHints: (n: number) => (n === 1 ? ", plus 1 hint only" : `, plus ${n} hints only`),
+    quiet: (name: string, n: number, mac: boolean) =>
+      `${name}: ${n} ${n === 1 ? "device" : "devices"} without a fitting package (${mac ? "MAC address" : "open port"} only)`,
+    quietLead:
+      "A MAC address or an open port is only a hint; the single devices are in the list of the router or finder.",
     hidden: (n: number) =>
       n === 1
         ? "1 finding hidden; it stays hidden when you look again."
@@ -80,6 +92,18 @@ const WORDS = {
       "Diese kennt noch kein Paket im Katalog. Sag Bescheid, wenn du dir eins wünschst; die Angaben helfen dabei.",
     sign: "Merkmal",
     source: "Gefunden von",
+    kinds: {
+      "docker.image": "Docker-Container",
+      mdns: "mDNS (Bonjour)",
+      ssdp: "SSDP (UPnP)",
+      "http.title": "Webseiten",
+    } as Record<string, string>,
+    other: "Sonstiges",
+    plusHints: (n: number) => (n === 1 ? ", dazu 1 reiner Hinweis" : `, dazu ${n} reine Hinweise`),
+    quiet: (name: string, n: number, mac: boolean) =>
+      `${name}: ${n} ${n === 1 ? "Gerät" : "Geräte"} ohne passendes Paket (nur ${mac ? "MAC-Adresse" : "offener Port"})`,
+    quietLead:
+      "Eine MAC-Adresse oder ein offener Port ist nur ein Hinweis; die einzelnen Geräte stehen in der Liste des Routers oder Finders.",
     hidden: (n: number) =>
       n === 1
         ? "1 Fund ausgeblendet; er bleibt es auch bei neuer Suche."
@@ -290,7 +314,9 @@ export function FoundSection({
           )}
         </div>
       )}
-      {unknown.length > 0 && <Unknown list={unknown} w={w} />}
+      {(unknown.length > 0 || (view?.quiet.length ?? 0) > 0) && (
+        <Unknown list={unknown} quiet={view?.quiet ?? []} w={w} />
+      )}
       {hiddenKeys.length > 0 && (
         <p className="ch-found__quiet">
           {w.hidden(hiddenKeys.length)}{" "}
@@ -438,30 +464,65 @@ function InstallPanel({
   );
 }
 
-/** Findings no package knows: closed by default, open for the details. */
-function Unknown({ list, w }: { list: DiscoveryView["unknown"]; w: Words }) {
+/**
+ * Findings no package knows: closed by default, open for the details. Grouped by kind, one row each; findings that
+ * are only hints (MAC address, port) are one line per finder (#109).
+ */
+function Unknown({
+  list,
+  quiet,
+  w,
+}: {
+  list: DiscoveryView["unknown"];
+  quiet: DiscoveryView["quiet"];
+  w: Words;
+}) {
   const [open, setOpen] = useState(false);
   const id = useId();
+  const kinds = [...new Set(list.map((u) => (u.type in w.kinds ? u.type : "")))].sort(
+    (a, b) => (a ? 0 : 1) - (b ? 0 : 1),
+  );
+  const hints = quiet.reduce((n, q) => n + q.count, 0);
   return (
     <div className="ch-found__unknown">
       <Disclosure open={open} onToggle={() => setOpen(!open)} controls={id}>
         {w.unknown(list.length)}
+        {hints > 0 && w.plusHints(hints)}
       </Disclosure>
       {open && (
         <div id={id} className="ch-found__unknown-list">
-          <p className="ch-found__quiet">{w.unknownLead}</p>
-          {list.map((u) => (
-            <div key={u.key}>
-              <SectionTitle>{u.value}</SectionTitle>
-              <Facts
-                rows={[
-                  { label: w.sign, value: `${u.type}:${u.value}` },
-                  { label: w.address, value: u.where },
-                  { label: w.source, value: u.source },
-                ]}
-              />
+          {list.length > 0 && <p className="ch-found__quiet">{w.unknownLead}</p>}
+          {kinds.map((kind) => (
+            <div key={kind || "other"}>
+              <SectionTitle>{kind ? w.kinds[kind] : w.other}</SectionTitle>
+              <ul className="ch-found__rows">
+                {list
+                  .filter((u) => (u.type in w.kinds ? u.type : "") === kind)
+                  .map((u) => (
+                    <li key={u.key}>
+                      <span className="ch-found__value">
+                        {kind ? u.value : `${u.type}:${u.value}`}
+                      </span>
+                      <span className="ch-found__quiet">
+                        {[u.where, `${w.source} ${u.source}`].filter(Boolean).join(" · ")}
+                      </span>
+                    </li>
+                  ))}
+              </ul>
             </div>
           ))}
+          {quiet.length > 0 && (
+            <div>
+              <ul className="ch-found__rows">
+                {quiet.map((q) => (
+                  <li key={`${q.finder}|${q.type}`}>
+                    {w.quiet(q.name, q.count, q.type === "mac")}
+                  </li>
+                ))}
+              </ul>
+              <p className="ch-found__quiet">{w.quietLead}</p>
+            </div>
+          )}
         </div>
       )}
     </div>

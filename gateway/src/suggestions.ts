@@ -88,6 +88,13 @@ export function describe(view: DiscoveryView, hidden = false): string {
         .map((u) => `- ${u.value} (${u.type}${u.where ? `, ${u.where}` : ""}, from ${u.source})`),
     ),
     ...list(
+      "Only hints that fit no package (read the finder's own list for the single devices):",
+      view.quiet.map(
+        (q) =>
+          `- ${q.name} [${q.finder}]: ${q.count} ${q.type === "mac" ? "MAC address" : "open port"}${q.count === 1 ? "" : "s"}`,
+      ),
+    ),
+    ...list(
       "Already connected:",
       view.known.map((k) => `- ${k.name} [${k.package}]${k.where ? `: ${k.where}` : ""}`),
     ),
@@ -119,6 +126,7 @@ function dataOf(view: DiscoveryView, hidden: boolean): Record<string, unknown> {
       .filter((u) => hidden || !u.hidden)
       .slice(0, MAX)
       .map(({ type, value, source, where }) => ({ type, value, source, where })),
+    quiet: view.quiet,
     known: view.known.slice(0, MAX),
     ...(hidden ? { hidden: view.hidden.slice(0, MAX).map(plain) } : {}),
   };

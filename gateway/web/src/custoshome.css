@@ -134,6 +134,22 @@ body {
   gap: var(--ba-space-3, 12px);
   margin-top: var(--ba-space-2, 8px);
 }
+/* One row per unknown finding (#109): the value, then where and who found it. */
+.ch-found__rows {
+  margin: var(--ba-space-1, 4px) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.ch-found__rows > li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--ba-space-3, 12px);
+  padding: var(--ba-space-1, 4px) 0;
+  border-bottom: 1px solid var(--ba-border, rgba(127, 127, 127, 0.2));
+}
+.ch-found__value {
+  overflow-wrap: anywhere;
+}
 
 /* While findings are set up one after the other: which one, and the way to the next. */
 .ch-setup {
