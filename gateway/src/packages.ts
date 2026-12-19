@@ -27,7 +27,7 @@ import { Discovery, finderTools } from "./discovery.ts";
 import { HOME_KIND, Home } from "./home.ts";
 import { Upstreams } from "./upstream.ts";
 import { NETWORK_RIGHT_TEXTS, NETWORK_RIGHTS, networkApi } from "./network/api.ts";
-import { listOf } from "./network/fence.ts";
+import { listOf, ownRanges } from "./network/fence.ts";
 import { NAME, VERSION } from "./version.ts";
 
 /** The signed catalogue of custoshome-registry. Its key comes into the app once the registry signs (ADR 0001). */
@@ -239,6 +239,21 @@ export function createPackages(options: {
       seal: (plain) => seal(options.key, "package-setting", Buffer.from(plain, "utf8")),
       unseal: (sealed) => unseal(options.key, "package-setting", sealed).toString("utf8"),
     },
+    // "Found networks" under every "Allowed ranges" (#126): the networks CustosHome is in, and the ranges the
+    // other network packages name, each with where it comes from.
+    networks: async (id) => {
+      const out = ownRanges().map((range) => ({
+        range,
+        label: "Network of CustosHome",
+        labelDe: "Netz von CustosHome",
+      }));
+      for (const p of await manager.installed()) {
+        if (p.id === id || !p.code?.rights?.some((r) => r.startsWith("network."))) continue;
+        for (const range of listOf((await manager.settingValues(p.id)).ranges))
+          out.push({ range, label: p.name, labelDe: p.de?.name ?? p.name });
+      }
+      return out;
+    },
   });
   settingsOf = async (id) => (await manager.settings(id)).values;
   // The home networks set once (#113): an empty "Allowed ranges" of a network package uses those another one names.
@@ -246,7 +261,8 @@ export function createPackages(options: {
     const out: string[] = [];
     for (const p of await manager.installed()) {
       if (!p.code?.rights?.some((r) => r.startsWith("network."))) continue;
-      out.push(...listOf((await manager.settings(p.id)).values.ranges));
+      // The stored values only: `settings` asks `networks` below, which asks here again.
+      out.push(...listOf((await manager.settingValues(p.id)).ranges));
     }
     return out;
   };

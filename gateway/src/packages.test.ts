@@ -6,6 +6,7 @@ import { writeZip } from "@basis-app/packages";
 import { type Store, sqliteStore } from "@basis-app/server";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type Gateway, createGateway } from "./app.ts";
+import { ownRanges } from "./network/fence.ts";
 import { mcpTool } from "./packages.ts";
 
 const enc = (s: string) => new Uint8Array(Buffer.from(s));
@@ -70,6 +71,86 @@ describe("installing and removing a package", () => {
     ]);
     expect((await gateway.packages.manager.installed()).map((p) => p.id)).not.toContain(
       "demo_system",
+    );
+  });
+});
+
+/** A module that does nothing (exports buffer, event and action), enough to install a package with code. */
+const QUIET_MODULE = Buffer.from(
+  "AGFzbQEAAAABDAJgAX8Bf2ACf38BfwIPAQNlbnYGbWVtb3J5AgACAwQDAAEBBAUBcAEBAQYIAX8BQYCIBAsHGwMGYnVmZmVyAAAFZXZlbnQAAQZhY3Rpb24AAgoRAwUAQYAICwQAQQALBABBAAs=",
+  "base64",
+);
+
+/** A made-up network package with the setting "Allowed ranges". */
+const networkPackage = (id: string, name: string, nameDe: string) =>
+  writeZip([
+    [
+      "manifest.yaml",
+      enc(`schema: 1
+id: ${id}
+name: ${name}
+description: A made-up network package for tests.
+de: { name: ${nameDe}, description: Ein erfundenes Netzwerkpaket für Tests. }
+version: 0.1.0
+author: { name: Demo Author, github: demo }
+licence: MIT
+app: ">=0.0.0"
+dependencies: {}
+code:
+  module: code/package.wasm
+  rights: [network.scan]
+  actions: true
+  settings:
+    - { key: ranges, name: Allowed ranges, type: ranges }
+`),
+    ],
+    ["README.md", enc(`# ${name}\n`)],
+    ["code/package.wasm", new Uint8Array(QUIET_MODULE)],
+  ]);
+
+describe("found networks under Allowed ranges (#126)", () => {
+  let dir: string;
+  let store: Store;
+  let gateway: Gateway;
+  const admin = { id: "admin", name: "admin@example.org" };
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "custoshome-networks-"));
+    store = sqliteStore({ path: join(dir, "custoshome.db") });
+    gateway = createGateway({ store, key: randomBytes(32), issuer: "http://127.0.0.1:1" });
+  });
+  afterEach(async () => {
+    await gateway.packages.upstreams.stop();
+    await store.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("offers the networks of CustosHome and the ranges other network packages name", async () => {
+    const m = gateway.packages.manager;
+    for (const [id, name, de] of [
+      ["scan_a", "Scan A", "Scan A"],
+      ["omada_demo", "Omada demo", "Omada-Demo"],
+    ] as const) {
+      const plan = await m.planUpload(networkPackage(id, name, de), admin);
+      expect(plan.problems).toEqual([]);
+      await m.run(plan.id, { origin: true, rights: true, publisher: true }, admin);
+    }
+    await m.saveSettings("omada_demo", { ranges: "192.168.20.0/24, 192.168.30.0/24" }, admin);
+
+    const own = ownRanges()
+      .filter((r) => r.includes("."))
+      .map((range) => ({ range, label: "Network of CustosHome", labelDe: "Netz von CustosHome" }));
+    const networks = (await m.settings("scan_a")).networks ?? [];
+    expect(networks).toEqual(
+      expect.arrayContaining([
+        ...own,
+        { range: "192.168.20.0/24", label: "Omada demo", labelDe: "Omada-Demo" },
+        { range: "192.168.30.0/24", label: "Omada demo", labelDe: "Omada-Demo" },
+      ]),
+    );
+    // A package does not offer its own ranges back to itself.
+    expect((await m.settings("omada_demo")).networks ?? []).not.toContainEqual(
+      expect.objectContaining({ label: "Omada demo" }),
     );
   });
 });
