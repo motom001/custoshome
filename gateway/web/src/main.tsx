@@ -3,6 +3,8 @@ import "@basis-app/ui/tokens.css";
 import "@basis-app/ui/parts.css";
 import "@basis-app/ui/three-columns.css";
 import "@basis-app/ui/app-bar.css";
+import "@basis-app/ui/dialog.css";
+import "@basis-app/ui/picker.css";
 import "@basis-app/workbench/workbench.css";
 import "@basis-app/workbench/health.css";
 import "@basis-app/workbench/versions.css";
