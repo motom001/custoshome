@@ -24,6 +24,12 @@ ARG APP_VERSION=""
 ARG APP_COMMIT=""
 ENV CUSTOSHOME_VERSION=$APP_VERSION CUSTOSHOME_COMMIT=$APP_COMMIT
 ENV NODE_ENV=production CUSTOSHOME_PORT=3000 CUSTOSHOME_DATA_DIR=/data NODE_NO_WARNINGS=1
+# Alpine packages fresh at every build, and no npm, Yarn or Corepack: CustosHome runs only node, and the package
+# managers of the base image bring their own dependencies (tar, glob, minimatch) with known holes into the image.
+# Before the component list below, so it names what the image really holds.
+RUN apk upgrade --no-cache \
+  && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-* \
+     /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
 WORKDIR /app
 COPY --from=build /app/node_modules node_modules
 COPY --from=build /app/gateway/node_modules gateway/node_modules
