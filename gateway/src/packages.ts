@@ -83,6 +83,8 @@ export function mcpTool(tool: PackageToolHandle, packageName?: string): McpTool 
     // The steps of the call (requests to the device, the run) go into the log of calls (basis-app #322).
     run: (input, context) => tool.run(input, { trace: context.trace }),
     ...(tool.level ? { level: tool.level } : {}),
+    // Locked for AI assistants until the admin sets the tool's own row (basis-app #344).
+    ...(tool.assistant ? { assistant: tool.assistant } : {}),
     ...(tool.inputSchema ? { inputSchema: tool.inputSchema } : {}),
     ...(tool.preview ? { preview: (input: Record<string, unknown>) => tool.preview!(input) } : {}),
     // Several instances of one package (basis-app ADR 0004): rights per instance, `<package>.@<instance>.<tool>`.

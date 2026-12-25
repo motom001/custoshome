@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { writeZip } from "@basis-app/packages";
-import { type Store, sqliteStore } from "@basis-app/server";
+import { type Store, memoryStore, sqliteStore } from "@basis-app/server";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type Gateway, createGateway } from "./app.ts";
 import { ownRanges } from "./network/fence.ts";
@@ -172,5 +172,49 @@ describe("tool titles for AI assistants (#78)", () => {
       en: "Omada: Read alerts and events",
       de: "Omada: Warnungen und Ereignisse lesen",
     });
+  });
+});
+
+describe("the lock of a package's tool for AI assistants (#134)", () => {
+  it("holds against the package's row, and opens with the tool's own row", async () => {
+    const gateway = createGateway({
+      store: memoryStore(),
+      key: randomBytes(32),
+      issuer: "http://127.0.0.1:1",
+    });
+    const tool = (name: string, more: object) =>
+      mcpTool({
+        name,
+        package: "demo",
+        title: { en: name, de: name },
+        description: "Made up.",
+        kind: "write",
+        run: async () => ({ text: "" }),
+        preview: async () => "",
+        ...more,
+      } as Parameters<typeof mcpTool>[0]);
+    gateway.tools.add(tool("demo.notes.add", {}));
+    gateway.tools.add(tool("demo.alerts.change", { assistant: "none" }));
+    const system = { account: null, via: "system", viaId: null } as const;
+    const account = await gateway.accounts.create(system, {
+      email: "sam@example.org",
+      name: "Sam",
+      role: "admin",
+    });
+    const actor = { account, via: "session", viaId: "s", fresh: true } as const;
+    const column = { kind: "connection", id: "claude" } as const;
+    const decide = (name: string) =>
+      gateway.rights.authorize({
+        account,
+        tool: name,
+        through: { scopes: ["mcp:read", "mcp:write"], connection: "claude" },
+      });
+    const set = (row: string) => gateway.rights.setMany(actor, [{ column, row, level: "confirm" }]);
+
+    await set("demo");
+    expect(await decide("demo.notes.add")).toBe("confirm");
+    expect(await decide("demo.alerts.change")).toBe("deny");
+    await set("demo.alerts.change");
+    expect(await decide("demo.alerts.change")).toBe("confirm");
   });
 });
