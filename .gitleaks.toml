@@ -1,0 +1,10 @@
+# Search for secrets (basis-app docs/guides/ci.md, "Secrets and personal data"): the family's rules, and what they
+# take for a key here although it is none. Each entry names the exact text; a path would hide the whole file.
+
+[extend]
+path = "node_modules/@basis-app/tooling/gitleaks.toml"
+
+[[allowlists]]
+description = "Made-up password of the made-up admin in the look check, for a server that lives only as long as the check."
+regexTarget = "line"
+regexes = ['''const PASSWORD = "Lange-Passphrase-nur-zum-Testen-2026";''']

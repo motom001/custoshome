@@ -145,6 +145,17 @@ export function App() {
   const packages = usePackages({ visible: area === "packages" || area === "connections" });
   // Also on Packages: the count of connections per package ("used 3×").
   const connections = useConnections(packages, area === "packages" || area === "connections");
+  // The list loads when one of the two areas opens. After an install, update or removal it loads again, so that
+  // "New connection" offers the new package without reloading the page.
+  const installed = packages.answer?.installed.map((p) => `${p.id}@${p.version}`).join(" ");
+  const listedFor = useRef<string | undefined>(undefined);
+  const reloadConnections = connections.reload;
+  useEffect(() => {
+    if (installed === undefined || installed === listedFor.current) return;
+    const first = listedFor.current === undefined;
+    listedFor.current = installed;
+    if (!first) void reloadConnections();
+  }, [installed, reloadConnections]);
   const assistants = useAiAssistants({ texts, enabled: area === "ai-assistants" });
   const calls = useCalls({ visible: area === "calls" });
   // Every API key of every account, for admins (basis-app #319).
