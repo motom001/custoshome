@@ -9,6 +9,7 @@
  *   - the page "AI assistants" (#74) shows no address to copy,
  *   - the users area (#85) shows no person or no page for the one chosen,
  *   - the area Tools (basis-app ADR 0005) cannot call the gateway status over the REST API,
+ *   - a package just installed is missing under "New connection" until the page is reloaded (#132),
  *   - "My account" does not stand in the three columns (groups, items, the chosen item),
  *   - Enter in a field does not send its form (setup, password, sign-in).
  *
@@ -19,6 +20,7 @@ import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { writeZip } from "@basis-app/packages";
 import { chromium, type Browser, type Page } from "playwright";
 
 const PORT = 39_000 + Math.floor(Math.random() * 1000);
@@ -129,6 +131,32 @@ function watch(page: Page) {
   });
 }
 
+/** A made-up package with one setting, so that it connects to something. */
+function demoPackage(id: string): Buffer {
+  const manifest = `schema: 1
+id: ${id}
+name: Demo ${id}
+description: Made up for the look check.
+de: { name: Demo ${id}, description: Ausgedacht für die Prüfung im Browser. }
+version: 1.0.0
+author: { name: Demo, github: demo }
+licence: Apache-2.0
+app: ">=0.0.0"
+categories: [infrastructure]
+icon: package
+dependencies: {}
+instances: many
+settings:
+  - { key: url, name: Address, type: address }
+`;
+  return Buffer.from(
+    writeZip([
+      ["manifest.yaml", new TextEncoder().encode(manifest)],
+      ["README.md", new TextEncoder().encode("# Demo\n")],
+    ]),
+  );
+}
+
 let browser: Browser | undefined;
 try {
   const code = await setupCode();
@@ -195,6 +223,27 @@ try {
     if (!(await p.textContent(".ba-tools-answer"))?.includes("200"))
       problems.push("tools: calling the gateway status did not answer 200");
     await check(p, "tools", { appBar: true });
+    // Install a package, then open "New connection" by its links only: the package is there without a reload (#132).
+    const id = `demo_${SCHEMES[pages.indexOf(p)]!}`;
+    await p.goto(`${BASE}/workbench/packages/-upload`);
+    await p.setInputFiles(".ba-pk-add input[type=file]", {
+      name: `${id}.zip`,
+      mimeType: "application/zip",
+      buffer: demoPackage(id),
+    });
+    await p.click(".ba-pk-add button[type=submit]");
+    await p.waitForSelector("dialog[open]", { timeout: 15_000 });
+    for (const box of await p.locator("dialog[open] input[type=checkbox]").all()) await box.check();
+    await p.click("dialog[open] button[data-button=primary]");
+    await p.waitForSelector(".ba-dialog-step--done", { timeout: 15_000 });
+    await p.click("dialog[open] button[data-button=primary]");
+    await p.click('a[href="/workbench/connections"]');
+    await p.click('a[href="/workbench/connections/new"]');
+    await p.waitForSelector("select option", { state: "attached", timeout: 15_000 });
+    await p.waitForLoadState("networkidle");
+    if (!(await p.locator(`select option[value=${id}]`).count()))
+      problems.push(`connections: ${id}, just installed, is missing under "New connection"`);
+    await check(p, "new-connection", { appBar: true });
     await p.goto(`${BASE}/account`);
     await p.waitForSelector(".ba-acc .ba-entry", { timeout: 15_000 });
     const columns = await p.evaluate(
@@ -220,5 +269,5 @@ if (problems.length) {
   process.exit(1);
 }
 console.log(
-  `Look check passed: setup, password, sign-in, Workbench, AI assistants, users, tools and my account, light and dark. Screenshots: ${OUT}`,
+  `Look check passed: setup, password, sign-in, Workbench, AI assistants, users, tools, new connection and my account, light and dark. Screenshots: ${OUT}`,
 );
