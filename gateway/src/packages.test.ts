@@ -218,3 +218,72 @@ describe("the lock of a package's tool for AI assistants (#134)", () => {
     expect(await decide("demo.alerts.change")).toBe("confirm");
   });
 });
+
+describe("the one table of rights (basis-app ADR 0006)", () => {
+  const create = async () => {
+    const gateway = createGateway({
+      store: memoryStore(),
+      key: randomBytes(32),
+      issuer: "http://127.0.0.1:1",
+    });
+    const system = { account: null, via: "system", viaId: null } as const;
+    const account = await gateway.accounts.create(system, {
+      email: "sam@example.org",
+      name: "Sam",
+      role: "admin",
+    });
+    const add = (name: string, more: object) =>
+      gateway.tools.add(
+        mcpTool({
+          name,
+          package: "demo",
+          title: { en: name, de: name },
+          description: "Made up.",
+          kind: "write",
+          run: async () => ({ text: "" }),
+          preview: async () => "",
+          ...more,
+        } as Parameters<typeof mcpTool>[0]),
+      );
+    const decide = (tool: string, args?: Record<string, unknown>) =>
+      gateway.rights.authorize({
+        account,
+        tool,
+        ...(args ? { args } : {}),
+        through: { scopes: ["mcp:read", "mcp:write"], connection: "claude" },
+      });
+    const actor = { account, via: "session", viaId: "s", fresh: true } as const;
+    return { gateway, add, decide, actor };
+  };
+
+  it("takes over the levels of before and changes nothing an assistant may do", async () => {
+    const { gateway, add, decide, actor } = await create();
+    add("demo.notes.list", { kind: "read" });
+    add("demo.notes.add", {});
+    add("demo.alerts.change", {});
+    const column = { kind: "connection", id: "claude" } as const;
+    await gateway.rights.setMany(actor, [{ column, row: "demo.notes", level: "confirm" }]);
+    const all = async () =>
+      Promise.all(
+        ["demo.notes.list", "demo.notes.add", "demo.alerts.change"].map((n) => decide(n)),
+      );
+    const before = await all();
+    expect(before).toEqual(["allow", "confirm", "deny"]);
+    await gateway.moveRights();
+    expect(await all()).toEqual(before);
+    // At every start: the second time there is nothing left to move.
+    expect(await gateway.moveRights()).toEqual([]);
+  });
+
+  it("asks per action for what a package says its tool does", async () => {
+    const { gateway, add, decide, actor } = await create();
+    add("demo.notes.change", {
+      rights: { by: "action", values: { rename: ["U"], remove: ["D"] } },
+    });
+    await gateway.moveRights();
+    const column = { kind: "connection", id: "claude" } as const;
+    await gateway.rights.setGrant(actor, { column, row: "demo", rights: ["U"], grant: "ask" });
+    expect(await decide("demo.notes.change", { action: "rename" })).toBe("confirm");
+    expect(await decide("demo.notes.change", { action: "remove" })).toBe("deny");
+  });
+});

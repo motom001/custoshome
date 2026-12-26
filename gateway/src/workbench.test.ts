@@ -69,8 +69,6 @@ describe("the Workbench of CustosHome", () => {
     expect(home.headers.get("location")).toBe("/workbench");
     const page = await fetch(`${base}/workbench/rights`, { headers: { cookie } });
     expect(page.status).toBe(200);
-    const rules = await fetch(`${base}/workbench/read-rules`, { headers: { cookie } });
-    expect(rules.status).toBe(200);
     expect(await page.text()).toContain("<title>Workbench</title>");
     const asset = await fetch(`${base}/workbench/assets/app.js`);
     expect(asset.headers.get("content-type")).toContain("text/javascript");
@@ -87,7 +85,7 @@ describe("the Workbench of CustosHome", () => {
       counts: Record<string, unknown>;
     };
     expect(frame.managed).toBeNull();
-    // Nothing installed, connected or found yet; rules and the rights matrix have no count.
+    // Nothing installed, connected or found yet; the rights have no count.
     expect(frame.counts).toEqual({
       packages: 0,
       connections: 0,
@@ -106,7 +104,7 @@ describe("the Workbench of CustosHome", () => {
       keys?: unknown[];
     };
     expect(rights.connectionDefault).toBe("read");
-    // No role columns; API keys are apps of the read rules (basis-app #321).
+    // No role columns; API keys are apps of the table (basis-app #321).
     expect(rights.columns.map((c) => c.kind)).not.toContain("role");
     expect(rights.keys).toEqual([]);
     expect(rights.rows.map((r) => r.name)).toContain("custoshome.gateway.status");

@@ -53,6 +53,8 @@ Die Gruppen sind die Zeilen der Matrix zwischen System und einzelnem Werkzeug.
 
 ### 5. Die Rechte-Matrix
 
+_Seit Dezember 2026 ist das eine Tabelle mit Anlegen, Lesen, Ändern, Löschen und Ausführen je Werkzeug ([basis-app ADR 0006](https://github.com/motom001/basis-app/blob/main/docs/adr/0006-one-table-of-rights.de.md)). Die vier Stufen unten sind Geschichte; Spalten, Zeilen, der Start nur lesend und „nie mehr als ihre Person“ gelten weiter._
+
 Die Rechteseite ist eine Matrix (basis-app #197 für das Modell, #198 für die Seite):
 
 - **Spalten:** die verbundenen Apps einer Person (Claude auf claude.ai, ein anderer Assistent, ein fester Client, ein API-Schlüssel), wahlweise auch Rollen und Personen.

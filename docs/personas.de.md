@@ -6,7 +6,7 @@ Jedes Issue von CustosHome geht von einer dieser Personen aus: wer es braucht, i
 
 ## Sam, der das Zuhause betreibt · `persona:sam`
 
-Sam hat zu Hause einen kleinen Server mit Containern, einem Reverse Proxy, dem Netzwerk-Controller, einem NAS, Home Assistant und Homey. Sam ist Admin von CustosHome: installiert es mit Docker, verbindet jedes System einmal und legt in der Rechte-Matrix fest, welcher Assistent was darf. Sam möchte Claude vom Handy aus fragen „Warum ist das NAS langsam?“, ohne für jedes System einen Port zu öffnen, und möchte, dass sich nichts ohne ein Ja ändert.
+Sam hat zu Hause einen kleinen Server mit Containern, einem Reverse Proxy, dem Netzwerk-Controller, einem NAS, Home Assistant und Homey. Sam ist Admin von CustosHome: installiert es mit Docker, verbindet jedes System einmal und legt in der Tabelle der Berechtigungen fest, welcher Assistent was darf. Sam möchte Claude vom Handy aus fragen „Warum ist das NAS langsam?“, ohne für jedes System einen Port zu öffnen, und möchte, dass sich nichts ohne ein Ja ändert.
 
 **Wichtig für Sam:** eine Tür statt vieler, Geheimnisse, die nie beim Assistenten ankommen, am Anfang nur lesen, ein Protokoll, das zeigt, was passiert ist.
 

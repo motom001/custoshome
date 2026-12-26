@@ -42,7 +42,7 @@ CustosHome ist eine App der [basis-app](https://github.com/motom001/basis-app)-F
 
 ## Stand
 
-Früh. Das Gateway in [`gateway/`](gateway) meldet Claude per OAuth an. In seiner Werkbank (`/workbench`) installiert der Admin ein Paket je Gerät oder Dienst und legt in der Berechtigungsmatrix fest, wer welches Werkzeug nutzen darf. Das erste Paket liest Docker ([custoshome-registry](https://github.com/motom001/custoshome-registry)); weitere folgen ([Meilenstein „Read-only start“](https://github.com/motom001/custoshome/milestone/1)).
+Früh. Das Gateway in [`gateway/`](gateway) meldet Claude per OAuth an. In seiner Werkbank (`/workbench`) installiert der Admin ein Paket je Gerät oder Dienst und legt unter Berechtigungen fest, wer welches Werkzeug nutzen darf. Das erste Paket liest Docker ([custoshome-registry](https://github.com/motom001/custoshome-registry)); weitere folgen ([Meilenstein „Read-only start“](https://github.com/motom001/custoshome/milestone/1)).
 
 ## Ausprobieren
 
@@ -55,13 +55,13 @@ cd gateway
 npm start
 ```
 
-Beim ersten Start fragt CustosHome nach einem Einrichtungscode, den das Protokoll und die Datei `SETUP_CODE` im Datenordner zeigen, dann nach der E-Mail-Adresse des Admins und der öffentlichen Adresse, und führt dann zum Setzen des Passworts. In claude.ai fügst du einen eigenen Connector mit der Adresse `<öffentliche Adresse>/mcp` hinzu. Ein neu zugelassener KI-Assistent darf nur lesen; mehr entscheidet die Berechtigungsmatrix. Die Daten bleiben in `.custoshome-data`. Optionale Einstellungen, alle mit `CUSTOSHOME_`: [docs/deploy.de.md](docs/deploy.de.md#einstellungen).
+Beim ersten Start fragt CustosHome nach einem Einrichtungscode, den das Protokoll und die Datei `SETUP_CODE` im Datenordner zeigen, dann nach der E-Mail-Adresse des Admins und der öffentlichen Adresse, und führt dann zum Setzen des Passworts. In claude.ai fügst du einen eigenen Connector mit der Adresse `<öffentliche Adresse>/mcp` hinzu. Ein neu zugelassener KI-Assistent darf nur lesen; mehr legst du unter **Berechtigungen** fest. Die Daten bleiben in `.custoshome-data`. Optionale Einstellungen, alle mit `CUSTOSHOME_`: [docs/deploy.de.md](docs/deploy.de.md#einstellungen).
 
-Nach der Anmeldung landest du in der Werkbank: Unter **Pakete** installierst du Pakete, unter **Verbindungen** legst du je Gerät eine Verbindung an, unter **Berechtigungen** liegt die Matrix.
+Nach der Anmeldung landest du in der Werkbank: Unter **Pakete** installierst du Pakete, unter **Verbindungen** legst du je Gerät eine Verbindung an, unter **Berechtigungen** steht in einer Tabelle, wer mit welchem Paket anlegen, lesen, ändern, löschen und ausführen darf; jeder Klick gilt sofort und lässt sich zurücknehmen.
 
 ![Werkbank mit installiertem Docker-Paket](docs/screenshots/workbench-systems-de.png)
 
-![Berechtigungsmatrix: zugelassene KI-Assistenten in den Spalten, Pakete in den Zeilen](docs/screenshots/workbench-rights-de.png)
+![Berechtigungen: zugelassene KI-Assistenten in den Spalten, Pakete in den Zeilen](docs/screenshots/workbench-rights-de.png)
 
 Als ein Container mit Docker: [docs/deploy.de.md](docs/deploy.de.md).
 
