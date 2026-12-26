@@ -43,7 +43,7 @@ CustosHome is an app of the [basis-app](https://github.com/motom001/basis-app) f
 
 ## Status
 
-Early. The gateway in [`gateway/`](gateway) signs Claude in by OAuth. In its Workbench (`/workbench`) the admin installs a package per kind of device or service and sets in the rights matrix who may use which tool. The first package reads Docker ([custoshome-registry](https://github.com/motom001/custoshome-registry)); more follow ([milestone "Read-only start"](https://github.com/motom001/custoshome/milestone/1)).
+Early. The gateway in [`gateway/`](gateway) signs Claude in by OAuth. In its Workbench (`/workbench`) the admin installs a package per kind of device or service and sets under Rights who may use which tool. The first package reads Docker ([custoshome-registry](https://github.com/motom001/custoshome-registry)); more follow ([milestone "Read-only start"](https://github.com/motom001/custoshome/milestone/1)).
 
 ## Try it
 
@@ -56,13 +56,13 @@ cd gateway
 npm start
 ```
 
-On the first start CustosHome asks for a setup code, which the log and the file `SETUP_CODE` in the data folder show, then for the admin's e-mail address and the public address, and leads on to setting the password. In claude.ai add a custom connector with the address `<public address>/mcp`. A newly connected assistant may only read; the rights matrix decides more. Data stays in `.custoshome-data`. Optional settings, all starting with `CUSTOSHOME_`: [docs/deploy.md](docs/deploy.md#settings).
+On the first start CustosHome asks for a setup code, which the log and the file `SETUP_CODE` in the data folder show, then for the admin's e-mail address and the public address, and leads on to setting the password. In claude.ai add a custom connector with the address `<public address>/mcp`. A newly connected assistant may only read; **Rights** decides more. Data stays in `.custoshome-data`. Optional settings, all starting with `CUSTOSHOME_`: [docs/deploy.md](docs/deploy.md#settings).
 
-After signing in you land in the Workbench: **Packages** installs packages, **Connections** adds one connection per device, **Rights** is the matrix.
+After signing in you land in the Workbench: **Packages** installs packages, **Connections** adds one connection per device, **Rights** is one table of who may create, read, update, delete and execute with which package; every click holds at once and can be taken back.
 
 ![Workbench with the Docker package installed](docs/screenshots/workbench-systems-en.png)
 
-![Rights matrix: connected assistants in the columns, packages in the rows](docs/screenshots/workbench-rights-en.png)
+![Rights: connected assistants in the columns, packages in the rows](docs/screenshots/workbench-rights-en.png)
 
 As one container with Docker: [docs/deploy.md](docs/deploy.md).
 

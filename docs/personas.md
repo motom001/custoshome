@@ -6,7 +6,7 @@ Every issue of CustosHome starts from one of these people: who needs it, in whic
 
 ## Sam, who runs the home · `persona:sam`
 
-Sam has a small server at home with containers, a reverse proxy, the network controller, a NAS, Home Assistant and Homey. Sam is the admin of CustosHome: installs it with Docker, connects each system once, and decides in the rights matrix which assistant may do what. Sam wants to ask Claude "why is the NAS slow?" from the phone without opening a port for every system, and wants nothing to change without a yes.
+Sam has a small server at home with containers, a reverse proxy, the network controller, a NAS, Home Assistant and Homey. Sam is the admin of CustosHome: installs it with Docker, connects each system once, and decides in the table of rights which assistant may do what. Sam wants to ask Claude "why is the NAS slow?" from the phone without opening a port for every system, and wants nothing to change without a yes.
 
 **Matters to Sam:** one door instead of many, secrets that never reach the assistant, read-only to start, a log that shows what happened.
 

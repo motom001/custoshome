@@ -229,7 +229,7 @@ export function workbenchRoutes(options: {
       ...packages.rules,
       ...versions.rules,
       ...calls.rules,
-      rule("*", "/api/rights*", "rights", "read-rules"),
+      rule("*", "/api/rights*", "rights"),
       rule("*", "/api/accounts*", "users"),
       rule("*", "/api/service-accounts*", "users"),
       rule("*", "/api/account/second-factor/requirement", "users"),

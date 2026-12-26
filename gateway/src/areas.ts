@@ -11,16 +11,14 @@
  * - `users`: user accounts (invite, rights to manage areas, password link, second factor, passkeys, devices, lock)
  *   and the system accounts the installed packages run under (#85, basis-app #174). No absence: CustosHome has no
  *   tasks to hand on.
- * - `read-rules`: which AI assistant may read which package, as rules with an overview and a test run (basis-app
- *   ADR 0003); "None" of the matrix moved there at the first start with them.
- * - `rights`: the rights matrix, connections in the columns, systems with their groups and tools in the rows (#6);
- *   it still decides what an assistant may change.
+ * - `rights`: one table of who may do what (#6, basis-app ADR 0006): packages with their connections, groups and tools
+ *   in the rows, AI assistants and API keys in the columns, each with create, read, update, delete and execute.
  * - `ai-assistants`: in three columns like `users` (basis-app #324): the help to connect Claude or another AI
  *   assistant and every approved one in the middle, each opening like a user with its rights and "Disconnect" (#74).
  * - `api-keys`: every API key of every account, for admins (basis-app #319): whose it is, what it may, when it was
  *   last used and when it ends, and "Revoke". People make their own keys in "My account".
  *
- * Users, AI assistants, API keys, read rules and rights stand together under "Accounts and security" (#89): who may do what.
+ * Users, AI assistants, API keys and rights stand together under "Accounts and security" (#89): who may do what.
  * - `calls`: every call of a tool, like the network panel of a browser (basis-app #322): who called which tool on which
  *   connection, how it ended, how long it took, and the package's requests to the device, summed per host and status.
  * - `versions`: the running version, whether a newer one is on its channel, basis-app, libraries and packages.
@@ -32,7 +30,7 @@
  *
  * Counts in the navigation: installed packages, connections, user accounts that are not locked and connected AI
  * assistants as amounts, a dot beside Versions while a newer version is out on the channel, and beside the overview
- * the findings still to set up (bold, hidden at 0; only with the right of `packages`). Rules and the rights matrix have no count.
+ * the findings still to set up (bold, hidden at 0; only with the right of `packages`). The rights have no count.
  */
 /** The manual on the website; `{lang}` becomes the language of the interface ("de", "en"). */
 export const MANUAL_URL = "https://motom001.github.io/custoshome-website/{lang}/manual/";
@@ -68,8 +66,7 @@ export const AREAS = [
     help: "ai-assistants/",
   },
   { path: "api-keys", group: "accounts", middle: true, sensitive: true },
-  { path: "read-rules", group: "accounts", onTheGo: 2, help: "rights/" },
-  { path: "rights", group: "accounts", help: "rights/" },
+  { path: "rights", group: "accounts", onTheGo: 2, help: "rights/" },
   { path: "calls", group: "maintenance", middle: true },
   { path: "versions", group: "maintenance", counter: "versions", help: "versions/" },
 ] as const;

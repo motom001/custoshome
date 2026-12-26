@@ -26,7 +26,6 @@ import {
   PHONE_UP_TO,
   PackageList,
   PackagePage,
-  ReadRulesPage,
   RightsPage,
   ServiceAccountDetail,
   SignInProtection,
@@ -99,6 +98,9 @@ function accountAt(pathname: string): { group?: string; item?: string } | null {
 }
 const accountHref = (group: string, item?: string) =>
   `${ACCOUNT_BASE}/${group}${item ? `/${item}` : ""}`;
+
+/** Rows of the rights that are CustosHome itself, not a package to open. */
+const OWN_ROWS: ReadonlySet<string> = new Set(["custoshome", "home"]);
 
 const areas = createAreaList({
   base: WORKBENCH_BASE,
@@ -263,16 +265,6 @@ export function App() {
             />
           ),
         };
-      case "read-rules":
-        return {
-          page: (
-            <ReadRulesPage
-              texts={texts}
-              narrow={narrow}
-              packageHref={(system) => (system === "custoshome" ? null : href("packages", system))}
-            />
-          ),
-        };
       case "tools":
         return {
           list: (
@@ -336,7 +328,15 @@ export function App() {
             ),
         };
       case "rights":
-        return { page: <RightsPage texts={texts} narrow={narrow} /> };
+        return {
+          page: (
+            <RightsPage
+              texts={texts}
+              narrow={narrow}
+              packageHref={(p) => (OWN_ROWS.has(p) ? null : href("packages", p))}
+            />
+          ),
+        };
       case "ai-assistants":
         return {
           // Three columns like Users (basis-app #324): the help and the approved ones in the middle.
@@ -398,7 +398,6 @@ export function App() {
               rightsHref={href("rights")}
               hrefOf={(e) => href("calls", e)}
               rightsApi="/api/rights"
-              readRulesHref={href("read-rules")}
             />
           ),
         };

@@ -17,6 +17,7 @@ import {
   type AuditLog,
   type McpTool,
   type McpTools,
+  type Rights,
   type ServerKey,
   ServiceAccounts,
   type Store,
@@ -83,6 +84,8 @@ export function mcpTool(tool: PackageToolHandle, packageName?: string): McpTool 
     // The steps of the call (requests to the device, the run) go into the log of calls (basis-app #322).
     run: (input, context) => tool.run(input, { trace: context.trace }),
     ...(tool.level ? { level: tool.level } : {}),
+    // What a call needs of create, read, update, delete and execute, as the package says it (basis-app ADR 0006).
+    ...(tool.rights ? { rights: tool.rights } : {}),
     // Locked for AI assistants until the admin sets the tool's own row (basis-app #344).
     ...(tool.assistant ? { assistant: tool.assistant } : {}),
     ...(tool.inputSchema ? { inputSchema: tool.inputSchema } : {}),
@@ -152,6 +155,7 @@ export function createPackages(options: {
   log: AuditLog;
   key: ServerKey;
   tools: McpTools;
+  rights: Rights;
   blobs: Blobs;
   /** Services inside this container that packages reach without an address in their settings (#32). */
   local?: LocalServices;
@@ -213,6 +217,22 @@ export function createPackages(options: {
       },
     }),
   );
+  // The rights name a package as the Workbench does, "Omada" and not "omada". Its tools come and go with it.
+  let named: string[] = [];
+  options.tools.onChange(() => {
+    void (async () => {
+      const groups = (await manager.installed()).map((p) => ({
+        name: p.id,
+        title: { en: p.name, de: p.de?.name ?? p.name },
+      }));
+      // The tools that ask every smart home system at once (ADR 0003), while a package answers them.
+      if (options.tools.list().some((t) => t.name.startsWith("home.")))
+        groups.push({ name: "home", title: { en: "Whole smart home", de: "Ganzes Smart Home" } });
+      for (const name of named) options.rights.unregisterGroup(name);
+      for (const group of groups) options.rights.registerGroup(group);
+      named = groups.map((g) => g.name);
+    })().catch((error: unknown) => logger.warn(`names of packages: ${String(error)}`));
+  });
   const catalogues = new Catalogues({ store, logger, app });
   // Pass-through packages (Home Assistant …) bring the content kind `mcpUpstream`; CustosHome connects to them.
   // oxlint-disable-next-line prefer-const -- set below, after the manager that may already ask for its kinds

@@ -61,6 +61,8 @@ export interface Gateway {
   /** Personal API keys for the REST API (ADR 0005 of basis-app), made under "My account". */
   apiKeys: ApiKeys;
   /** Only with `rescueFile`. */
+  /** Moves the read rules and levels of before into the one table of rights; returns the systems with rules. */
+  moveRights(): Promise<string[]>;
   rescue: Rescue | undefined;
   /** Installs packages and runs their code; call `packages.manager.loadRunner()` once at the start. */
   packages: ReturnType<typeof createPackages>;
@@ -149,8 +151,6 @@ export function createGateway(options: {
 
   const rights = new Rights(store, log, clock, {
     connectionDefault: "read",
-    // Read rules alone hide tools from AI assistants (basis-app ADR 0003, section 6).
-    hideByRules: true,
     groups: [
       { name: "custoshome", title: { en: "CustosHome", de: "CustosHome" } },
       { name: "custoshome.gateway", title: { en: "Gateway", de: "Gateway" } },
@@ -197,6 +197,7 @@ export function createGateway(options: {
     log,
     key,
     tools,
+    rights,
     blobs: options.blobs ?? memoryBlobs(),
     ...(options.local ? { local: options.local } : {}),
     ...(options.logger ? { logger: options.logger } : {}),
@@ -324,6 +325,15 @@ export function createGateway(options: {
     tools,
     log,
     apiKeys,
+    /**
+     * Read rules and levels of before become the one table of rights, once; nothing an app may do changes (basis-app
+     * ADR 0006). Run it when the packages are loaded, so that every tool is compared before and after.
+     */
+    async moveRights() {
+      const connections = (await store.oauth.listGrants()).map((g) => g.id);
+      const keys = (await store.apiKeys.list()).map((k) => k.id);
+      return rights.moveToTable({ connections, keys });
+    },
     rescue,
     packages,
     requests,

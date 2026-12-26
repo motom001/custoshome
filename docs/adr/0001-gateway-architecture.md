@@ -53,6 +53,8 @@ The groups are the rows of the matrix between the system and the single tool.
 
 ### 5. The rights matrix
 
+_Since December 2026 this is one table with create, read, update, delete and execute per tool ([basis-app ADR 0006](https://github.com/motom001/basis-app/blob/main/docs/adr/0006-one-table-of-rights.md)). The four levels below are history; columns, rows, the start read-only and "never more than its person" still hold._
+
 The rights page is a matrix (basis-app #197 for the model, #198 for the page):
 
 - **Columns:** the connected apps of a person (Claude on claude.ai, another assistant, a fixed client, an API key), and optionally roles and people.
