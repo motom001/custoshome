@@ -48,8 +48,21 @@ export function handOver(dir: string, user: User): void {
   walk(dir);
 }
 
-/** The text when the folder cannot be written, with what fixes it. */
-export function notWritable(dir: string, user: User, cause: unknown): Error {
+/** Where a folder for the backups is mounted, best from another disk (#142). */
+export const BACKUP_MOUNT = "/backups";
+
+/**
+ * The folder of the backups: the one named, else the one mounted at `/backups` in the container, else `backups` in the
+ * data folder. Outside the container (another data folder) a `/backups` of the host is never touched.
+ */
+export function backupFolder(dir: string, named?: string, mount = BACKUP_MOUNT): string {
+  if (named) return named;
+  if (dir === "/data" && statSync(mount, { throwIfNoEntry: false })?.isDirectory()) return mount;
+  return join(dir, "backups");
+}
+
+/** The text when a folder cannot be written, with what fixes it. */
+export function notWritable(dir: string, user: User, cause: unknown, what = "data"): Error {
   let owner = "missing";
   try {
     const s = statSync(dir);
@@ -60,7 +73,7 @@ export function notWritable(dir: string, user: User, cause: unknown): Error {
   const reason = cause instanceof Error ? cause.message : String(cause);
   return new Error(
     [
-      `CustosHome cannot write its data folder ${dir} (${reason}).`,
+      `CustosHome cannot write its ${what} folder ${dir} (${reason}).`,
       `CustosHome runs as ${user.uid}:${user.gid}; the folder is ${owner}.`,
       `Fix it on the host: sudo chown -R ${user.uid}:${user.gid} <the folder you mounted at ${dir}>`,
       "or use a named Docker volume instead of a folder. No chmod 777 needed.",
@@ -69,13 +82,13 @@ export function notWritable(dir: string, user: User, cause: unknown): Error {
 }
 
 /** Writes and removes a small file; throws the explaining error when that does not work. */
-export function checkWritable(dir: string, user: User): void {
+export function checkWritable(dir: string, user: User, what = "data"): void {
   const probe = join(dir, `.write-test-${process.pid}`);
   try {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     writeFileSync(probe, "");
     rmSync(probe, { force: true });
   } catch (e) {
-    throw notWritable(dir, user, e);
+    throw notWritable(dir, user, e, what);
   }
 }

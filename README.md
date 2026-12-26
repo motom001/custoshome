@@ -21,6 +21,7 @@ CustosHome is one MCP server in front of all of them. The assistant connects onc
 - **One package per system:** each system is a package that brings its tools. Install only what your home has.
 - **Read first:** every package starts read-only. Tools that change something come later, and they always ask before they act.
 - **A log:** every call is written down, so you can see what the assistant did and when.
+- **Backed up every night:** encrypted, with a trial restore every week and a copy off site if you wish. Restore in the Workbench ([docs/deploy.md](docs/deploy.md#backup)).
 - **A REST API too:** the same tools answer under `/rest/v1` for scripts, with an API key from "My account". Its OpenAPI description (`/rest/v1/openapi.json`) holds only what the caller may read. The Workbench area "Tools" lists every tool, calls it, and shows what another person or an approved AI assistant sees.
 
 ## Planned packages

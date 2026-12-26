@@ -154,6 +154,8 @@ export function createPackages(options: {
   store: Store;
   log: AuditLog;
   key: ServerKey;
+  /** Seals the secrets of package settings; by default with `key`. */
+  secrets?: { seal(plain: string): string; unseal(sealed: string): string };
   tools: McpTools;
   rights: Rights;
   blobs: Blobs;
@@ -257,7 +259,7 @@ export function createPackages(options: {
     catalogues,
     runnerApp,
     runner,
-    secrets: {
+    secrets: options.secrets ?? {
       seal: (plain) => seal(options.key, "package-setting", Buffer.from(plain, "utf8")),
       unseal: (sealed) => unseal(options.key, "package-setting", sealed).toString("utf8"),
     },

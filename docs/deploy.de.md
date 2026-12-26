@@ -59,7 +59,7 @@ Was die Seite **Gefunden** vorschlägt, liest dein KI-Assistent auch, mit dem We
 | `cap_add: [SETUID, SETGID, CHOWN]`                 | der Start findet den Benutzer für den Datenordner und die Gruppe des Sockets, dann gibt er Root ab |
 | Port `127.0.0.1:3000`                              | nur der Reverse Proxy auf diesem Server erreicht CustosHome                                        |
 | `read_only`, `cap_drop: [ALL]`, keine neuen Rechte | der Container kann sich nicht selbst ändern; Daten liegen nur im Volume                            |
-| Volume `custoshome-data`                           | Datenbank und Server-Schlüssel; sichere es                                                         |
+| Volume `custoshome-data`                           | Datenbank, Pakete und Server-Schlüssel; siehe [Sicherung](#sicherung)                              |
 
 ## Datenordner
 
@@ -69,20 +69,44 @@ Statt des benannten Volumes kannst du einen Ordner des Hosts mounten, zum Beispi
 - Gehört er root oder fehlt er, legt der Start ihn an und übergibt, was root gehört, an den Benutzer `node` des Images (1000:1000).
 - Dann schreibt er eine Testdatei. Klappt das nicht, nennt das Protokoll den Ordner, beide IDs und die Lösung, etwa `sudo chown -R 1000:1000 /volume1/docker/custoshome`. Ein `chmod 777` ist nicht nötig.
 
+## Sicherung
+
+Die Werkbank sichert CustosHome unter **Sicherung**. Eine Sicherung enthält die Datenbank (Konten, Verbindungen mit ihren Zugangsdaten, Berechtigungen, Einstellungen, Protokoll) und die installierten Pakete, verschlüsselt.
+
+1. Öffne **Verschlüsselung** und lade das **Notfallblatt** herunter. Darauf steht der Schlüssel; ohne ihn kann niemand eine Sicherung öffnen. Bewahre es getrennt von den Sicherungen auf.
+2. Das war es: Ab jetzt sichert CustosHome jede Nacht um 02:00 Uhr und behält die neuesten 7 täglichen, 4 wöchentlichen und 3 monatlichen Sicherungen. Die erste entsteht sofort. Jeden Sonntag stellt es die neueste zur Probe wieder her, ohne deine Daten anzufassen.
+
+**Wo die Sicherungen liegen.** Ohne weiteres Zutun in `backups` im Datenordner, auf derselben Platte wie die Daten. Besser mountest du eine andere Platte oder einen Ordner deines NAS unter `/backups`; CustosHome benutzt ihn von selbst:
+
+```yaml
+volumes:
+  - custoshome-data:/data
+  - /volume2/backups/custoshome:/backups
+```
+
+Gehört dieser Ordner root, übergibt der Start den Ordner selbst an den Benutzer von CustosHome. Gehört er jemand anderem, nennt das Protokoll den Befehl, der es behebt. Für eine Kopie außer Haus trägst du unten unter **Sicherung** einen WebDAV-Ordner ein (Nextcloud, viele NAS).
+
+**Uhrzeit.** Der Container läuft in UTC. Für 02:00 Uhr deiner Zeit setz `TZ`, zum Beispiel `environment: [TZ=Europe/Berlin]`.
+
+**Wiederherstellen.** Wähle die Sicherung unter **Sicherung → Wiederherstellen** und bestätige. CustosHome sichert zuerst den jetzigen Stand, spielt die Sicherung ein, beendet sich und wird von Docker neu gestartet (`restart: unless-stopped`). KI-Assistenten bekommen währenddessen die Antwort, es gleich noch einmal zu versuchen. Was nach der Sicherung geändert wurde, ist weg: Ein seitdem geändertes Passwort ist wieder das alte, und ein seitdem verbundener oder erneuerter KI-Assistent muss vielleicht neu verbunden werden. Ein seitdem abgemeldetes Gerät kann wieder angemeldet sein; beende unter **Benutzer** und **KI-Assistenten**, was nicht mehr da sein soll.
+
+**Auf einem neuen Gerät.** Richte CustosHome wie beim ersten Start ein, lade die `.backup`-Datei unter **Sicherung** hoch und stell sie mit dem Schlüssel vom Notfallblatt wieder her. Auch die öffentliche Adresse kommt aus der Sicherung; hat sie sich geändert, setz `CUSTOSHOME_PUBLIC_URL`.
+
 ## Einstellungen
 
 Keine ist Pflicht. Jede überschreibt nur; alle beginnen mit `CUSTOSHOME_`. Die alten Namen ohne Präfix gehen übergangsweise noch, mit einer Warnung im Protokoll.
 
-| Variable                        | Standard                                      | Was                                                                                    |
-| ------------------------------- | --------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `CUSTOSHOME_PUBLIC_URL`         | die Adresse von der Einrichtungsseite         | die https-Adresse, unter der claude.ai CustosHome erreicht                             |
-| `CUSTOSHOME_ADMIN_EMAIL`        | wird auf der Einrichtungsseite gefragt        | der erste Admin; mit ihr und einer öffentlichen Adresse entfällt die Einrichtungsseite |
-| `CUSTOSHOME_DOCKER_SOCKET`      | `/var/run/docker.sock`, wenn er gemountet ist | ein anderer Pfad, oder `off` für kein Docker                                           |
-| `CUSTOSHOME_DOCKER_BRIDGE_PORT` | `2375`                                        | Port der Leseliste im Container                                                        |
-| `CUSTOSHOME_TRUST_PROXY`        | `auto`                                        | welche Proxys die Client-Adresse setzen dürfen (siehe basis-app)                       |
-| `CUSTOSHOME_PORT`               | `3000`                                        | Port im Container                                                                      |
-| `CUSTOSHOME_HOST`               | alle Adressen                                 | Adresse, auf der CustosHome lauscht; `127.0.0.1` bei `network_mode: host`              |
-| `CUSTOSHOME_DATA_DIR`           | `/data`                                       | Datenbank, Server-Schlüssel, Datei `RESCUE`                                            |
+| Variable                        | Standard                                                          | Was                                                                                    |
+| ------------------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `CUSTOSHOME_PUBLIC_URL`         | die Adresse von der Einrichtungsseite                             | die https-Adresse, unter der claude.ai CustosHome erreicht                             |
+| `CUSTOSHOME_ADMIN_EMAIL`        | wird auf der Einrichtungsseite gefragt                            | der erste Admin; mit ihr und einer öffentlichen Adresse entfällt die Einrichtungsseite |
+| `CUSTOSHOME_DOCKER_SOCKET`      | `/var/run/docker.sock`, wenn er gemountet ist                     | ein anderer Pfad, oder `off` für kein Docker                                           |
+| `CUSTOSHOME_DOCKER_BRIDGE_PORT` | `2375`                                                            | Port der Leseliste im Container                                                        |
+| `CUSTOSHOME_TRUST_PROXY`        | `auto`                                                            | welche Proxys die Client-Adresse setzen dürfen (siehe basis-app)                       |
+| `CUSTOSHOME_PORT`               | `3000`                                                            | Port im Container                                                                      |
+| `CUSTOSHOME_HOST`               | alle Adressen                                                     | Adresse, auf der CustosHome lauscht; `127.0.0.1` bei `network_mode: host`              |
+| `CUSTOSHOME_DATA_DIR`           | `/data`                                                           | Datenbank, Server-Schlüssel, Datei `RESCUE`                                            |
+| `CUSTOSHOME_BACKUP_DIR`         | `/backups`, wenn es gemountet ist, sonst `backups` im Datenordner | ein anderer Ordner für die Sicherungen                                                 |
 
 Die öffentliche Adresse wird nicht bei jeder Anfrage aus dem Host-Header gelesen: Sie steht in den Anmelde-Antworten für claude.ai (OAuth), und ein gefälschter Header darf sie nicht ändern. Sie wird einmal auf der Einrichtungsseite bestätigt und gespeichert.
 
@@ -90,7 +114,7 @@ Wer an CustosHome arbeitet: [`compose.dev.yml`](../compose.dev.yml) baut das Ima
 
 ## Notfallzugang
 
-Kann sich niemand mehr anmelden, schreib `EMERGENCY_ACCESS` in die Datei `RESCUE` im Daten-Volume; ein einmaliger Link erscheint dann in dieser Datei.
+Kann sich niemand mehr anmelden, öffne aus dem Heimnetz `/emergency` an der Adresse von CustosHome, gib den Notfallcode vom Notfallblatt ein und setz ein neues Passwort. Ohne Notfallblatt schreib `EMERGENCY_ACCESS` in die Datei `RESCUE` im Daten-Volume; ein einmaliger Link erscheint dann in dieser Datei.
 
 ```sh
 docker compose exec custoshome sh -c 'echo EMERGENCY_ACCESS > /data/RESCUE'
