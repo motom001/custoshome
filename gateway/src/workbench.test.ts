@@ -63,6 +63,46 @@ describe("the Workbench of CustosHome", () => {
     expect((await fetch(`${base}/api/rights`)).status).toBe(401);
   });
 
+  it("finds a call by a word of its kept answer, beyond the newest ones, but never a masked value", async () => {
+    const cookie = await signIn("sam@example.org", "demo-password-admin");
+    const account = (
+      await gateway.accounts.list({ account: null, via: "system", viaId: null })
+    ).find((a) => a.email === "sam@example.org")!;
+    await gateway.requests.save(
+      { account, via: "session", viaId: null, fresh: true },
+      { answer: true },
+    );
+    const call = (answer: unknown) =>
+      gateway.requests.record({
+        kind: "read",
+        line: {
+          actor: account.id,
+          via: "session",
+          viaId: null,
+          action: "tool.call",
+          target: "shelf.things.get",
+          result: "ok",
+          details: {},
+        },
+        answer,
+      });
+    await call({
+      fields: [{ key: "title", value: "Blue Teapot" }],
+      login: { password: "made-up-word" },
+    });
+    for (let i = 0; i < 250; i++) await call({ title: "Cup" });
+    const search = async (word: string) =>
+      (await (
+        await fetch(`${base}/api/workbench/calls?limit=200&search=${word}`, { headers: { cookie } })
+      ).json()) as { calls: { raw: { answer: unknown } }[]; searched: { count: number } };
+    const found = await search("teapot");
+    expect(found.calls.map((c) => c.raw.answer)).toEqual([
+      { fields: [{ key: "title", value: "Blue Teapot" }], login: { password: "•••" } },
+    ]);
+    expect(found.searched.count).toBe(251);
+    expect((await search("made-up-word")).calls).toEqual([]);
+  });
+
   it("leads the admin from the start to the Workbench and serves the page", async () => {
     const cookie = await signIn("sam@example.org", "demo-password-admin");
     const home = await fetch(`${base}/`, { redirect: "manual", headers: { cookie } });
