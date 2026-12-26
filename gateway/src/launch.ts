@@ -2,13 +2,14 @@
  * The start of the container (#37, #42). Started as root, it
  * - finds the user that may write the data folder: the folder's owner when it belongs to a normal user, else the
  *   image's user "node" (1000:1000), to whom a folder of root is handed over;
+ * - hands a folder mounted for the backups to that user when it belongs to root (only the folder, #142);
  * - gives that user the group of the mounted Docker socket, read from the socket itself;
  * - drops root for good, checks that the data folder can be written, and only then loads CustosHome.
  * No PUID, PGID or DOCKER_GID to set. CustosHome itself never runs as root. Outside a container (not root) it only
  * loads CustosHome.
  */
-import { mkdirSync, statSync } from "node:fs";
-import { checkWritable, chooseOwner, handOver } from "./data-owner.ts";
+import { chownSync, mkdirSync, statSync } from "node:fs";
+import { backupFolder, checkWritable, chooseOwner, handOver } from "./data-owner.ts";
 import { groupsFor } from "./socket-group.ts";
 
 if (process.getuid?.() === 0) {
@@ -34,6 +35,15 @@ if (process.getuid?.() === 0) {
     console.log(
       `Data folder ${dir} belongs to ${user.uid}:${user.gid}: CustosHome runs as that user.`,
     );
+  }
+  const backups = backupFolder(dir, env.CUSTOSHOME_BACKUP_DIR?.trim());
+  if (statSync(backups, { throwIfNoEntry: false })?.uid === 0) {
+    try {
+      chownSync(backups, user.uid, user.gid);
+      console.log(`Backup folder ${backups} belonged to root: handed to ${user.uid}:${user.gid}.`);
+    } catch (e) {
+      console.warn(`Could not hand ${backups} to the user: ${(e as Error).message}`);
+    }
   }
   process.setgroups!(groupsFor(user.gid, socket));
   process.setgid!(user.gid);

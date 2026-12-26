@@ -24,7 +24,11 @@ services:
     # environment: [CUSTOSHOME_HOST=127.0.0.1]
     volumes:
       - custoshome-data:/data
+      # Backups on another disk or a NAS (docs/deploy.md, "Backup"); without this line they lie in the data folder.
+      # - /path/on/another/disk:/backups
       - /var/run/docker.sock:/var/run/docker.sock:ro
+    # The nightly backup starts at 02:00 of this time zone; without it, of UTC.
+    # environment: [TZ=Europe/Berlin]
     read_only: true
     tmpfs: [/tmp]
     # The start hands a data folder of root to its user (chown), then drops root (setuid, setgid); CustosHome runs as an

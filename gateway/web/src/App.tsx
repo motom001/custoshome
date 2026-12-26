@@ -16,6 +16,7 @@ import {
   AiAssistantPage,
   useAiAssistants,
   useApiKeys,
+  BackupPage,
   BrandMark,
   ConnectionList,
   ConnectionPage,
@@ -58,6 +59,7 @@ import { LOGO_SVG } from "../../src/logo.ts";
 
 const logoMark = `data:image/svg+xml,${encodeURIComponent(LOGO_SVG)}`;
 import { ACCOUNT_BASE, AREAS, GROUPS, OVERVIEW_COUNT, WORKBENCH_BASE } from "../../src/areas.ts";
+import { EncryptionPage } from "./EncryptionPage.tsx";
 import { FoundSection, SetupBar, useFound, useSetup } from "./Found.tsx";
 import { go, useWhere } from "./router.ts";
 
@@ -72,6 +74,24 @@ const TEXTS = {
     "custoshome.back": "Back to the Workbench",
     "workbench.area.versions.name": "Versions",
     "workbench.area.versions.when": "see which version runs and whether a newer one is out",
+    "workbench.area.backup.name": "Backup",
+    "workbench.area.backup.when": "set up, check and restore backups",
+    "workbench.area.backup.also": "Restore|Restoring|Off site",
+    "workbench.area.encryption.name": "Encryption",
+    "workbench.area.encryption.when": "download the emergency sheet with the key",
+    "workbench.area.encryption.also": "Emergency sheet|Key|Emergency code",
+    // The words of basis-app, said for CustosHome: what is in a backup, and that it starts again after a restore.
+    "workbench.backup.lead":
+      "A backup holds accounts, connections with their sign-in data, rights, settings, the log and the installed packages, all from the same moment and encrypted. The key is not in it: it stands on your emergency sheet.",
+    "workbench.backup.now.reason-help":
+      "A short name, e.g. “Before the update”. It is shown in the list, when restoring and in the log.",
+    "workbench.backup.restore.done":
+      "The backup {name} has been restored. CustosHome is starting again; reload the page in a moment. Sign in again if you are asked to, with the password from the time of the backup.",
+    "custoshome.encryption.open": "Open Encryption",
+    "custoshome.encryption.notice.code-used":
+      "The emergency code of your emergency sheet was used and no longer works. Download a new sheet.",
+    "custoshome.encryption.notice.unreadable":
+      "{count} stored secrets cannot be read with the key in place and must be entered again.",
   },
   de: {
     "custoshome.name": "CustosHome",
@@ -84,6 +104,23 @@ const TEXTS = {
     "custoshome.back": "Zurück zur Werkbank",
     "workbench.area.versions.name": "Versionen",
     "workbench.area.versions.when": "sehen, welche Version läuft und ob es eine neuere gibt",
+    "workbench.area.backup.name": "Sicherung",
+    "workbench.area.backup.when": "Sicherungen einrichten, prüfen und wiederherstellen",
+    "workbench.area.backup.also": "Wiederherstellen|Wiederherstellung|Backup|Außer Haus",
+    "workbench.area.encryption.name": "Verschlüsselung",
+    "workbench.area.encryption.when": "das Notfallblatt mit dem Schlüssel herunterladen",
+    "workbench.area.encryption.also": "Notfallblatt|Schlüssel|Notfallcode",
+    "workbench.backup.lead":
+      "Eine Sicherung enthält Konten, Verbindungen mit ihren Zugangsdaten, Berechtigungen, Einstellungen, das Protokoll und die installierten Pakete, alles vom selben Zeitpunkt und verschlüsselt. Der Schlüssel ist nicht dabei: Er steht auf deinem Notfallblatt.",
+    "workbench.backup.now.reason-help":
+      "Ein kurzer Name, z. B. „Vor dem Update“. Er steht in der Liste, beim Wiederherstellen und im Protokoll.",
+    "workbench.backup.restore.done":
+      "Die Sicherung {name} ist wiederhergestellt. CustosHome startet gerade neu; lade die Seite gleich neu. Melde dich neu an, wenn du gefragt wirst, mit dem Passwort aus der Zeit der Sicherung.",
+    "custoshome.encryption.open": "Verschlüsselung öffnen",
+    "custoshome.encryption.notice.code-used":
+      "Der Notfallcode deines Notfallblatts wurde benutzt und gilt nicht mehr. Lade ein neues Notfallblatt herunter.",
+    "custoshome.encryption.notice.unreadable":
+      "{count} gespeicherte Geheimnisse sind mit dem jetzigen Schlüssel nicht lesbar und müssen neu eingegeben werden.",
   },
 };
 
@@ -398,6 +435,28 @@ export function App() {
               rightsHref={href("rights")}
               hrefOf={(e) => href("calls", e)}
               rightsApi="/api/rights"
+            />
+          ),
+        };
+      case "backup":
+        return {
+          page: (
+            <BackupPage
+              texts={texts}
+              narrow={narrow}
+              offsiteApi="/api/backup/offsite"
+              emergencySheetHref={href("encryption")}
+            />
+          ),
+        };
+      case "encryption":
+        return {
+          page: (
+            <EncryptionPage
+              texts={texts}
+              narrow={narrow}
+              here={href("encryption")}
+              backupHref={href("backup")}
             />
           ),
         };

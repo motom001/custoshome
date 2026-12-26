@@ -23,10 +23,14 @@ import {
   serviceAccountRoutes,
   sessionOf,
   webAccessRoutes,
+  backupRoutes,
+  encryptionRoutes,
+  offsiteRoutes,
   signInRedirect,
 } from "@basis-app/server";
 import {
   createAreaList,
+  createBackupServer,
   createCallsServer,
   type CallsRequestLog,
   createPackagesServer,
@@ -46,6 +50,7 @@ import {
   OVERVIEW_COUNT,
   WORKBENCH_BASE,
 } from "./areas.ts";
+import type { Safekeeping } from "./backup.ts";
 import type { Discovery } from "./discovery.ts";
 import type { Upstreams } from "./upstream.ts";
 import { COMMIT, IMAGE, NAME, VERSION } from "./version.ts";
@@ -82,6 +87,8 @@ export function workbenchRoutes(options: {
   requests?: RequestLog;
   /** API keys: each is an app of the read rules beside the AI assistants (basis-app #321). */
   apiKeys?: ApiKeys;
+  /** Backup, restore, the key and the emergency code (#142). */
+  safekeeping?: Safekeeping;
   /** Folder of the built page (`gateway/web/dist`); without it only the JSON routes answer. */
   site?: string;
   /** For tests: where the newest version comes from; by default the image registry, only in the image. */
@@ -196,6 +203,7 @@ export function workbenchRoutes(options: {
       return null;
     },
   });
+  const keep = options.safekeeping ? safekeepingRoutes(options.safekeeping, actorOf) : null;
   const workbench = createWorkbenchServer({
     areas,
     store: store.settings,
@@ -209,6 +217,7 @@ export function workbenchRoutes(options: {
       // Only from the last search: the navigation never starts one (the overview does).
       found: async () => ({ todo: options.packages.discovery?.open() ?? 0 }),
     },
+    ...(keep ? { overview: keep.overview } : {}),
     app: {
       name: NAME,
       version: VERSION,
@@ -229,6 +238,7 @@ export function workbenchRoutes(options: {
       ...packages.rules,
       ...versions.rules,
       ...calls.rules,
+      ...(keep?.rules ?? []),
       rule("*", "/api/rights*", "rights"),
       rule("*", "/api/accounts*", "users"),
       rule("*", "/api/service-accounts*", "users"),
@@ -327,6 +337,7 @@ export function workbenchRoutes(options: {
       (await packages.handle(request)) ??
       (await versions.handle(request)) ??
       (await calls.handle(request)) ??
+      (await keep?.api(request, info)) ??
       (accountApi && !mine ? await accountApi(request) : undefined) ??
       (serviceAccountsApi ? await serviceAccountsApi(request) : undefined) ??
       (webAccessApi ? await webAccessApi(request, info) : null) ??
@@ -366,7 +377,94 @@ export function workbenchRoutes(options: {
     });
   };
 
-  return async (request, info) => (await api(request, info)) ?? (await page(request, info));
+  return async (request, info) =>
+    (await keep?.emergency(request, info)) ??
+    (await api(request, info)) ??
+    (await page(request, info));
+}
+
+/**
+ * The routes, rules and overview notices of the areas Backup and Encryption (#142). The parts of basis-app check for
+ * an admin themselves; downloading and restoring a backup and the emergency sheet need a fresh sign-in.
+ */
+function safekeepingRoutes(
+  safekeeping: Safekeeping,
+  actorOf: (request: Request) => Promise<Actor | null>,
+) {
+  const { backups, offsite, encryption } = safekeeping;
+  const own = createBackupServer({
+    state: async () => ({ status: await backups.status(), storage: await backups.storage() }),
+    offsite: () => offsite.status(),
+    emergencySheetHref: `${WORKBENCH_BASE}/encryption`,
+  });
+  const backup = backupRoutes({
+    backups,
+    async authenticate(request) {
+      const actor = await actorOf(request);
+      const a = actor?.account;
+      return a && actor.via === "session" && !a.locked
+        ? { id: a.id, email: a.email, role: a.role }
+        : null;
+    },
+    fresh: async (request) => {
+      const actor = await actorOf(request);
+      return !!actor?.account && actor.fresh === true && !actor.signedInBy;
+    },
+    offsite: offsiteRoutes({ offsite, authenticate: actorOf }),
+  });
+  const encryptionApi = encryptionRoutes(encryption, {
+    authenticate: actorOf,
+    emergency: safekeeping.emergency,
+    app: NAME,
+  });
+  return {
+    rules: [
+      ...own.rules,
+      rule("*", "/api/encryption", "encryption"),
+      rule("*", "/api/encryption/*", "encryption"),
+    ],
+    overview: [
+      own.overview,
+      {
+        area: "encryption",
+        async notices() {
+          const { sheet, issues } = await encryption.status("en");
+          const action = {
+            label: { key: "custoshome.encryption.open" },
+            href: `${WORKBENCH_BASE}/encryption`,
+          };
+          const notice = (key: string, values?: Record<string, number>) => ({
+            key: `encryption.${key}`,
+            level: "warn" as const,
+            area: "encryption",
+            text: { key: `custoshome.encryption.notice.${key}`, ...(values ? { values } : {}) },
+            action,
+          });
+          const unreadable = issues.filter((i) => i.problem === "unreadable").length;
+          return [
+            ...(sheet.codeUsedAt === null ? [] : [notice("code-used")]),
+            ...(unreadable ? [notice("unreadable", { count: unreadable })] : []),
+          ];
+        },
+      },
+    ],
+    /** `/api/backup` and `/api/encryption`, behind the guard of the Workbench. */
+    async api(request: Request, info: RequestInfo): Promise<Response | undefined> {
+      const answer = (await backup.handle(request)) ?? (await encryptionApi(request, info));
+      // The first emergency sheet: from now on the nightly backup runs, and the first one is made right away.
+      if (answer?.status === 200 && new URL(request.url).pathname === "/api/encryption/sheet") {
+        const actor = await actorOf(request);
+        if (actor) await safekeeping.sheetDownloaded(actor);
+      }
+      return answer;
+    },
+    /** `/emergency`: a new password with the code of the emergency sheet, without a session. */
+    async emergency(request: Request, info: RequestInfo): Promise<Response | undefined> {
+      return new URL(request.url).pathname === "/emergency"
+        ? encryptionApi(request, info)
+        : undefined;
+    },
+  };
 }
 
 const TYPES: Record<string, string> = {

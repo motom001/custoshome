@@ -59,7 +59,7 @@ What the page **Found** suggests, your assistant reads too, with the tool `custo
 | `cap_add: [SETUID, SETGID, CHOWN]`                | the start finds the user for the data folder and the socket's group, then drops root |
 | port `127.0.0.1:3000`                             | only the reverse proxy on this server reaches CustosHome                             |
 | `read_only`, `cap_drop: [ALL]`, no new privileges | the container cannot change itself; data lives only in the volume                    |
-| volume `custoshome-data`                          | database and server key; back it up                                                  |
+| volume `custoshome-data`                          | database, packages and server key; see [Backup](#backup)                             |
 
 ## Data folder
 
@@ -69,20 +69,44 @@ Instead of the named volume you may mount a folder of the host, for example on a
 - It belongs to root, or is missing: the start creates it and hands what belongs to root to the image's user `node` (1000:1000).
 - Then it writes a test file. If that fails, the log names the folder, both ids and the fix, such as `sudo chown -R 1000:1000 /volume1/docker/custoshome`. No `chmod 777` is needed.
 
+## Backup
+
+The Workbench backs up CustosHome under **Backup**. A backup holds the database (accounts, connections with their sign-in data, rights, settings, log) and the installed packages, encrypted.
+
+1. Open **Encryption** and download the **emergency sheet**. It holds the key; without it nobody can open a backup. Keep it away from the backups.
+2. That is all: from now on CustosHome backs up every night at 02:00 and keeps the newest 7 daily, 4 weekly and 3 monthly backups. The first one is made at once. Every Sunday it restores the newest one on trial, without touching your data.
+
+**Where the backups lie.** By default in `backups` in the data folder, on the same disk as the data. Better mount another disk or a folder of your NAS at `/backups`; CustosHome uses it by itself:
+
+```yaml
+volumes:
+  - custoshome-data:/data
+  - /volume2/backups/custoshome:/backups
+```
+
+If that folder belongs to root, the start hands the folder itself to CustosHome's user. If it belongs to somebody else, the log names the command that fixes it. For a copy off site, enter a WebDAV folder (Nextcloud, many NAS) at the bottom of **Backup**.
+
+**Time.** The container runs in UTC. For 02:00 of your own time set `TZ`, for example `environment: [TZ=Europe/Berlin]`.
+
+**Restore.** Choose the backup under **Backup → Restore** and confirm. CustosHome backs up the current state first, puts the backup in place, ends and is started again by Docker (`restart: unless-stopped`). Meanwhile AI assistants get "try again in a moment". What was changed after the backup is gone: a password changed since is the old one again, and an AI assistant connected or renewed since may have to be connected again. A device signed out since then may be signed in again, so end what must not be there under **Users** and **AI assistants**.
+
+**On a new machine.** Set CustosHome up as on the first start, upload the `.backup` file under **Backup** and restore it with the key from the emergency sheet. The public address comes from the backup too; if it has changed, set `CUSTOSHOME_PUBLIC_URL`.
+
 ## Settings
 
 None is required. Each one only overrides; all start with `CUSTOSHOME_`. The old names without prefix still work for a while, with a warning in the log.
 
-| Variable                        | Default                                   | What                                                                 |
-| ------------------------------- | ----------------------------------------- | -------------------------------------------------------------------- |
-| `CUSTOSHOME_PUBLIC_URL`         | the address from the setup page           | the https address claude.ai reaches CustosHome at                    |
-| `CUSTOSHOME_ADMIN_EMAIL`        | asked on the setup page                   | the first admin; with it and a public address there is no setup page |
-| `CUSTOSHOME_DOCKER_SOCKET`      | `/var/run/docker.sock` when it is mounted | another path, or `off` for no Docker                                 |
-| `CUSTOSHOME_DOCKER_BRIDGE_PORT` | `2375`                                    | port of the reading list inside the container                        |
-| `CUSTOSHOME_TRUST_PROXY`        | `auto`                                    | which proxies may set the client address (see basis-app)             |
-| `CUSTOSHOME_PORT`               | `3000`                                    | port inside the container                                            |
-| `CUSTOSHOME_HOST`               | all addresses                             | address to listen on; `127.0.0.1` with `network_mode: host`          |
-| `CUSTOSHOME_DATA_DIR`           | `/data`                                   | database, server key, `RESCUE` file                                  |
+| Variable                        | Default                                                          | What                                                                 |
+| ------------------------------- | ---------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `CUSTOSHOME_PUBLIC_URL`         | the address from the setup page                                  | the https address claude.ai reaches CustosHome at                    |
+| `CUSTOSHOME_ADMIN_EMAIL`        | asked on the setup page                                          | the first admin; with it and a public address there is no setup page |
+| `CUSTOSHOME_DOCKER_SOCKET`      | `/var/run/docker.sock` when it is mounted                        | another path, or `off` for no Docker                                 |
+| `CUSTOSHOME_DOCKER_BRIDGE_PORT` | `2375`                                                           | port of the reading list inside the container                        |
+| `CUSTOSHOME_TRUST_PROXY`        | `auto`                                                           | which proxies may set the client address (see basis-app)             |
+| `CUSTOSHOME_PORT`               | `3000`                                                           | port inside the container                                            |
+| `CUSTOSHOME_HOST`               | all addresses                                                    | address to listen on; `127.0.0.1` with `network_mode: host`          |
+| `CUSTOSHOME_DATA_DIR`           | `/data`                                                          | database, server key, `RESCUE` file                                  |
+| `CUSTOSHOME_BACKUP_DIR`         | `/backups` when it is mounted, else `backups` in the data folder | another folder for the backups                                       |
 
 The public address is not read from each request's Host header: it goes into the sign-in answers for claude.ai (OAuth), and a forged header must not change it. It is confirmed once on the setup page and kept.
 
@@ -90,7 +114,7 @@ For working on CustosHome, [`compose.dev.yml`](../compose.dev.yml) builds the im
 
 ## Emergency access
 
-If nobody can sign in any more, write `EMERGENCY_ACCESS` into the file `RESCUE` in the data volume; a one-time link then appears in that file.
+If nobody can sign in any more, open `/emergency` at the address of CustosHome from the home network, enter the emergency code of the emergency sheet and set a new password. Without a sheet, write `EMERGENCY_ACCESS` into the file `RESCUE` in the data volume; a one-time link then appears in that file.
 
 ```sh
 docker compose exec custoshome sh -c 'echo EMERGENCY_ACCESS > /data/RESCUE'

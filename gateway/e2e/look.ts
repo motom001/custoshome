@@ -10,6 +10,8 @@
  *   - the users area (#85) shows no person or no page for the one chosen,
  *   - the area Tools (basis-app ADR 0005) cannot call the gateway status over the REST API,
  *   - a package just installed is missing under "New connection" until the page is reloaded (#132),
+ *   - the emergency sheet (#142) does not download, or the first backup does not follow it by itself,
+ *   - a restore in the Workbench does not bring the data back after CustosHome started again,
  *   - "My account" does not stand in the three columns (groups, items, the chosen item),
  *   - Enter in a field does not send its form (setup, password, sign-in).
  *
@@ -34,14 +36,18 @@ const problems: string[] = [];
 const data = mkdtempSync(join(tmpdir(), "custoshome-look-"));
 mkdirSync(OUT, { recursive: true });
 
-const server = spawn(process.execPath, ["src/main.ts"], {
-  cwd: new URL("..", import.meta.url).pathname,
-  env: { ...process.env, CUSTOSHOME_DATA_DIR: data, CUSTOSHOME_PORT: String(PORT) },
-  stdio: ["ignore", "pipe", "pipe"],
-});
 let log = "";
-server.stdout.on("data", (b: Buffer) => (log += b.toString()));
-server.stderr.on("data", (b: Buffer) => (log += b.toString()));
+function start() {
+  const child = spawn(process.execPath, ["src/main.ts"], {
+    cwd: new URL("..", import.meta.url).pathname,
+    env: { ...process.env, CUSTOSHOME_DATA_DIR: data, CUSTOSHOME_PORT: String(PORT) },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  child.stdout.on("data", (b: Buffer) => (log += b.toString()));
+  child.stderr.on("data", (b: Buffer) => (log += b.toString()));
+  return child;
+}
+let server = start();
 
 /** The setup code from the log (#50); the page itself is at every address. */
 async function setupCode(): Promise<string> {
@@ -255,6 +261,63 @@ try {
     if (columns !== 3) problems.push(`account: ${String(columns)} of 3 columns show`);
     await check(p, "account", { appBar: true });
   }
+
+  // Backup (#142). The emergency sheet first: it switches the nightly backup on and makes the first one.
+  await light.goto(`${BASE}/workbench/encryption`);
+  await light.waitForSelector(".ch-encryption section button", { timeout: 15_000 });
+  await check(light, "encryption-before", { appBar: true });
+  const [sheet] = await Promise.all([
+    light.waitForEvent("download", { timeout: 15_000 }),
+    light.click(".ch-encryption section button"),
+  ]);
+  if (!sheet.suggestedFilename().endsWith(".pdf")) problems.push("encryption: the sheet is no PDF");
+  for (const p of pages) {
+    await p.goto(`${BASE}/workbench/encryption`);
+    await p.waitForSelector(".ch-encryption__facts", { timeout: 15_000 });
+    await check(p, "encryption", { appBar: true });
+    await p.goto(`${BASE}/workbench/backup`);
+    await p.waitForSelector('input[name="backup-restore"]', { timeout: 30_000 });
+    await check(p, "backup", { appBar: true });
+  }
+  // A restore for real: the name changed after the backup is the old one again once CustosHome has started anew.
+  const nameOf = () =>
+    light.evaluate(async () => ((await (await fetch("/api/me")).json()) as { name: string }).name);
+  const nameBefore = await nameOf();
+  await light.evaluate(() =>
+    fetch("/api/account", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "After the backup" }),
+    }),
+  );
+  if ((await nameOf()) !== "After the backup") problems.push("backup: the name did not change");
+  light.on("dialog", (d) => void d.accept());
+  const ended = new Promise<number | null>((done) => server.once("exit", done));
+  await light.locator('input[name="backup-restore"]').last().check();
+  const restore = light.locator("#backup-restore-section");
+  await restore.locator("button.ba-button--danger").waitFor({ timeout: 15_000 });
+  await restore.locator("input[type=checkbox]").last().check();
+  await restore.locator("button.ba-button--danger").click();
+  await restore
+    .locator(".ba-backup__progress .ba-notice--good")
+    .first()
+    .waitFor({ timeout: 30_000 });
+  await restore.scrollIntoViewIfNeeded();
+  await check(light, "backup-restored", { appBar: true });
+  const exit = await Promise.race([
+    ended,
+    new Promise<string>((done) => setTimeout(() => done("still running"), 15_000)),
+  ]);
+  if (exit !== 75) problems.push(`backup: after the restore CustosHome ended with ${String(exit)}`);
+  log = "";
+  server = start();
+  for (let i = 0; i < 300 && !log.includes("is ready."); i++)
+    await new Promise((r) => setTimeout(r, 100));
+  await light.goto(`${BASE}/workbench`);
+  await light.waitForSelector("main", { timeout: 15_000 });
+  if ((await nameOf()) !== nameBefore)
+    problems.push("backup: the restore did not bring the old name back");
+  await check(light, "after-restore", { appBar: true });
 } catch (e) {
   problems.push(`The walk stopped: ${e instanceof Error ? e.message : String(e)}`);
 } finally {
@@ -269,5 +332,5 @@ if (problems.length) {
   process.exit(1);
 }
 console.log(
-  `Look check passed: setup, password, sign-in, Workbench, AI assistants, users, tools, new connection and my account, light and dark. Screenshots: ${OUT}`,
+  `Look check passed: setup, password, sign-in, Workbench, AI assistants, users, tools, new connection, my account, encryption, backup and a real restore, light and dark. Screenshots: ${OUT}`,
 );

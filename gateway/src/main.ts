@@ -6,16 +6,17 @@ import {
   Startup,
   chain,
   listenEarly,
-  loadServerKey,
   nodeListener,
   parseTrust,
   sqliteStore,
 } from "@basis-app/server";
 import { NAME, createGateway } from "./app.ts";
-import { checkWritable } from "./data-owner.ts";
+import { DATABASE_FILE, PACKAGES_FOLDER } from "./backup.ts";
+import { backupFolder, checkWritable } from "./data-owner.ts";
 import { startDockerBridge } from "./docker-socket.ts";
 import { envSetting } from "./env.ts";
 import { type LocalServices, folderBlobs } from "./packages.ts";
+import { reopenableStore } from "./reopen.ts";
 import { setupHandler } from "./setup.ts";
 
 /**
@@ -32,6 +33,7 @@ import { setupHandler } from "./setup.ts";
  *   CUSTOSHOME_DOCKER_SOCKET  default /var/run/docker.sock when it is mounted; "off" for no Docker. CustosHome passes
  *                           only a fixed list of reading requests on, at http://127.0.0.1:2375 inside the container
  *                           (CUSTOSHOME_DOCKER_BRIDGE_PORT); the docker package uses it when its address is empty.
+ *   CUSTOSHOME_BACKUP_DIR   where the backups go (#142); default the folder mounted at /backups, else DATA_DIR/backups
  * The old names without the prefix still work for a while, with a warning.
  * Emergency access: write EMERGENCY_ACCESS into DATA_DIR/RESCUE, and the one-time link appears in that file.
  */
@@ -62,6 +64,17 @@ try {
   startup.fail(e);
   setTimeout(() => process.exit(1), 30_000);
   await new Promise(() => {});
+}
+// Backups that cannot be written do not stop CustosHome: the log says how to fix it, and the overview that they fail.
+const backups = backupFolder(dir, envSetting("BACKUP_DIR"));
+try {
+  checkWritable(
+    backups,
+    { uid: process.getuid?.() ?? -1, gid: process.getgid?.() ?? -1 },
+    "backup",
+  );
+} catch (e) {
+  console.error((e as Error).message);
 }
 const site = envSetting("SITE_DIR") ?? new URL("../web/dist", import.meta.url).pathname;
 if (!existsSync(site)) console.warn(`No Workbench page in ${site}: run npm run build first.`);
@@ -94,24 +107,49 @@ if (socket) {
 }
 
 startup.step("database");
-const store = sqliteStore({ path: join(dir, "custoshome.db") });
+// A restore closes the database, swaps the file and opens it again (#142).
+const database = reopenableStore(() => sqliteStore({ path: join(dir, DATABASE_FILE) }));
+const { store } = database;
 const envUrl = envSetting("PUBLIC_URL");
 const savedUrl = (await store.settings.get<string>(PUBLIC_URL_KEY)) ?? undefined;
 const adminEmail = envSetting("ADMIN_EMAIL");
 const firstStart = (await store.accounts.list()).length === 0;
+
+/** Exit code after a restore: not 0, so that service managers which restart only after a failure start it again too. */
+const RESTART = 75;
+
+/** Everything in memory still knows the old data: end, and let Docker (`restart: unless-stopped`) start again. */
+function restartAfterRestore() {
+  console.log(
+    "The backup is restored. CustosHome ends now and starts again with the restored data.",
+  );
+  // The page in the browser asks every second how the restore went; give it the time to hear it.
+  setTimeout(() => {
+    void database.hold().finally(() => process.exit(RESTART));
+  }, 5_000);
+}
 
 /** Starts the gateway at this public address: packages in the sandbox, pass-through connections. */
 async function start(publicUrl: string | undefined) {
   const issuer = (publicUrl || `http://localhost:${port}`).replace(/\/+$/u, "");
   const gateway = createGateway({
     store,
-    key: loadServerKey(join(dir, "server.key")),
+    data: {
+      dir,
+      backups,
+      hold: database.hold,
+      reopen: database.reopen,
+      onRestored: restartAfterRestore,
+      trust,
+    },
     issuer,
     rescueFile: join(dir, "RESCUE"),
-    blobs: folderBlobs(join(dir, "packages")),
+    blobs: folderBlobs(join(dir, PACKAGES_FOLDER)),
     local,
     ...(existsSync(site) ? { site } : {}),
   });
+  // The key first: packages and second factors open their secrets with it.
+  await gateway.safekeeping?.load();
   gateway.rescue?.start();
   // Trims the details of the call log and ends a debug mode that ran out (basis-app #338).
   gateway.requests.start();
@@ -121,6 +159,7 @@ async function start(publicUrl: string | undefined) {
   await gateway.packages.upstreams.start();
   // The one table of rights (basis-app ADR 0006). When it cannot move, what was set before keeps holding.
   await gateway.moveRights().catch((e: unknown) => console.error(e));
+  gateway.safekeeping?.start();
   return { gateway, issuer };
 }
 

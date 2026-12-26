@@ -32,6 +32,13 @@ import {
   webAccessGuard,
 } from "@basis-app/server";
 import { type Blobs, type Logger, memoryBlobs } from "@basis-app/packages";
+import {
+  type DataFolders,
+  PACKAGE_SECRETS,
+  type Safekeeping,
+  createEncryption,
+  createSafekeeping,
+} from "./backup.ts";
 import { createPackages, type LocalServices } from "./packages.ts";
 import { LOGO_SVG } from "./logo.ts";
 import { NAME, VERSION } from "./version.ts";
@@ -68,11 +75,16 @@ export interface Gateway {
   packages: ReturnType<typeof createPackages>;
   /** What the call log keeps (basis-app #338); call `requests.start()` once to trim it now and then. */
   requests: RequestLog;
+  /** Backup, restore and the key (#142); only with `data`. Call `load()` before anything else, then `start()`. */
+  safekeeping: Safekeeping | undefined;
 }
 
 export function createGateway(options: {
   store: Store;
-  key: ServerKey;
+  /** The key of what is sealed, for a gateway without `data` (tests); with `data` it is `server.key` there. */
+  key?: ServerKey;
+  /** The data folder on the disk: with it come backup, restore and the emergency sheet (#142). */
+  data?: DataFolders;
   /** The public https address, for example the reverse proxy's. */
   issuer: string;
   /** Path of the `RESCUE` file for the emergency access; without it there is none. */
@@ -92,9 +104,15 @@ export function createGateway(options: {
   fetch?: typeof fetch;
   clock?: () => number;
 }): Gateway {
-  const { store, key, issuer } = options;
+  const { store, issuer, data } = options;
   const clock = options.clock ?? Date.now;
   const log = new AuditLog(store, clock);
+  const encryption = data
+    ? createEncryption({ store, log, clock, dir: data.dir, issuer })
+    : undefined;
+  // The key of `encryption` is one Buffer that keeps its identity: a changed or restored key reaches every part.
+  const key = encryption?.key ?? options.key;
+  if (!key) throw new Error("The gateway needs a key or a data folder.");
   const accounts = new Accounts(store, log, clock);
   const password = new PasswordSignIn(store, log, clock);
   const sessions = new Sessions(store, log, clock);
@@ -196,6 +214,7 @@ export function createGateway(options: {
     store,
     log,
     key,
+    ...(encryption ? { secrets: encryption.secrets(PACKAGE_SECRETS) } : {}),
     tools,
     rights,
     blobs: options.blobs ?? memoryBlobs(),
@@ -205,6 +224,20 @@ export function createGateway(options: {
   });
   // The page "Found" for the assistant (#107): it recommends packages, the admin installs them.
   tools.add(suggestionsTool(packages.discovery));
+  const safekeeping =
+    data && encryption
+      ? createSafekeeping({
+          store,
+          log,
+          clock,
+          data,
+          encryption,
+          passwords: password,
+          secondFactor,
+          manager: packages.manager,
+          ...(options.fetch ? { fetch: options.fetch } : {}),
+        })
+      : undefined;
   // "Web interface from the local network only" (basis-app #301): the admin switches it on the users page; AI
   // assistants keep reaching /mcp and OAuth from outside.
   const webAccess = new WebAccess(store.settings, log);
@@ -221,6 +254,7 @@ export function createGateway(options: {
     account: { accounts, passwords: password, secondFactor, links },
     webAccess,
     apiKeys,
+    ...(safekeeping ? { safekeeping } : {}),
     ...(options.site ? { site: options.site } : {}),
     ...(options.latestVersion ? { latestVersion: options.latestVersion } : {}),
     ...(options.componentsFile ? { componentsFile: options.componentsFile } : {}),
@@ -298,6 +332,7 @@ export function createGateway(options: {
 
   return {
     handler: chain(
+      ...(safekeeping ? [safekeeping.gate] : []),
       webAccessGuard(webAccess, { open: [...OUTSIDE_PATHS, "/rest"] }),
       oauthRoutes(oauth),
       mcp,
@@ -337,5 +372,6 @@ export function createGateway(options: {
     rescue,
     packages,
     requests,
+    safekeeping,
   };
 }

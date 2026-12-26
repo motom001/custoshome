@@ -163,3 +163,48 @@ body {
   color: var(--ba-ink);
   border-bottom: 1px solid var(--ba-line);
 }
+
+/* Encryption (#142): the emergency sheet, the key and what is sealed with it. */
+.ch-encryption {
+  padding-bottom: var(--ba-space-6, 32px);
+}
+.ch-encryption section {
+  margin-top: var(--ba-space-6, 32px);
+}
+.ch-encryption__quiet {
+  color: var(--ba-muted, #4b5565);
+  font-size: 0.9rem;
+}
+.ch-encryption__check {
+  display: flex;
+  align-items: baseline;
+  gap: var(--ba-space-2, 8px);
+  margin-top: var(--ba-space-4, 16px);
+}
+.ch-encryption__facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--ba-space-1, 4px) var(--ba-space-4, 16px);
+  margin: 0;
+}
+.ch-encryption__facts dt {
+  color: var(--ba-muted, #4b5565);
+}
+.ch-encryption__facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.ch-encryption__table {
+  border-collapse: collapse;
+}
+.ch-encryption__table th,
+.ch-encryption__table td {
+  padding: var(--ba-space-1, 4px) var(--ba-space-4, 16px) var(--ba-space-1, 4px) 0;
+  border-bottom: 1px solid var(--ba-line, #dde2e8);
+  text-align: left;
+  font-weight: 400;
+}
+.ch-encryption__table thead th {
+  color: var(--ba-muted, #4b5565);
+  font-size: 0.9rem;
+}

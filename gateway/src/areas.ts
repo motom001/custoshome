@@ -19,6 +19,9 @@
  *   last used and when it ends, and "Revoke". People make their own keys in "My account".
  *
  * Users, AI assistants, API keys and rights stand together under "Accounts and security" (#89): who may do what.
+ * - `backup`: back up now, schedule, trial restore, restore and the copy off site (#142). For admins only: whoever
+ *   restores a backup replaces every account and right.
+ * - `encryption`: the key's state, the emergency sheet with key and emergency code, and what is sealed (#142).
  * - `calls`: every call of a tool, like the network panel of a browser (basis-app #322): who called which tool on which
  *   connection, how it ended, how long it took, and the package's requests to the device, summed per host and status.
  * - `versions`: the running version, whether a newer one is on its channel, basis-app, libraries and packages.
@@ -67,6 +70,8 @@ export const AREAS = [
   },
   { path: "api-keys", group: "accounts", middle: true, sensitive: true },
   { path: "rights", group: "accounts", onTheGo: 2, help: "rights/" },
+  { path: "backup", group: "data", sensitive: true, help: "backup/" },
+  { path: "encryption", group: "data", sensitive: true, help: "backup/#emergency-sheet" },
   { path: "calls", group: "maintenance", middle: true },
   { path: "versions", group: "maintenance", counter: "versions", help: "versions/" },
 ] as const;

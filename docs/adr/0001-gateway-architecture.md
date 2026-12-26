@@ -43,7 +43,7 @@ Each system is a package in [custoshome-registry](https://github.com/motom001/cu
 
 ### 3. Access data stays in CustosHome
 
-Addresses, tokens, client IDs and secrets of the systems are **package settings** (basis-app #176): secrets are sealed with the server key, never shown again, never written to the log or the history, and given to a package's code only inside the call. They never reach the assistant: no tool returns them, and tool input never carries them. Service addresses count as confirmed by the owner, so the sandbox may reach them in the home network. A service with a self-signed certificate gets its fingerprint confirmed once (basis-app #193); a changed certificate stops the calls until the owner looks again. Server key and database live together in the data volume and in the backup.
+Addresses, tokens, client IDs and secrets of the systems are **package settings** (basis-app #176): secrets are sealed with the server key, never shown again, never written to the log or the history, and given to a package's code only inside the call. They never reach the assistant: no tool returns them, and tool input never carries them. Service addresses count as confirmed by the owner, so the sandbox may reach them in the home network. A service with a self-signed certificate gets its fingerprint confirmed once (basis-app #193); a changed certificate stops the calls until the owner looks again. Server key and database live together in the data volume. A backup holds only the database and the packages, encrypted; the key stands on the emergency sheet (#142).
 
 ### 4. Tool names: package, group, tool
 
