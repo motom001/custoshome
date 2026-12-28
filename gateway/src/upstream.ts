@@ -482,7 +482,10 @@ export class Upstreams {
       .map((c) => (c.type === "text" ? (c.text ?? "") : `[${c.type}]`))
       .join("\n");
     const answer = short(text, limit);
-    return result.isError ? `The system answered with an error: ${answer}` : answer;
+    // Marked as failed, so the assistant sees an error and the call does not count as done.
+    return result.isError
+      ? { text: `The system answered with an error: ${answer}`, failed: true as const }
+      : answer;
   }
 }
 

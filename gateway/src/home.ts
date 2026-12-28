@@ -240,6 +240,9 @@ export class Home {
                   ...(context.trace ? { trace: context.trace } : {}),
                 }),
               );
+              // The package says why it could not read its system (a refused key, an address nobody answers at).
+              if (typeof answer !== "string" && answer.failed && !hasItems(answer.data?.[field]))
+                return { source, failed: reasonOf(answer.text) };
               const list = typeof answer === "string" ? undefined : answer.data?.[field];
               if (!Array.isArray(list)) return { source, failed: "its answer is not in home 1" };
               const items = list.filter(isObj).map((x) => ({ ...x, source }) as Item);
@@ -263,6 +266,8 @@ export class Home {
     return {
       text: textOf(shared, items, sources, failed),
       data: { [field]: items, sources, failed },
+      // Some sources are an answer; none at all is a failure.
+      ...(failed.length && !sources.length ? { failed: true as const } : {}),
     };
   }
 
@@ -277,6 +282,13 @@ export class Home {
 }
 
 class Timeout extends Error {}
+
+/** A package may mark an answer as failed and still list its device as not reachable: that is worth showing. */
+const hasItems = (x: unknown) => Array.isArray(x) && x.length > 0;
+
+/** The first line of a failed answer, without the full stop, as the reason a source did not answer. */
+const reasonOf = (answer: string) =>
+  (answer.trim().split("\n")[0] ?? "").slice(0, 200).replace(/\.$/u, "") || "its call failed";
 
 const text = (x: unknown) => (typeof x === "string" ? x : "");
 
