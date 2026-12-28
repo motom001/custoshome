@@ -232,6 +232,28 @@ describe("asking every system at once", () => {
     expect(slow.text).toContain("Not answered: Homey, no answer in time.\n");
   });
 
+  it("names the reason a package gives, and is failed itself only when no source answers", async () => {
+    const { tools, home } = setUp({});
+    home.declare({ id: "homey", name: "Homey" }, declaration);
+    home.declare({ id: "hue", name: "Philips Hue" }, declaration);
+    const refused = async () => ({
+      text: "Homey does not accept the API key (401).\nCheck it.",
+      failed: true as const,
+    });
+    tools.add({ ...tools.get("homey.rooms.list")!, run: refused });
+    tools.add({ ...tools.get("homey.scenes.list")!, run: refused });
+    const rooms = (await tools.get("home.rooms.list")!.run({}, context())) as {
+      text: string;
+      failed?: boolean;
+    };
+    expect(rooms.text).toContain("Not answered: Homey, Homey does not accept the API key (401).\n");
+    expect(rooms.failed).toBeUndefined();
+    const scenes = (await tools.get("home.scenes.list")!.run({}, context())) as {
+      failed?: boolean;
+    };
+    expect(scenes.failed).toBe(true);
+  });
+
   it("asks nothing for a caller whose rights it cannot ask", async () => {
     const { tools, home, calls } = setUp();
     home.declare({ id: "homey", name: "Homey" }, declaration);

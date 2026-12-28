@@ -41,6 +41,8 @@ function fakeHomeAssistant(calls: string[]) {
       "intent__HassTurnOn",
       { description: "Turns a device on.", inputSchema: { name: z.string() } },
       async ({ name }) => {
+        if (name === "Attic light")
+          return { content: [{ type: "text", text: "No such light" }], isError: true };
         calls.push(`turn on ${name}`);
         return { content: [{ type: "text", text: `${name} is on` }] };
       },
@@ -154,6 +156,10 @@ describe("passing an MCP server through (Home Assistant)", () => {
     );
     expect(calls).toEqual([]);
     expect(await turnOn.run({ name: "Kitchen light" }, context)).toBe("Kitchen light is on");
+    expect(await turnOn.run({ name: "Attic light" }, context)).toEqual({
+      text: "The system answered with an error: No such light",
+      failed: true,
+    });
     // Each request to the upstream is a step of the call in the log of requests (#118).
     const traced: { kind: string; method?: string; host?: string; status?: number | null }[] = [];
     await tools
