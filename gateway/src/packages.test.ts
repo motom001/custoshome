@@ -217,6 +217,61 @@ describe("the lock of a package's tool for AI assistants (#134)", () => {
     await set("demo.alerts.change");
     expect(await decide("demo.alerts.change")).toBe("confirm");
   });
+
+  it("holds for a tool that comes with an update, where the package was allowed before", async () => {
+    const gateway = createGateway({
+      store: memoryStore(),
+      key: randomBytes(32),
+      issuer: "http://127.0.0.1:1",
+    });
+    const tool = (name: string, more: object) =>
+      mcpTool({
+        name,
+        package: "docker",
+        title: { en: name, de: name },
+        description: "Made up.",
+        kind: "write",
+        rights: ["D"],
+        run: async () => ({ text: "" }),
+        preview: async () => "",
+        ...more,
+      } as Parameters<typeof mcpTool>[0]);
+    gateway.tools.add(tool("docker.images.old", {}));
+    const system = { account: null, via: "system", viaId: null } as const;
+    const account = await gateway.accounts.create(system, {
+      email: "sam@example.org",
+      name: "Sam",
+      role: "admin",
+    });
+    const actor = { account, via: "session", viaId: "s", fresh: true } as const;
+    await gateway.moveRights();
+    const columns = [{ kind: "connection-default" }, { kind: "connection", id: "claude" }] as const;
+    const all = ["C", "R", "U", "D", "X"] as const;
+    const allow = (row: string, rights: readonly (typeof all)[number][]) =>
+      Promise.all(
+        columns.map((column) =>
+          gateway.rights.setGrant(actor, { column, row, rights: [...rights], grant: "yes" }),
+        ),
+      );
+    const decide = (name: string, connection: string) =>
+      gateway.rights.authorize({
+        account,
+        tool: name,
+        through: { scopes: ["mcp:read", "mcp:write"], connection },
+      });
+    await allow("docker", all);
+    expect(await decide("docker.images.old", "claude")).not.toBe("deny");
+
+    // The update brings the locked tool: neither the app from before nor a new one may use it.
+    gateway.tools.add(tool("docker.images.remove", { assistant: "none" }));
+    expect(await decide("docker.images.remove", "claude")).toBe("deny");
+    expect(await decide("docker.images.remove", "new-app")).toBe("deny");
+    // Allowing the package again does not open it either; its own row does.
+    await allow("docker", all);
+    expect(await decide("docker.images.remove", "claude")).toBe("deny");
+    await allow("docker.images.remove", ["D"]);
+    expect(await decide("docker.images.remove", "claude")).not.toBe("deny");
+  });
 });
 
 describe("the one table of rights (basis-app ADR 0006)", () => {

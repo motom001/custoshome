@@ -6,12 +6,15 @@
  * the docker package needs: GET only, a fixed list of paths and query keys, no streaming. Everything else gets 403
  * without touching the socket.
  *
- * One change can be switched on (#146, CUSTOSHOME_DOCKER_REMOVE_IMAGES): removing a single image by its full id, never
- * forced, and never one that a container uses, running or stopped. CustosHome checks that itself before it asks Docker.
+ * One change passes too (#146): removing a single image by its full id, never forced, and never one that a container
+ * uses, running or stopped. CustosHome checks that itself before it asks Docker. Who may do it is decided in one place,
+ * the table of rights: the change passes only at the address with the secret of this start, which only the docker
+ * package gets. Without it another program that reaches the port (`network_mode: host`) could pass the rights by.
  *
  * Mounting the socket with `:ro` does not make the Docker API read-only: whoever can open the socket can start
  * containers. This list is the guard; a mistake here would be root on the host (docs/deploy.md, "Docker socket").
  */
+import { randomBytes } from "node:crypto";
 import {
   type IncomingMessage,
   type Server,
@@ -34,10 +37,8 @@ export const DOCKER_READ_PATHS: readonly RegExp[] = [
   /^\/networks$/u,
 ];
 
-/** The one change that can be switched on: an image by its full id. A name could move to another image meanwhile. */
+/** The one change that passes: an image by its full id. A name could move to another image meanwhile. */
 const REMOVE_IMAGE = /^\/images\/(sha256:[0-9a-f]{64})$/u;
-/** Every answer says in this header whether removing images is on, so a preview can say so before anybody confirms. */
-export const REMOVE_IMAGES_HEADER = "x-custoshome-remove-images";
 
 /** Query keys that pass; `follow` and streaming stats would never end, so they do not. */
 const QUERY = new Set([
@@ -65,10 +66,12 @@ function imageToRemove(method: string | undefined, url: string | undefined): str
 export function dockerRefusal(
   method: string | undefined,
   url: string | undefined,
-  removeImages = false,
+  fromPackage = false,
 ): string | null {
   if (imageToRemove(method, url))
-    return removeImages ? null : "removing images is off (CUSTOSHOME_DOCKER_REMOVE_IMAGES)";
+    return fromPackage
+      ? null
+      : "only the docker package removes images, with its address left empty in the settings";
   if (method !== "GET") return "only GET passes";
   let u: URL;
   try {
@@ -97,8 +100,6 @@ export interface DockerBridgeOptions {
   port?: number;
   /** Time for one request, in ms. */
   timeoutMs?: number;
-  /** Lets single images be removed that no container uses; off unless set. */
-  removeImages?: boolean;
 }
 
 /** The names of the containers that use an image, running or stopped. Throws when Docker does not say. */
@@ -137,20 +138,25 @@ function usersOfImage(socketPath: string, id: string, timeout: number): Promise<
   });
 }
 
-/** Starts the bridge; resolves with the server and its address once it listens. */
+/**
+ * Starts the bridge; resolves once it listens with the server, its address for reading (`url`) and the address with
+ * the secret of this start (`packageUrl`), which goes to the docker package only and never into the log.
+ */
 export async function startDockerBridge(
   o: DockerBridgeOptions,
-): Promise<{ server: Server; url: string }> {
+): Promise<{ server: Server; url: string; packageUrl: string }> {
+  const secret = `/${randomBytes(24).toString("hex")}`;
   const timeout = o.timeoutMs ?? 30_000;
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
-    res.setHeader(REMOVE_IMAGES_HEADER, o.removeImages ? "on" : "off");
+    const fromPackage = req.url?.startsWith(`${secret}/`) ?? false;
+    const path = fromPackage ? req.url?.slice(secret.length) : req.url;
     const refuse = (status: number, message: string) => {
       res.writeHead(status, { "content-type": "application/json" });
       res.end(JSON.stringify({ message }));
     };
-    const why = dockerRefusal(req.method, req.url, o.removeImages);
+    const why = dockerRefusal(req.method, path, fromPackage);
     if (why) return refuse(403, `refused by CustosHome: ${why}`);
-    const image = imageToRemove(req.method, req.url);
+    const image = imageToRemove(req.method, path);
     if (image) {
       try {
         const users = await usersOfImage(o.socket, image, timeout);
@@ -163,7 +169,7 @@ export async function startDockerBridge(
     const upstream = request(
       {
         socketPath: o.socket,
-        path: req.url,
+        path,
         method: image ? "DELETE" : "GET",
         headers: { host: "docker" },
         timeout,
@@ -189,5 +195,6 @@ export async function startDockerBridge(
   });
   const address = server.address();
   const port = typeof address === "object" && address ? address.port : (o.port ?? 2375);
-  return { server, url: `http://127.0.0.1:${port}` };
+  const url = `http://127.0.0.1:${port}`;
+  return { server, url, packageUrl: url + secret };
 }
