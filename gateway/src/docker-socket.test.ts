@@ -3,7 +3,7 @@ import { type Server, createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { REMOVE_IMAGES_HEADER, dockerRefusal, startDockerBridge } from "./docker-socket.ts";
+import { dockerRefusal, startDockerBridge } from "./docker-socket.ts";
 
 /** A made-up Docker engine on a Unix socket; it records what reaches it. */
 const reached: string[] = [];
@@ -83,6 +83,7 @@ describe("Removing images over the bridge (#146)", () => {
   let docker: Server;
   let on: Server;
   let onUrl: string;
+  let plainUrl: string;
   let folder: string;
   const removed: string[] = [];
 
@@ -99,7 +100,11 @@ describe("Removing images over the bridge (#146)", () => {
       res.end(JSON.stringify(containers));
     });
     await new Promise<void>((done) => docker.listen(socket, done));
-    ({ server: on, url: onUrl } = await startDockerBridge({ socket, port: 0, removeImages: true }));
+    ({
+      server: on,
+      url: plainUrl,
+      packageUrl: onUrl,
+    } = await startDockerBridge({ socket, port: 0 }));
   });
   beforeEach(() => {
     removed.length = 0;
@@ -116,21 +121,25 @@ describe("Removing images over the bridge (#146)", () => {
   });
   const remove = (path: string) => fetch(`${onUrl}${path}`, { method: "DELETE" });
 
-  it("is off by default and says so without touching the socket", async () => {
-    const before = reached.length;
-    const r = await fetch(`${url}/images/${UNUSED}`, { method: "DELETE" });
-    expect(r.status).toBe(403);
-    expect(r.headers.get(REMOVE_IMAGES_HEADER)).toBe("off");
-    expect(((await r.json()) as { message: string }).message).toContain(
-      "CUSTOSHOME_DOCKER_REMOVE_IMAGES",
-    );
-    expect(reached.length).toBe(before);
+  it("removes nothing at the address without the secret of the package", async () => {
+    for (const base of [plainUrl, `${plainUrl}/${"0".repeat(48)}`]) {
+      const r = await fetch(`${base}/images/${UNUSED}`, { method: "DELETE" });
+      expect(r.status).toBe(403);
+    }
+    expect(removed).toEqual([]);
   });
 
-  it("removes an image no container uses, once switched on", async () => {
+  it("reads at both addresses and names the secret in no answer", async () => {
+    expect(onUrl).toMatch(/\/[0-9a-f]{48}$/u);
+    for (const base of [plainUrl, onUrl])
+      expect((await fetch(`${base}/containers/json?all=1`)).status).toBe(200);
+    const secret = onUrl.slice(plainUrl.length + 1);
+    expect(await (await remove("/images/prune")).text()).not.toContain(secret);
+  });
+
+  it("removes an image no container uses, for the docker package", async () => {
     const r = await remove(`/images/${UNUSED}`);
     expect(r.status).toBe(200);
-    expect(r.headers.get(REMOVE_IMAGES_HEADER)).toBe("on");
     expect(removed).toEqual([`/images/${UNUSED}`]);
   });
 
@@ -157,7 +166,7 @@ describe("Removing images over the bridge (#146)", () => {
     expect(removed).toEqual([]);
   });
 
-  it("lets no other change pass, not even switched on", async () => {
+  it("lets no other change pass, not even for the docker package", async () => {
     for (const [method, path] of [
       ["DELETE", `/images/${UNUSED}?force=true`],
       ["DELETE", `/images/${UNUSED}?`],

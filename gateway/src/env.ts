@@ -14,13 +14,12 @@ export const ENV_NAMES = [
   "SITE_DIR",
   "DOCKER_SOCKET",
   "DOCKER_BRIDGE_PORT",
-  "DOCKER_REMOVE_IMAGES",
   "HOST",
   "BACKUP_DIR",
 ] as const;
 export type EnvName = (typeof ENV_NAMES)[number];
 /** New names without an old one: a plain `HOST` is set by many systems and means something else. */
-const NO_OLD_NAME: ReadonlySet<EnvName> = new Set(["HOST", "BACKUP_DIR", "DOCKER_REMOVE_IMAGES"]);
+const NO_OLD_NAME: ReadonlySet<EnvName> = new Set(["HOST", "BACKUP_DIR"]);
 
 /** Reads `CUSTOSHOME_<name>`, else the old `<name>` with a warning; empty counts as not set. */
 export function envSetting(

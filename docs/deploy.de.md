@@ -29,11 +29,11 @@ CustosHome läuft als ein Container. Es bekommt den Docker-Socket gemountet und 
 1. Melde dich unter `https://custoshome.example.org/workbench` an und öffne **Pakete**.
 2. Installiere das Paket `docker`. Solange der Katalog von [custoshome-registry](https://github.com/motom001/custoshome-registry) noch nicht signiert und veröffentlicht ist, nimm **Paketdatei hochladen** mit einem dort gebauten Archiv (`npx basis-registry catalogue` schreibt `site/archives/docker-<version>.zip`). Die Vorschau zeigt, was sein Code darf; nach deiner Bestätigung wird installiert.
 3. Einzutragen ist nichts: Das Paket findet den Docker-Socket des CustosHome-Containers von selbst. Nur für Docker auf einem anderen Host trägst du dessen Adresse unter **Einstellungen** ein.
-4. Claude sieht jetzt die Werkzeuge des Pakets (Container, ihre Logs und Ressourcen, Compose-Stacks, Images, Volumes, Netzwerke, System), alle nur lesend; ungenutzte Images zu löschen ist [aus, bis du es einschaltest](#ungenutzte-images-löschen). Wer sie nutzen darf, legst du unter **Berechtigungen** fest.
+4. Claude sieht jetzt die Werkzeuge des Pakets (Container, ihre Logs und Ressourcen, Compose-Stacks, Images, Volumes, Netzwerke, System), alle nur lesend; [ungenutzte Images zu löschen](#ungenutzte-images-löschen) ist gesperrt, bis du es erlaubst. Wer sie nutzen darf, legst du unter **Berechtigungen** fest.
 
 ## Docker-Socket
 
-CustosHome reicht nur eine feste Liste lesender Anfragen an den Socket weiter (GET auf Container, ihre Logs und Statistiken ohne Streaming, Images, Volumes, Netzwerke, Info und Version) und weist alles andere ab, bevor es den Socket erreicht. Im Container antwortet diese Liste unter `http://127.0.0.1:2375`; das Paket docker nimmt sie, wenn seine Adresse leer ist.
+CustosHome reicht nur eine feste Liste lesender Anfragen an den Socket weiter (GET auf Container, ihre Logs und Statistiken ohne Streaming, Images, Volumes, Netzwerke, Info und Version), dazu eine, die [ein ungenutztes Image löscht](#ungenutzte-images-löschen), und weist alles andere ab, bevor es den Socket erreicht. Im Container antwortet diese Liste unter `http://127.0.0.1:2375`; das Paket docker nimmt sie, wenn seine Adresse leer ist.
 
 **Was das bedeutet:** `:ro` am Socket macht die Docker-API nicht schreibgeschützt. Wer den Socket öffnen kann, kann einen Container mit der Festplatte des Hosts starten, also Root auf dem Host. Die Leseliste von CustosHome ist der Schutz; ein Fehler in CustosHome wäre Root auf deinem Server oder NAS.
 
@@ -41,15 +41,11 @@ Der Container startet nur als Root, um seinem Benutzer ohne Rechte die Gruppe de
 
 ### Ungenutzte Images löschen
 
-Alte Images füllen die Festplatte. CustosHome kann sie für dich löschen, aber nur, wenn du es in der Compose-Datei einschaltest:
+Alte Images füllen die Festplatte. Das Paket docker (ab 0.7.1) kann sie löschen. Das entscheidest du an einer Stelle, unter **Berechtigungen**: Das Werkzeug `docker.images.remove` ist für jeden KI-Assistenten gesperrt, bis du in seiner eigenen Zeile das **Löschen** erlaubst. Das ganze Paket zu erlauben öffnet es nicht. Mit Nachfrage zeigt es vorher jedes Image mit Name, Alter und Größe und löscht nur die Liste, die du bestätigst.
 
-```yaml
-environment: [CUSTOSHOME_DOCKER_REMOVE_IMAGES=on]
-```
+Dafür reicht CustosHome genau eine ändernde Anfrage an Docker weiter: ein einzelnes Image über seine volle Kennung löschen. Ein Image, das ein Container nutzt, ob er läuft oder gestoppt ist, weist es ab, und es erzwingt nie etwas. Container, Volumes und Netzwerke bleiben unerreichbar. Die Anfrage geht nur vom Paket docker aus durch: Seine Adresse trägt ein Geheimnis, das bei jedem Start neu ist. Andere Programme, die Port 2375 erreichen (mit `network_mode: host`), können also nur lesen.
 
-Dann geht genau eine weitere Anfrage durch: ein einzelnes Image über seine volle Kennung löschen. Ein Image, das ein Container nutzt, ob er läuft oder gestoppt ist, weist CustosHome ab, und es erzwingt nie etwas. Container, Volumes und Netzwerke bleiben unerreichbar. Das Paket docker (ab 0.7.0) zeigt vorher jedes Image mit Name, Alter und Größe und löscht nur die Liste, die du bestätigst; welcher Assistent das darf, legst du unter **Berechtigungen** fest (Löschen). Ein gelöschtes Image lässt sich meist neu laden; ein selbst gebautes oder ein alter Stand ohne Namen kann endgültig weg sein.
-
-Mit `network_mode: host` erreicht auch jedes Programm auf dem Host `127.0.0.1:2375` und damit diese Anfrage. Lass den Schalter dort aus, wenn du nicht allen vertraust.
+Ein gelöschtes Image lässt sich meist neu laden; ein selbst gebautes oder ein alter Stand ohne Namen kann endgültig weg sein.
 
 ## Home Assistant anbinden
 
@@ -108,18 +104,17 @@ Gehört dieser Ordner root, übergibt der Start den Ordner selbst an den Benutze
 
 Keine ist Pflicht. Jede überschreibt nur; alle beginnen mit `CUSTOSHOME_`. Die alten Namen ohne Präfix gehen übergangsweise noch, mit einer Warnung im Protokoll.
 
-| Variable                          | Standard                                                          | Was                                                                                    |
-| --------------------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `CUSTOSHOME_PUBLIC_URL`           | die Adresse von der Einrichtungsseite                             | die https-Adresse, unter der claude.ai CustosHome erreicht                             |
-| `CUSTOSHOME_ADMIN_EMAIL`          | wird auf der Einrichtungsseite gefragt                            | der erste Admin; mit ihr und einer öffentlichen Adresse entfällt die Einrichtungsseite |
-| `CUSTOSHOME_DOCKER_SOCKET`        | `/var/run/docker.sock`, wenn er gemountet ist                     | ein anderer Pfad, oder `off` für kein Docker                                           |
-| `CUSTOSHOME_DOCKER_BRIDGE_PORT`   | `2375`                                                            | Port der Leseliste im Container                                                        |
-| `CUSTOSHOME_DOCKER_REMOVE_IMAGES` | aus                                                               | mit `on` lassen sich [ungenutzte Images löschen](#ungenutzte-images-löschen)           |
-| `CUSTOSHOME_TRUST_PROXY`          | `auto`                                                            | welche Proxys die Client-Adresse setzen dürfen (siehe basis-app)                       |
-| `CUSTOSHOME_PORT`                 | `3000`                                                            | Port im Container                                                                      |
-| `CUSTOSHOME_HOST`                 | alle Adressen                                                     | Adresse, auf der CustosHome lauscht; `127.0.0.1` bei `network_mode: host`              |
-| `CUSTOSHOME_DATA_DIR`             | `/data`                                                           | Datenbank, Server-Schlüssel, Datei `RESCUE`                                            |
-| `CUSTOSHOME_BACKUP_DIR`           | `/backups`, wenn es gemountet ist, sonst `backups` im Datenordner | ein anderer Ordner für die Sicherungen                                                 |
+| Variable                        | Standard                                                          | Was                                                                                    |
+| ------------------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `CUSTOSHOME_PUBLIC_URL`         | die Adresse von der Einrichtungsseite                             | die https-Adresse, unter der claude.ai CustosHome erreicht                             |
+| `CUSTOSHOME_ADMIN_EMAIL`        | wird auf der Einrichtungsseite gefragt                            | der erste Admin; mit ihr und einer öffentlichen Adresse entfällt die Einrichtungsseite |
+| `CUSTOSHOME_DOCKER_SOCKET`      | `/var/run/docker.sock`, wenn er gemountet ist                     | ein anderer Pfad, oder `off` für kein Docker                                           |
+| `CUSTOSHOME_DOCKER_BRIDGE_PORT` | `2375`                                                            | Port der Leseliste im Container                                                        |
+| `CUSTOSHOME_TRUST_PROXY`        | `auto`                                                            | welche Proxys die Client-Adresse setzen dürfen (siehe basis-app)                       |
+| `CUSTOSHOME_PORT`               | `3000`                                                            | Port im Container                                                                      |
+| `CUSTOSHOME_HOST`               | alle Adressen                                                     | Adresse, auf der CustosHome lauscht; `127.0.0.1` bei `network_mode: host`              |
+| `CUSTOSHOME_DATA_DIR`           | `/data`                                                           | Datenbank, Server-Schlüssel, Datei `RESCUE`                                            |
+| `CUSTOSHOME_BACKUP_DIR`         | `/backups`, wenn es gemountet ist, sonst `backups` im Datenordner | ein anderer Ordner für die Sicherungen                                                 |
 
 Die öffentliche Adresse wird nicht bei jeder Anfrage aus dem Host-Header gelesen: Sie steht in den Anmelde-Antworten für claude.ai (OAuth), und ein gefälschter Header darf sie nicht ändern. Sie wird einmal auf der Einrichtungsseite bestätigt und gespeichert.
 
