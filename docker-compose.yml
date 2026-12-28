@@ -27,6 +27,9 @@ services:
       # Backups on another disk or a NAS (docs/deploy.md, "Backup"); without this line they lie in the data folder.
       # - /path/on/another/disk:/backups
       - /var/run/docker.sock:/var/run/docker.sock:ro
+    # Lets your assistant remove images no container uses, after your confirmation (docs/deploy.md, "Remove unused
+    # images"). Several variables go into one list.
+    # environment: [CUSTOSHOME_DOCKER_REMOVE_IMAGES=on]
     # The nightly backup starts at 02:00 of this time zone; without it, of UTC.
     # environment: [TZ=Europe/Berlin]
     read_only: true
