@@ -2,8 +2,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { type Server, createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { dockerRefusal, startDockerBridge } from "./docker-socket.ts";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { REMOVE_IMAGES_HEADER, dockerRefusal, startDockerBridge } from "./docker-socket.ts";
 
 /** A made-up Docker engine on a Unix socket; it records what reaches it. */
 const reached: string[] = [];
@@ -71,5 +71,106 @@ describe("Docker bridge to the mounted socket", () => {
     expect(dockerRefusal("HEAD", "/_ping")).toBe("only GET passes");
     expect(dockerRefusal("GET", "/containers/json?filters=x")).toBe("query filters not allowed");
     expect(dockerRefusal("GET", "/containers/x/stats?stream=1")).toBe("streaming not allowed");
+  });
+});
+
+describe("Removing images over the bridge (#146)", () => {
+  const UNUSED = `sha256:${"a".repeat(64)}`;
+  const RUNNING = `sha256:${"b".repeat(64)}`;
+  const STOPPED = `sha256:${"c".repeat(64)}`;
+  let containers: unknown;
+  let listStatus = 200;
+  let docker: Server;
+  let on: Server;
+  let onUrl: string;
+  let folder: string;
+  const removed: string[] = [];
+
+  beforeAll(async () => {
+    folder = mkdtempSync(join(tmpdir(), "custoshome-docker-"));
+    const socket = join(folder, "docker.sock");
+    docker = createServer((req, res) => {
+      res.setHeader("content-type", "application/json");
+      if (req.method === "DELETE") {
+        removed.push(req.url ?? "");
+        return void res.end(JSON.stringify([{ Deleted: UNUSED }]));
+      }
+      res.statusCode = listStatus;
+      res.end(JSON.stringify(containers));
+    });
+    await new Promise<void>((done) => docker.listen(socket, done));
+    ({ server: on, url: onUrl } = await startDockerBridge({ socket, port: 0, removeImages: true }));
+  });
+  beforeEach(() => {
+    removed.length = 0;
+    listStatus = 200;
+    containers = [
+      { Names: ["/garden-db"], State: "running", ImageID: RUNNING },
+      { Names: ["/weather"], State: "exited", ImageID: STOPPED },
+    ];
+  });
+  afterAll(async () => {
+    await new Promise<void>((done) => on.close(() => done()));
+    await new Promise<void>((done) => docker.close(() => done()));
+    rmSync(folder, { recursive: true, force: true });
+  });
+  const remove = (path: string) => fetch(`${onUrl}${path}`, { method: "DELETE" });
+
+  it("is off by default and says so without touching the socket", async () => {
+    const before = reached.length;
+    const r = await fetch(`${url}/images/${UNUSED}`, { method: "DELETE" });
+    expect(r.status).toBe(403);
+    expect(r.headers.get(REMOVE_IMAGES_HEADER)).toBe("off");
+    expect(((await r.json()) as { message: string }).message).toContain(
+      "CUSTOSHOME_DOCKER_REMOVE_IMAGES",
+    );
+    expect(reached.length).toBe(before);
+  });
+
+  it("removes an image no container uses, once switched on", async () => {
+    const r = await remove(`/images/${UNUSED}`);
+    expect(r.status).toBe(200);
+    expect(r.headers.get(REMOVE_IMAGES_HEADER)).toBe("on");
+    expect(removed).toEqual([`/images/${UNUSED}`]);
+  });
+
+  it("refuses an image of a running or stopped container", async () => {
+    for (const [id, name] of [
+      [RUNNING, "garden-db"],
+      [STOPPED, "weather"],
+    ]) {
+      const r = await remove(`/images/${id}`);
+      expect(r.status).toBe(409);
+      expect(((await r.json()) as { message: string }).message).toContain(name);
+    }
+    expect(removed).toEqual([]);
+  });
+
+  it("removes nothing when Docker does not say what is in use", async () => {
+    listStatus = 500;
+    expect((await remove(`/images/${UNUSED}`)).status).toBe(502);
+    listStatus = 200;
+    containers = [{ Names: ["/garden-db"] }];
+    expect((await remove(`/images/${UNUSED}`)).status).toBe(502);
+    containers = { message: "not a list" };
+    expect((await remove(`/images/${UNUSED}`)).status).toBe(502);
+    expect(removed).toEqual([]);
+  });
+
+  it("lets no other change pass, not even switched on", async () => {
+    for (const [method, path] of [
+      ["DELETE", `/images/${UNUSED}?force=true`],
+      ["DELETE", `/images/${UNUSED}?`],
+      ["DELETE", "/images/postgres:17"],
+      ["DELETE", `/images/${"a".repeat(64)}`],
+      ["DELETE", `/images/../containers/${"a".repeat(64)}`],
+      ["DELETE", "/containers/garden-db"],
+      ["DELETE", "/volumes/garden-data"],
+      ["DELETE", "/networks/garden"],
+      ["POST", `/images/${UNUSED}`],
+      ["POST", "/images/prune"],
+      ["POST", "/containers/create"],
+    ])
+      expect(dockerRefusal(method, path, true), `${method} ${path}`).not.toBeNull();
   });
 });

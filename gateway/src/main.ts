@@ -33,6 +33,7 @@ import { setupHandler } from "./setup.ts";
  *   CUSTOSHOME_DOCKER_SOCKET  default /var/run/docker.sock when it is mounted; "off" for no Docker. CustosHome passes
  *                           only a fixed list of reading requests on, at http://127.0.0.1:2375 inside the container
  *                           (CUSTOSHOME_DOCKER_BRIDGE_PORT); the docker package uses it when its address is empty.
+ *   CUSTOSHOME_DOCKER_REMOVE_IMAGES  "on" also lets single images be removed that no container uses (#146); default off
  *   CUSTOSHOME_BACKUP_DIR   where the backups go (#142); default the folder mounted at /backups, else DATA_DIR/backups
  * The old names without the prefix still work for a while, with a warning.
  * Emergency access: write EMERGENCY_ACCESS into DATA_DIR/RESCUE, and the one-time link appears in that file.
@@ -98,12 +99,16 @@ function dockerSocket(): string | undefined {
 const local: LocalServices = {};
 const socket = dockerSocket();
 if (socket) {
+  const removeImages = envSetting("DOCKER_REMOVE_IMAGES") === "on";
   const bridge = await startDockerBridge({
     socket,
     port: Number(envSetting("DOCKER_BRIDGE_PORT") ?? 2375),
+    removeImages,
   });
   local.docker = { setting: "proxy", url: bridge.url };
-  console.log(`Docker, reading only, for the docker package at ${bridge.url}`);
+  console.log(
+    `Docker, ${removeImages ? "reading and removing unused images" : "reading only"}, for the docker package at ${bridge.url}`,
+  );
 }
 
 startup.step("database");
