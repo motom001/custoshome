@@ -85,10 +85,12 @@ async function installation() {
   /** Waits for the running backup or restore, as the page does. */
   const settled = async (cookie: string, what: "run" | "restore") => {
     for (let i = 0; i < 200; i++) {
-      const run = (await (await call(cookie, "GET", `/api/backup/${what}`)).json()) as {
-        status: string;
-        error?: unknown;
-      } | null;
+      const res = await call(cookie, "GET", `/api/backup/${what}`);
+      // 503 for the moment in which the database is swapped; any other answer counts.
+      const run =
+        res.status === 503
+          ? null
+          : ((await res.json()) as { status: string; error?: unknown } | null);
       if (run && run.status !== "running") return run;
       await new Promise((r) => setTimeout(r, 25));
     }
@@ -96,6 +98,7 @@ async function installation() {
   };
   return {
     dir,
+    database,
     backups,
     base,
     gateway,
@@ -209,6 +212,17 @@ describe("backup and restore (#142)", () => {
       expect((await i.call(sam, "POST", path, {})).status, path).toBe(503);
     expect((await i.call(sam, "GET", "/rest/v1/tools")).status).toBe(503);
     expect((await i.call(sam, "GET", "/api/backup")).status).toBe(200);
+  });
+
+  it("answers 503, not an error, while the database is swapped", async () => {
+    const i = await start();
+    const sam = await i.signIn();
+    await i.database.hold();
+    const during = await i.call(sam, "GET", "/api/backup/restore");
+    expect(during.status).toBe(503);
+    expect(during.headers.get("retry-after")).toBeTruthy();
+    i.database.reopen();
+    expect((await i.call(sam, "GET", "/api/backup/restore")).status).toBe(200);
   });
 
   it("restores on a new machine with the key of the emergency sheet", async () => {

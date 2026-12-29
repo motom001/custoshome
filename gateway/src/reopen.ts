@@ -1,5 +1,12 @@
 import type { Store } from "@basis-app/server";
 
+/** What a call to the store throws while a restore swaps the database. */
+export class DatabaseClosed extends Error {
+  constructor() {
+    super("The database is closed while a backup is being restored.");
+  }
+}
+
 /**
  * The store as something a restore can swap underneath a running CustosHome (#142). A restore replaces the database
  * file, so the connection closes before and opens again after. Everything built on the store (accounts, sessions,
@@ -15,7 +22,7 @@ export interface ReopenableStore {
 export function reopenableStore(open: () => Store): ReopenableStore {
   let current: Store | null = open();
   const now = (): Store => {
-    if (!current) throw new Error("The database is closed while a backup is being restored.");
+    if (!current) throw new DatabaseClosed();
     return current;
   };
   const hold = async () => {

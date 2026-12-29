@@ -12,6 +12,7 @@
  *   - a package just installed is missing under "New connection" until the page is reloaded (#132),
  *   - the emergency sheet (#142) does not download, or the first backup does not follow it by itself,
  *   - a restore in the Workbench does not bring the data back after CustosHome started again,
+ *   - the page "Approvals" (#149) is missing in the Workbench or on its own,
  *   - "My account" does not stand in the three columns (groups, items, the chosen item),
  *   - Enter in a field does not send its form (setup, password, sign-in).
  *
@@ -250,6 +251,14 @@ try {
     if (!(await p.locator(`select option[value=${id}]`).count()))
       problems.push(`connections: ${id}, just installed, is missing under "New connection"`);
     await check(p, "new-connection", { appBar: true });
+    for (const [name, path] of [
+      ["approvals", "/workbench/approvals"],
+      ["approvals-alone", "/approvals"],
+    ] as const) {
+      await p.goto(BASE + path);
+      await p.waitForSelector(".ba-approvals", { timeout: 15_000 });
+      await check(p, name, { appBar: true });
+    }
     await p.goto(`${BASE}/account`);
     await p.waitForSelector(".ba-acc .ba-entry", { timeout: 15_000 });
     const columns = await p.evaluate(

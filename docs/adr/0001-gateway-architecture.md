@@ -71,6 +71,8 @@ The first version of every package brings read tools only. Write tools come late
 
 Pass-through tools take their kind from the upstream annotations: `readOnlyHint: true` counts as read, everything else as write. For a write tool of an upstream server the preview is CustosHome's own sentence ("Would call home-assistant.lights.turn_on with …"), because upstream servers have no preview.
 
+**Since #149** CustosHome asks the person itself: a call of an AI assistant gets no token but waits until the person allows it in the browser, told by a push notification (`Approvals` of `@basis-app/server`). The token stays for API keys and the Workbench.
+
 ### 7. The log
 
 Every call is in the log of `@basis-app/server`: who, through which app, which tool, the result (`ok`, `previewed`, `confirmed`, `refused`, `failed`) and a summary the tool chooses, never secrets. The log is chained by hash and cannot be changed by normal accounts. A package's network calls are logged with host and counts only (no path, no content). Text from upstream systems is limited in length before it reaches the assistant, and upstream tool descriptions are shown to the owner when a pass-through package is installed, since they speak to the assistant.

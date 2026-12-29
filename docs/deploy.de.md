@@ -53,6 +53,15 @@ Ein gelöschtes Image lässt sich meist neu laden; ein selbst gebautes oder ein 
 2. Installiere in CustosHome das Paket `home_assistant` (wie bei Docker) und trag unter **Einstellungen** die Adresse ein, unter der CustosHome Home Assistant erreicht, zum Beispiel `http://192.168.1.20:8123` (in Docker klappt eine IP-Adresse besser als `homeassistant.local`), dazu das Token. Das Token wird versiegelt gespeichert.
 3. CustosHome verbindet sich und bietet die Werkzeuge von Home Assistant als `home_assistant.<gruppe>.<werkzeug>` an. Lesende Werkzeuge sind für einen neu zugelassenen KI-Assistenten offen; schaltende und ändernde bleiben verborgen, bis du sie unter **Berechtigungen** erlaubst, und dann fragt jeder Aufruf nach deiner Bestätigung. Das Status-Werkzeug `custoshome_gateway_status` sagt, ob die Verbindung steht.
 
+## Rückfragen und Mitteilungen
+
+Was ein KI-Assistent nur mit Rückfrage ändern darf, wartet, bis du selbst Ja sagst. Der Assistent bekommt keinen Code, mit dem er bestätigen könnte. Die Werkbank zeigt unter **Rückfragen**, was wartet und was passieren würde; dieselbe Seite steht unter `/approvals`, für Personen ohne Werkbank. Du hast 10 Minuten Zeit. Für größere Arbeiten gibst du ein System für diesen Assistenten 15 oder 60 Minuten frei; vor dem Löschen wirst du jedes Mal gefragt.
+
+**Mitteilungen.** Öffne **Rückfragen** auf jedem Gerät und schalte sie dort ein; „Test schicken“ zeigt, ob sie ankommen. Auf einem iPhone oder iPad (ab iOS 16.4) öffne CustosHome zuerst in Safari, wähle **Teilen → Zum Home-Bildschirm**, öffne es über das neue Symbol und melde dich dort an. Ein Tipp auf die Mitteilung öffnet die Rückfrage.
+
+- CustosHome schickt sie verschlüsselt über den Push-Dienst des Browser-Herstellers (Apple, Google, Mozilla oder Microsoft); der Container braucht dafür einen Weg ins Internet. Der Dienst kann den Text nicht lesen.
+- Um unterwegs zu antworten, muss die Weboberfläche dort erreichbar sein. Mit **Weboberfläche nur im lokalen Netz** (unter **Benutzer**) kommt die Mitteilung trotzdem an, antworten kannst du aber nur zu Hause oder über dein VPN.
+
 ## Geräte im Heimnetz finden
 
 Das Paket **Netzwerksuche** (`network_discovery`) findet Geräte, die sich über mDNS (Bonjour) und SSDP (UPnP) melden: Hue-Bridges, Chromecasts, Drucker, SAT>IP-Server, den Router. Multicast verlässt ein Docker-Bridge-Netz nicht, in der Standardeinrichtung hört es also nichts. Dafür läuft CustosHome im Netz des Hosts: in `docker-compose.yml` `ports` löschen, `network_mode: host` einkommentieren und `CUSTOSHOME_HOST=127.0.0.1` setzen, damit Port 3000 nur von diesem Host aus erreichbar bleibt. Ein macvlan-Netz geht auch, mit einer eigenen Adresse im Heimnetz.
