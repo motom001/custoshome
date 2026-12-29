@@ -8,7 +8,7 @@ export interface Suggestion {
   de: { name: string; description: string } | null;
   sign: { type: string; value: string; name: string };
   finding: { type: string; value: string; source: string; finder: string; where: string };
-  /** true: something answered at `finding.where`; false: nothing answered (the address is a guess); null: none known. */
+  /** true: something answered at `finding.where`; false: nothing answered; null: not tried (no or no private address). */
   reachable: boolean | null;
   /** The addresses CustosHome knocked on, in order. */
   tried: string[];
