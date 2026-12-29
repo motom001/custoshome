@@ -219,3 +219,141 @@ body {
   color: var(--ba-muted, #4b5565);
   font-size: 0.9rem;
 }
+
+/* Backup: how things stand, "Back up now" and the list as cards, the settings as folded rows (Backup.tsx). */
+.ch-backup {
+  max-width: 74rem;
+}
+.ch-backup .ba-backup section {
+  margin-top: 0;
+}
+.ch-backup .ba-notice {
+  margin-top: 12px;
+}
+.ch-backup .ba-backup .ch-backup__card {
+  margin-top: 16px;
+  padding: 16px 20px;
+  border: 1px solid var(--ba-line);
+  border-radius: var(--ba-radius);
+  background: var(--ba-surface);
+}
+.ch-backup__card > h2 {
+  margin: 0 0 8px;
+  font-size: 1.05rem;
+}
+/* The state stands on top, in words. */
+.ch-backup .ba-backup__state {
+  display: none;
+}
+.ch-backup .ba-backup .ch-backup__standing {
+  padding-block: 4px;
+}
+.ch-backup__standing dl {
+  margin: 0;
+}
+.ch-backup__standing dl > div {
+  display: grid;
+  grid-template-columns: minmax(12rem, 16rem) 1fr;
+  gap: 2px 16px;
+  padding: 10px 0;
+}
+.ch-backup__standing dl > div + div {
+  border-top: 1px solid var(--ba-line);
+}
+.ch-backup__standing dt {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-weight: 600;
+}
+.ch-backup__standing dt::before {
+  content: "";
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--ba-good);
+}
+.ch-backup__standing [data-tone="warn"] dt::before {
+  background: var(--ba-warn);
+}
+.ch-backup__standing [data-tone="bad"] dt::before {
+  background: var(--ba-bad);
+}
+.ch-backup__standing dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  justify-content: space-between;
+  margin: 0;
+}
+.ch-backup__standing dd a {
+  font-weight: 600;
+}
+.ch-backup__fold {
+  border: 1px solid var(--ba-line);
+  border-top: 0;
+  background: var(--ba-surface);
+}
+.ch-backup .ba-backup .ch-backup__fold[data-section="test"] {
+  margin-top: 28px;
+  border: 0;
+  background: none;
+}
+.ch-backup__fold[data-section="test"] .ba-section-title {
+  margin: 0 0 8px;
+}
+.ch-backup__fold[data-section="test"] > .ba-disclosure {
+  border: 1px solid var(--ba-line);
+  border-radius: var(--ba-radius) var(--ba-radius) 0 0;
+  background: var(--ba-surface);
+}
+.ch-backup__fold[data-section="test"] > .ch-backup__body {
+  border: 1px solid var(--ba-line);
+  border-top: 0;
+  background: var(--ba-surface);
+}
+.ch-backup__fold[data-section="offsite"] {
+  border-radius: 0 0 var(--ba-radius) var(--ba-radius);
+}
+.ch-backup .ba-backup .ch-backup__fold[data-section="restore"] {
+  margin-top: 28px;
+  border-top: 1px solid var(--ba-line);
+  border-radius: var(--ba-radius);
+}
+.ch-backup__fold > .ba-disclosure {
+  padding: 12px 20px;
+}
+.ch-backup__fold .ba-disclosure__title {
+  font-weight: 600;
+}
+.ch-backup__fold .ba-disclosure__hint {
+  margin-left: auto;
+}
+.ch-backup__body {
+  padding: 4px 20px 20px 40px;
+}
+.ch-backup__body[data-joined] {
+  margin-top: 0;
+  border: 1px solid var(--ba-line);
+  border-top: 0;
+  background: var(--ba-surface);
+}
+.ch-backup__body[hidden] {
+  display: none;
+}
+@media (max-width: 640px) {
+  .ch-backup__standing dl > div {
+    grid-template-columns: 1fr;
+  }
+  .ch-backup__standing dd {
+    padding-left: 19px;
+  }
+  .ch-backup__fold .ba-disclosure__hint {
+    margin-left: 19px;
+    width: 100%;
+  }
+  .ch-backup__body {
+    padding: 4px 16px 16px;
+  }
+}
