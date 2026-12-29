@@ -5,7 +5,15 @@
  * accounts of the packages (#85).
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { APP_BAR_TEXTS_DE, APP_BAR_TEXTS_EN, AppBar } from "@basis-app/ui";
+import {
+  APP_BAR_TEXTS_DE,
+  APP_BAR_TEXTS_EN,
+  AppBar,
+  CONNECTION_BAR_TEXTS_DE,
+  CONNECTION_BAR_TEXTS_EN,
+  ConnectionBar,
+  type Reachability,
+} from "@basis-app/ui";
 import {
   AiAssistantList,
   ApprovalsPage,
@@ -180,13 +188,13 @@ function signOut() {
   form.submit();
 }
 
-export function App() {
+export function App({ reachability }: { readonly reachability: Reachability }) {
   const where = useWhere();
   const language = navigator.language.toLowerCase().startsWith("de") ? "de" : "en";
   const texts = useMemo(() => createTexts(language, TEXTS), [language]);
   const t = texts.t;
   const frame = useFrame(fetchFrame());
-  const overview = useOverview(overviewApi());
+  const overview = useOverview(overviewApi(), true, { reachability });
   const location = parseLocation(areas, where.pathname, where.search);
   const { area } = location;
   const packages = usePackages({ visible: area === "packages" || area === "connections" });
@@ -479,6 +487,11 @@ export function App() {
 
   return (
     <div className="ch">
+      <ConnectionBar
+        reachability={reachability}
+        appName={t("custoshome.name")}
+        texts={language === "de" ? CONNECTION_BAR_TEXTS_DE : CONNECTION_BAR_TEXTS_EN}
+      />
       <AppBar
         brand={
           <BrandMark

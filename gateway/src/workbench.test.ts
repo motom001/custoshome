@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { memoryStore, nodeListener, setPasswordTestParameters } from "@basis-app/server";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { type Gateway, createGateway } from "./app.ts";
+import { type Gateway, VERSION, createGateway } from "./app.ts";
 
 /** The Workbench: packages and the rights matrix, for signed-in admins only. Made-up data only. */
 describe("the Workbench of CustosHome", () => {
@@ -21,7 +21,7 @@ describe("the Workbench of CustosHome", () => {
   beforeEach(async () => {
     site = mkdtempSync(join(tmpdir(), "custoshome-site-"));
     mkdirSync(join(site, "assets"));
-    writeFileSync(join(site, "index.html"), "<!doctype html><title>Workbench</title>");
+    writeFileSync(join(site, "index.html"), "<!doctype html><head><title>Workbench</title>");
     writeFileSync(join(site, "assets", "app.js"), "console.log('made up');");
     server = createServer();
     await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
@@ -114,6 +114,18 @@ describe("the Workbench of CustosHome", () => {
     expect(asset.headers.get("content-type")).toContain("text/javascript");
     expect((await fetch(`${base}/workbench/assets/missing.js`)).status).toBe(404);
     expect((await fetch(`${base}/workbench/assets/..%2f..%2fetc%2fpasswd`)).status).toBe(404);
+  });
+
+  it("tells an open page which version runs, and an ended session only that it runs", async () => {
+    const cookie = await signIn("sam@example.org", "demo-password-admin");
+    const page = await (await fetch(`${base}/workbench`, { headers: { cookie } })).text();
+    expect(page).toContain(`<meta name="custoshome-version" content="${VERSION}">`);
+    const status = await fetch(`${base}/api/status`, { headers: { cookie } });
+    expect(status.headers.get("cache-control")).toBe("no-store");
+    expect(await status.json()).toEqual({ state: "running", version: VERSION });
+    const ended = await fetch(`${base}/api/status`);
+    expect(ended.status).toBe(200);
+    expect(await ended.json()).toEqual({ state: "running" });
   });
 
   it("gives the admin packages and the rights matrix with the gateway's tool", async () => {
