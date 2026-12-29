@@ -19,6 +19,17 @@ body {
   flex: 1;
   min-height: 0;
 }
+/* A page without the Workbench around it: "Approvals", opened from a notification (#149). */
+.ch-alone {
+  box-sizing: border-box;
+  height: 100%;
+  overflow: auto;
+  padding: var(--ba-space-5, 20px) var(--ba-space-4, 16px);
+}
+.ch-alone > * {
+  max-width: 45rem;
+  margin-inline: auto;
+}
 
 /* What CustosHome found (ADR 0002), at the bottom of the overview: cards per finding, grouped per package. */
 .ch-found {

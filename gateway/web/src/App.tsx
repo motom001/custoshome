@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { APP_BAR_TEXTS_DE, APP_BAR_TEXTS_EN, AppBar } from "@basis-app/ui";
 import {
   AiAssistantList,
+  ApprovalsPage,
   ApiKeyList,
   ApiKeyPage,
   CallList,
@@ -58,7 +59,14 @@ import {
 import { LOGO_SVG } from "../../src/logo.ts";
 
 const logoMark = `data:image/svg+xml,${encodeURIComponent(LOGO_SVG)}`;
-import { ACCOUNT_BASE, AREAS, GROUPS, OVERVIEW_COUNT, WORKBENCH_BASE } from "../../src/areas.ts";
+import {
+  ACCOUNT_BASE,
+  APPROVALS_BASE,
+  AREAS,
+  GROUPS,
+  OVERVIEW_COUNT,
+  WORKBENCH_BASE,
+} from "../../src/areas.ts";
 import { EncryptionPage } from "./EncryptionPage.tsx";
 import { FoundSection, SetupBar, useFound, useSetup } from "./Found.tsx";
 import { go, useWhere } from "./router.ts";
@@ -398,6 +406,8 @@ export function App() {
             />
           ),
         };
+      case "approvals":
+        return { page: <ApprovalsPage texts={texts} narrow={narrow} /> };
       case "api-keys":
         return {
           list: (
@@ -504,7 +514,11 @@ export function App() {
         />
       )}
       <main className="ch-main">
-        {account ? (
+        {where.pathname === APPROVALS_BASE ? (
+          <div className="ch-alone">
+            <ApprovalsPage texts={texts} narrow={narrow} over={t("custoshome.name")} />
+          </div>
+        ) : account ? (
           <MyAccount
             texts={texts}
             {...(account.group ? { section: account.group } : {})}

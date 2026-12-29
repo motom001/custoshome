@@ -71,6 +71,8 @@ Die erste Version jedes Pakets bringt nur lesende Werkzeuge. Schreibende kommen 
 
 Durchgereichte Werkzeuge bekommen ihre Art aus den Angaben des vorgelagerten Servers: `readOnlyHint: true` gilt als lesend, alles andere als schreibend. Für ein schreibendes Werkzeug eines vorgelagerten Servers ist die Vorschau ein eigener Satz von CustosHome („Würde home-assistant.lights.turn_on aufrufen mit …“), weil vorgelagerte Server keine Vorschau kennen.
 
+**Seit #149** fragt CustosHome die Person selbst: Der Aufruf eines KI-Assistenten bekommt kein Token, sondern wartet, bis die Person ihn im Browser zulässt; eine Push-Mitteilung sagt ihr Bescheid (`Approvals` aus `@basis-app/server`). Das Token bleibt für API-Schlüssel und die Werkbank.
+
 ### 7. Das Protokoll
 
 Jeder Aufruf steht im Protokoll von `@basis-app/server`: wer, über welche App, welches Werkzeug, das Ergebnis (`ok`, `previewed`, `confirmed`, `refused`, `failed`) und eine Zusammenfassung, die das Werkzeug wählt, nie Geheimnisse. Das Protokoll ist per Hash verkettet und für normale Konten nicht änderbar. Netzwerkaufrufe eines Pakets werden nur mit Host und Anzahl protokolliert (kein Pfad, kein Inhalt). Text aus vorgelagerten Systemen wird in der Länge begrenzt, bevor er den Assistenten erreicht, und die Werkzeugbeschreibungen vorgelagerter Server werden dem Besitzer bei der Installation eines Durchreich-Pakets gezeigt, weil sie zum Assistenten sprechen.

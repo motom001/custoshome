@@ -3,7 +3,7 @@
  * links (sign-in, setting up the second factor) load as usual.
  */
 import { useSyncExternalStore } from "react";
-import { ACCOUNT_BASE, WORKBENCH_BASE } from "../../src/areas.ts";
+import { ACCOUNT_BASE, APPROVALS_BASE, WORKBENCH_BASE } from "../../src/areas.ts";
 
 const listeners = new Set<() => void>();
 let where = { pathname: location.pathname, search: location.search };
@@ -40,7 +40,9 @@ export function startRouter() {
     const url = new URL(link.href);
     const under = (base: string) => url.pathname === base || url.pathname.startsWith(`${base}/`);
     const inside =
-      under(WORKBENCH_BASE) || (under(ACCOUNT_BASE) && !under(`${ACCOUNT_BASE}/second-factor`));
+      under(WORKBENCH_BASE) ||
+      url.pathname === APPROVALS_BASE ||
+      (under(ACCOUNT_BASE) && !under(`${ACCOUNT_BASE}/second-factor`));
     if (url.origin !== location.origin || !inside) return;
     event.preventDefault();
     go(url.pathname + url.search);

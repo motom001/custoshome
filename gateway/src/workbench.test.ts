@@ -127,6 +127,7 @@ describe("the Workbench of CustosHome", () => {
     expect(frame.managed).toBeNull();
     // Nothing installed, connected or found yet; the rights have no count.
     expect(frame.counts).toEqual({
+      approvals: null,
       packages: 0,
       connections: 0,
       users: 2,

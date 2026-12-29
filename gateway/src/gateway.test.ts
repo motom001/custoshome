@@ -16,6 +16,9 @@ describe("connecting Claude to CustosHome", () => {
   let server: Server;
   let base: string;
   let gateway: Gateway;
+  let sam: Awaited<ReturnType<Gateway["accounts"]["create"]>>;
+  /** Sam's browser, once connected. */
+  let cookie: string;
 
   beforeAll(() => setPasswordTestParameters({ m: 64, t: 1, p: 1 }));
   afterAll(() => setPasswordTestParameters(null));
@@ -27,7 +30,7 @@ describe("connecting Claude to CustosHome", () => {
     gateway = createGateway({ store: memoryStore(), key: randomBytes(32), issuer: base });
     server.on("request", nodeListener(gateway.handler));
     const system = { account: null, via: "system", viaId: null } as const;
-    const sam = await gateway.accounts.create(system, {
+    sam = await gateway.accounts.create(system, {
       email: "sam@example.org",
       name: "Sam Demo",
       role: "admin",
@@ -80,7 +83,7 @@ describe("connecting Claude to CustosHome", () => {
       `${base}/signin`,
       form({ email: "sam@example.org", password: "demo-password-sam", next: "/" }),
     );
-    const cookie = signedIn.headers.get("set-cookie")!.split(";")[0]!;
+    cookie = signedIn.headers.get("set-cookie")!.split(";")[0]!;
     // A new AI assistant is accepted only while the admin has opened pairing (basis-app #299).
     const pairing = await fetch(`${base}/api/assistants/pairing`, {
       method: "PUT",
@@ -170,6 +173,74 @@ describe("connecting Claude to CustosHome", () => {
     const refused = await client.callTool({ name: "custoshome_gateway_restart", arguments: {} });
     expect(refused.isError).toBe(true);
     await client.close();
+  });
+
+  it("asks the person itself before an assistant changes something, and gives it no code (#149)", async () => {
+    let restarts = 0;
+    gateway.tools.add({
+      name: "custoshome.gateway.restart",
+      title: { en: "Restart the gateway", de: "Gateway neu starten" },
+      description: "Made-up write tool for this test.",
+      kind: "write",
+      preview: async () => "Would restart.",
+      run: async () => {
+        restarts++;
+        return "Restarted.";
+      },
+    });
+    const client = await connect();
+    const [grant] = await gateway.oauth.connections(
+      { account: sam, via: "session", viaId: "s", fresh: true },
+      { all: true },
+    );
+    await gateway.rights.setMany({ account: sam, via: "session", viaId: "s", fresh: true }, [
+      {
+        column: { kind: "connection", id: grant!.id },
+        row: "custoshome.gateway.restart",
+        level: "confirm",
+      },
+    ]);
+    const browser = (path: string, body?: unknown) =>
+      fetch(`${base}${path}`, {
+        ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }),
+        headers: { cookie, origin: base, "content-type": "application/json" },
+      });
+    const waiting = async () =>
+      ((await (await browser("/api/approvals")).json()) as { waiting: { id: string }[] }).waiting;
+
+    const tool = (await client.listTools()).tools.find(
+      (t) => t.name === "custoshome_gateway_restart",
+    );
+    expect(JSON.stringify(tool?.inputSchema)).not.toContain("confirmation");
+    const call = client.callTool({ name: "custoshome_gateway_restart", arguments: {} });
+    await expect.poll(waiting).toHaveLength(1);
+    expect(restarts).toBe(0);
+    const [asked] = await waiting();
+    expect(asked).toMatchObject({ preview: "Would restart." });
+    // Without a session nobody answers, and another site's page cannot either.
+    expect((await fetch(`${base}/api/approvals`)).status).toBe(401);
+    const other = await fetch(`${base}/api/approvals/${asked!.id}`, {
+      method: "POST",
+      headers: { cookie, origin: "https://other.example", "content-type": "application/json" },
+      body: JSON.stringify({ allow: true }),
+    });
+    expect(other.status).toBe(403);
+    expect((await browser(`/api/approvals/${asked!.id}`, { allow: true })).status).toBe(204);
+    expect(text(await call)).toBe("Restarted.");
+    expect(restarts).toBe(1);
+    await client.close();
+  });
+
+  it("can go on the Home Screen: manifest, icons and worker need no sign-in (#149)", async () => {
+    const manifest = (await (await fetch(`${base}/app.webmanifest`)).json()) as {
+      name: string;
+      display: string;
+      icons: { src: string }[];
+    };
+    expect(manifest).toMatchObject({ name: "CustosHome", display: "standalone" });
+    for (const { src } of manifest.icons)
+      expect((await fetch(base + src)).headers.get("content-type")).toBe("image/png");
+    expect((await fetch(`${base}/push-worker.js`)).status).toBe(200);
   });
 });
 

@@ -4,6 +4,7 @@ import type { Catalogues, PackageManager, PackageRunner, Store } from "@basis-ap
 import {
   type AccountRoutesOptions,
   type Actor,
+  type Approvals,
   AdminAreas,
   type AuditLog,
   type Handler,
@@ -15,9 +16,11 @@ import {
   type Sessions,
   type Store as ServerStore,
   type WebAccess,
+  type WebPush,
   type RequestLog,
   Forbidden,
   accountRoutes,
+  approvalRoutes,
   assistantsRoutes,
   rightsRoutes,
   serviceAccountRoutes,
@@ -44,6 +47,7 @@ import {
 } from "@basis-app/workbench/server";
 import {
   ACCOUNT_BASE,
+  APPROVALS_BASE,
   AREAS,
   GROUPS,
   MANUAL_URL,
@@ -83,6 +87,9 @@ export function workbenchRoutes(options: {
   account?: Omit<AccountRoutesOptions, "authenticate" | "store" | "sessions" | "oauth">;
   /** "Web interface from the local network only" (basis-app #301); its guard stands first in the gateway's chain. */
   webAccess?: WebAccess;
+  /** What waits for a person's yes, and the notifications that tell them (#149). */
+  approvals: Approvals;
+  push: WebPush;
   /** What the call log keeps (basis-app #338); its settings are under Calls. */
   requests?: RequestLog;
   /** API keys: each is an app of the read rules beside the AI assistants (basis-app #321). */
@@ -214,6 +221,11 @@ export function workbenchRoutes(options: {
       // User accounts that may sign in; locked ones are hidden in the list until "Show locked".
       users: async () => (await store.accounts.list()).filter((a) => !a.locked).length,
       ...(latestVersion ? { versions: newerVersionCounter(VERSION, latestVersion) } : {}),
+      // Only what waits for the person who looks.
+      approvals: async (request) => {
+        const actor = request ? await actorOf(request) : null;
+        return { todo: actor ? (await options.approvals.waiting(actor)).length : 0 };
+      },
       // Only from the last search: the navigation never starts one (the overview does).
       found: async () => ({ todo: options.packages.discovery?.open() ?? 0 }),
     },
@@ -284,6 +296,14 @@ export function workbenchRoutes(options: {
   // AI assistants (#74): the address to connect and every approved one, to disconnect.
   const assistantsApi = assistantsRoutes({ oauth: options.oauth, store, authenticate: actorOf });
 
+  // What waits for my yes and my notifications (#149): for everyone signed in, each only their own.
+  const approvalsApi = approvalRoutes({
+    approvals: options.approvals,
+    push: options.push,
+    authenticate: actorOf,
+    localOnly: async () => (await options.webAccess?.mode()) === "local",
+  });
+
   // What the finders found and which package fits (ADR 0002), shown at the bottom of the overview.
   const discoveryApi = async (request: Request): Promise<Response | null> => {
     const { discovery } = options.packages;
@@ -328,6 +348,8 @@ export function workbenchRoutes(options: {
       path !== "/api/account/second-factor/requirement";
     const own = accountApi && mine ? await accountApi(request) : undefined;
     if (own) return own;
+    const asked = await approvalsApi(request);
+    if (asked) return asked;
     const look = path.startsWith("/api/look") ? await workbench.handle(request) : null;
     if (look) return look;
     const refused = await workbench.guard(request);
@@ -358,9 +380,10 @@ export function workbenchRoutes(options: {
       options.account !== undefined &&
       inside(ACCOUNT_BASE) &&
       !inside(`${ACCOUNT_BASE}/second-factor`);
-    if (!inside(WORKBENCH_BASE) && !account) return null;
+    const alone = account || path === APPROVALS_BASE;
+    if (!inside(WORKBENCH_BASE) && !alone) return null;
     // The built files under /workbench/assets/ hold no data; every page needs a session.
-    const rest = account ? "" : path.slice(WORKBENCH_BASE.length);
+    const rest = alone ? "" : path.slice(WORKBENCH_BASE.length);
     const asset = rest.startsWith("/assets/");
     if (!asset && !(await sessionOf(sessions, request, info))) return signInRedirect(request);
     const file = normalize(join(site, rest));

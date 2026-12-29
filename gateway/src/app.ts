@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
 import { suggestionsTool } from "./suggestions.ts";
 import {
   Accounts,
   ApiKeys,
+  Approvals,
   AuditLog,
   Confirmations,
   RequestLog,
@@ -21,6 +23,7 @@ import {
   SignInGuard,
   type Store,
   WebAccess,
+  WebPush,
   apiKeyRoutes,
   chain,
   mcpRoutes,
@@ -30,6 +33,7 @@ import {
   restRoutes,
   sessionOf,
   webAccessGuard,
+  webAppRoutes,
 } from "@basis-app/server";
 import { type Blobs, type Logger, memoryBlobs } from "@basis-app/packages";
 import {
@@ -39,6 +43,7 @@ import {
   createEncryption,
   createSafekeeping,
 } from "./backup.ts";
+import { APPROVALS_BASE, WORKBENCH_BASE } from "./areas.ts";
 import { createPackages, type LocalServices } from "./packages.ts";
 import { LOGO_SVG } from "./logo.ts";
 import { NAME, VERSION } from "./version.ts";
@@ -176,7 +181,19 @@ export function createGateway(options: {
   });
   // What the call log keeps besides the line of who called what (basis-app #338): set under Workbench → Calls.
   const requests = new RequestLog(store, log, clock);
-  const confirmations = new Confirmations(store, log, clock, rights, requests);
+  // CustosHome itself asks the person before an AI assistant changes something (#149): the call waits until they
+  // answered in the browser, told by a notification on their devices. The assistant gets no code to confirm with.
+  const push = new WebPush({ settings: store.settings, key, subject: issuer, clock });
+  const approvals = new Approvals({
+    store,
+    log,
+    clock,
+    push,
+    url: `${new URL(issuer).origin}${APPROVALS_BASE}`,
+  });
+  accounts.onAccessEnded((id) => approvals.endAccount(id));
+  accounts.onAccessEnded((id) => push.endAccount(id));
+  const confirmations = new Confirmations(store, log, clock, rights, requests, approvals);
 
   const tools = new McpTools(rights, [
     {
@@ -253,6 +270,8 @@ export function createGateway(options: {
     requests,
     account: { accounts, passwords: password, secondFactor, links },
     webAccess,
+    approvals,
+    push,
     apiKeys,
     ...(safekeeping ? { safekeeping } : {}),
     ...(options.site ? { site: options.site } : {}),
@@ -321,6 +340,15 @@ export function createGateway(options: {
     return (await keysApi.handle(request)) ?? null;
   };
 
+  // For the Home Screen of a phone (#149): manifest, icons and the worker that shows notifications.
+  const icon = (size: number) => readFileSync(new URL(`./icons/app-${size}.png`, import.meta.url));
+  const webApp = webAppRoutes({
+    name: NAME,
+    start: WORKBENCH_BASE,
+    icons: { 192: icon(192), 512: icon(512) },
+    background: "#1f4e79",
+  });
+
   const home: Handler = async (req, info) => {
     if (new URL(req.url).pathname !== "/") return null;
     const me = await sessionOf(sessions, req, info);
@@ -334,6 +362,7 @@ export function createGateway(options: {
     handler: chain(
       ...(safekeeping ? [safekeeping.gate] : []),
       webAccessGuard(webAccess, { open: [...OUTSIDE_PATHS, "/rest"] }),
+      webApp,
       oauthRoutes(oauth),
       mcp,
       rest,

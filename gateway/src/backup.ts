@@ -26,6 +26,7 @@ import {
   emergencyAccounts,
   folderSource,
   isSealed,
+  pushKeyKind,
   secondFactorKind,
   settingsFieldKind,
   sqliteSource,
@@ -245,6 +246,7 @@ export function createSafekeeping(options: {
   const log = eventLog(options.log);
   encryption.register(secondFactorKind(store));
   encryption.register(packageSecretsKind(store, options.manager));
+  encryption.register(pushKeyKind(settings));
   encryption.register(
     settingsFieldKind({
       id: "backup.offsite",

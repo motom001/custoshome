@@ -53,6 +53,15 @@ A removed image can usually be pulled again; one you built yourself or an old ve
 2. In CustosHome install the package `home_assistant` (as for Docker), and enter under **Settings** the address that CustosHome reaches Home Assistant at, for example `http://192.168.1.20:8123` (inside Docker an IP address works better than `homeassistant.local`), and the token. The token is stored sealed.
 3. CustosHome connects and offers Home Assistant's tools as `home_assistant.<group>.<tool>`. Reading tools are open to a newly connected assistant; switching and changing tools stay hidden until you allow them under **Rights**, and then each call asks for your confirmation. The status tool `custoshome_gateway_status` tells whether the connection stands.
 
+## Approvals and notifications
+
+What an AI assistant may change only after asking waits until you say yes yourself. The assistant gets no code to confirm with. The Workbench shows under **Approvals** what waits, with what would happen; it is also at `/approvals`, for people without the Workbench. You have 10 minutes. For larger work, release one system for this assistant for 15 or 60 minutes; before deleting you are asked every time.
+
+**Notifications.** Open **Approvals** on each device and switch them on there; "Send a test" shows whether they arrive. On an iPhone or iPad (iOS 16.4 or newer) first open CustosHome in Safari, choose **Share → Add to Home Screen**, open it from the new icon and sign in there. Tapping a notification opens the request.
+
+- CustosHome sends them, encrypted, through the push service of the browser maker (Apple, Google, Mozilla or Microsoft), so the container needs a way out to the internet. That service cannot read the text.
+- To answer away from home, the web interface has to be reachable there. With **Web interface from the local network only** (under **Users**) the notification still arrives, but you can answer only at home or through your VPN.
+
 ## Find devices in the home network
 
 The package **Network discovery** (`network_discovery`) finds devices that announce themselves over mDNS (Bonjour) and SSDP (UPnP): Hue bridges, Chromecasts, printers, SAT>IP servers, the router. Multicast does not leave a Docker bridge network, so in the default setup it hears nothing. To use it, run CustosHome in the network of the host: in `docker-compose.yml` delete `ports`, uncomment `network_mode: host` and set `CUSTOSHOME_HOST=127.0.0.1`, so that port 3000 stays reachable only from this host. A macvlan network works too, with an address of its own in the home network.

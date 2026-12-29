@@ -19,6 +19,9 @@
  *   last used and when it ends, and "Revoke". People make their own keys in "My account".
  *
  * Users, AI assistants, API keys and rights stand together under "Accounts and security" (#89): who may do what.
+ * - `approvals`: what waits for my yes before an AI assistant may change it, what is released for a short time, and
+ *   the notifications of this device (#149). Each person sees only their own; the same page stands alone under
+ *   `APPROVALS_BASE` for people without the Workbench.
  * - `backup`: back up now, schedule, trial restore, restore and the copy off site (#142). For admins only: whoever
  *   restores a backup replaces every account and right.
  * - `encryption`: the key's state, the emergency sheet with key and emergency code, and what is sealed (#142).
@@ -40,6 +43,8 @@ export const MANUAL_URL = "https://motom001.github.io/custoshome-website/{lang}/
 export const WORKBENCH_BASE = "/workbench";
 /** "My account": `MyAccount` of basis-app in the same page, `/account/<group>/<item>`. */
 export const ACCOUNT_BASE = "/account";
+/** "Approvals" on a page of its own, for everyone signed in; a notification opens it (#149). */
+export const APPROVALS_BASE = "/approvals";
 export const GROUPS = ["build", "accounts", "data", "settings", "maintenance"] as const;
 export const AREAS = [
   {
@@ -70,6 +75,13 @@ export const AREAS = [
   },
   { path: "api-keys", group: "accounts", middle: true, sensitive: true },
   { path: "rights", group: "accounts", onTheGo: 2, help: "rights/" },
+  {
+    path: "approvals",
+    group: "accounts",
+    counter: "approvals",
+    onTheGo: 1,
+    help: "ai-assistants/",
+  },
   { path: "backup", group: "data", sensitive: true, help: "backup/" },
   { path: "encryption", group: "data", sensitive: true, help: "backup/#emergency-sheet" },
   { path: "calls", group: "maintenance", middle: true },
