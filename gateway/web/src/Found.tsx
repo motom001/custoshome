@@ -28,7 +28,10 @@ const WORDS = {
     via: "via",
     address: "Address",
     answers: "answers",
-    guess: "guessed",
+    silent: "does not answer",
+    silentHint:
+      "Check that the service is running, its web interface is switched on and the port is right. Then choose “Look again”.",
+    unchecked: "not checked",
     unknown: (n: number) =>
       n === 1 ? "1 finding no package fits" : `${n} findings no package fits`,
     unknownLead:
@@ -85,7 +88,10 @@ const WORDS = {
     via: "über",
     address: "Adresse",
     answers: "antwortet",
-    guess: "vermutet",
+    silent: "antwortet nicht",
+    silentHint:
+      "Prüf, ob der Dienst läuft, seine Weboberfläche eingeschaltet ist und der Port stimmt. Klick dann auf „Erneut suchen“.",
+    unchecked: "nicht geprüft",
     unknown: (n: number) =>
       n === 1 ? "1 Fund ohne passendes Paket" : `${n} Funde ohne passendes Paket`,
     unknownLead:
@@ -383,13 +389,12 @@ function FindingCard({
       {s.finding.where && (
         <p className="ch-found__value">
           {w.address} <code>{s.finding.where}</code>
-          {s.reachable !== null && (
-            <Tag tone={s.reachable ? "good" : "warn"} small>
-              {s.reachable ? w.answers : w.guess}
-            </Tag>
-          )}
+          <Tag tone={s.reachable === null ? "info" : s.reachable ? "good" : "warn"} small>
+            {s.reachable === null ? w.unchecked : s.reachable ? w.answers : w.silent}
+          </Tag>
         </p>
       )}
+      {s.reachable === false && <p className="ch-found__quiet">{w.silentHint}</p>}
       {pending ? (
         <InstallPanel p={pending} w={w} onInstall={onInstall} onCancel={onCancel} />
       ) : (

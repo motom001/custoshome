@@ -637,7 +637,7 @@ export class Discovery {
             finder: f.finder,
             where: chosen ? show(chosen) : "",
           },
-          reachable: reach.found ? true : ways.length ? false : null,
+          reachable: reach.found ? true : reach.tried.length ? false : null,
           tried: reach.tried,
           ...(f.status ? { status: f.status } : {}),
           installed: installedIds.has(p.id),

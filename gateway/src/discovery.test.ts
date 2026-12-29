@@ -330,7 +330,7 @@ describe("Discovery", () => {
     });
   });
 
-  it("finds the address that answers when nothing is published, and says when it only guesses", async () => {
+  it("finds the address that answers when nothing is published, and says when none does", async () => {
     const ablago = {
       type: "docker.image",
       value: "ghcr.io/motom001/ablago:2.4",
@@ -376,6 +376,21 @@ describe("Discovery", () => {
       false,
       ["172.20.0.7:8080", "ablago.example.org"],
     ]);
+
+    // A public address is never knocked at: "not checked", not "does not answer".
+    const elsewhere = await setup({
+      installed: ["docker", "ablago"],
+      ablago: {
+        type: "docker.image",
+        value: ablago.value,
+        source: "x",
+        host: "203.0.113.7",
+        port: 8080,
+      },
+      answer: [],
+    }).discovery.view();
+    const e = elsewhere.suggested.find((x) => x.package === "ablago")!;
+    expect([e.finding.where, e.reachable, e.tried]).toEqual(["203.0.113.7:8080", null, []]);
   });
 
   it("tries the host's own address and a web port first for a container on the host network", async () => {
