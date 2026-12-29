@@ -12,6 +12,7 @@
  *   - a package just installed is missing under "New connection" until the page is reloaded (#132),
  *   - the emergency sheet (#142) does not download, or the first backup does not follow it by itself,
  *   - a restore in the Workbench does not bring the data back after CustosHome started again,
+ *   - an open page does not show a new approval in the menu and the tab title (#154),
  *   - the page "Approvals" (#149) is missing in the Workbench or on its own,
  *   - an open page does not say that CustosHome is away, or that a newer version runs after it is back,
  *   - "My account" does not stand in the three columns (groups, items, the chosen item),
@@ -144,6 +145,33 @@ function watch(page: Page) {
   });
 }
 
+/** An open page shows a new approval by itself, in the menu and in the title of the tab (#154). */
+async function approvalsFollow(page: Page) {
+  let waiting = 0;
+  await page.route("**/api/approvals", (route) =>
+    route.fulfill({
+      json: {
+        waiting: Array.from({ length: waiting }, (_, i) => ({ id: String(i) })),
+        releases: [],
+        releaseMinutes: [15, 60],
+        localOnly: false,
+      },
+    }),
+  );
+  await page.goto(`${BASE}/workbench`);
+  const item = page.locator('nav a[href="/workbench/approvals"]').first();
+  await item.waitFor({ timeout: 15_000 });
+  const quiet = await page.title();
+  if (quiet.startsWith("(")) problems.push(`approvals: nothing waits, but the title is "${quiet}"`);
+  waiting = 2;
+  await page
+    .waitForFunction(() => document.title.startsWith("(2) "), undefined, { timeout: 10_000 })
+    .catch(() => problems.push("approvals: the title of an open page does not show what waits"));
+  if (!/2/u.test((await item.textContent()) ?? ""))
+    problems.push("approvals: the menu of an open page does not show what waits");
+  await page.unroute("**/api/approvals");
+}
+
 /** A made-up package with one setting, so that it connects to something. */
 function demoPackage(id: string): Buffer {
   const manifest = `schema: 1
@@ -265,6 +293,7 @@ try {
       await p.waitForSelector(".ba-approvals", { timeout: 15_000 });
       await check(p, name, { appBar: true });
     }
+    await approvalsFollow(p);
     await p.goto(`${BASE}/account`);
     await p.waitForSelector(".ba-acc .ba-entry", { timeout: 15_000 });
     const columns = await p.evaluate(
