@@ -220,45 +220,37 @@ body {
   font-size: 0.9rem;
 }
 
-/* Backup: how things stand, "Back up now" and the list as cards, the settings as folded rows (Backup.tsx). */
-.ch-backup {
-  max-width: 74rem;
+/* Backup: sections with a jump bar as in Ablago, how things stand on top of the first one (Backup.tsx). */
+.ch-backup .ba-backup {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
-.ch-backup .ba-backup section {
-  margin-top: 0;
+.ch-backup .ba-backup > * {
+  margin-block: 0;
 }
-.ch-backup .ba-notice {
-  margin-top: 12px;
-}
-.ch-backup .ba-backup .ch-backup__card {
-  margin-top: 16px;
-  padding: 16px 20px;
-  border: 1px solid var(--ba-line);
-  border-radius: var(--ba-radius);
+.ch-backup :is(.ba-jumps, .ba-section) {
   background: var(--ba-surface);
 }
-.ch-backup__card > h2 {
-  margin: 0 0 8px;
-  font-size: 1.05rem;
-}
-/* The state stands on top, in words. */
+/* The state stands in the lines above it. */
 .ch-backup .ba-backup__state {
   display: none;
 }
-.ch-backup .ba-backup .ch-backup__standing {
-  padding-block: 4px;
+/* The form puts its parts at the start; the bar takes the whole width. */
+.ch-backup .ba-savebar {
+  justify-self: stretch;
+  margin-top: 4px;
+  background: var(--ba-surface);
 }
 .ch-backup__standing dl {
-  margin: 0;
+  margin: 0 0 16px;
 }
 .ch-backup__standing dl > div {
   display: grid;
   grid-template-columns: minmax(12rem, 16rem) 1fr;
   gap: 2px 16px;
-  padding: 10px 0;
-}
-.ch-backup__standing dl > div + div {
-  border-top: 1px solid var(--ba-line);
+  padding: 9px 0;
+  border-bottom: 1px solid var(--ba-line);
 }
 .ch-backup__standing dt {
   display: flex;
@@ -283,64 +275,11 @@ body {
 .ch-backup__standing dd {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 16px;
-  justify-content: space-between;
+  gap: 4px 20px;
   margin: 0;
 }
 .ch-backup__standing dd a {
   font-weight: 600;
-}
-.ch-backup__fold {
-  border: 1px solid var(--ba-line);
-  border-top: 0;
-  background: var(--ba-surface);
-}
-.ch-backup .ba-backup .ch-backup__fold[data-section="test"] {
-  margin-top: 28px;
-  border: 0;
-  background: none;
-}
-.ch-backup__fold[data-section="test"] .ba-section-title {
-  margin: 0 0 8px;
-}
-.ch-backup__fold[data-section="test"] > .ba-disclosure {
-  border: 1px solid var(--ba-line);
-  border-radius: var(--ba-radius) var(--ba-radius) 0 0;
-  background: var(--ba-surface);
-}
-.ch-backup__fold[data-section="test"] > .ch-backup__body {
-  border: 1px solid var(--ba-line);
-  border-top: 0;
-  background: var(--ba-surface);
-}
-.ch-backup__fold[data-section="offsite"] {
-  border-radius: 0 0 var(--ba-radius) var(--ba-radius);
-}
-.ch-backup .ba-backup .ch-backup__fold[data-section="restore"] {
-  margin-top: 28px;
-  border-top: 1px solid var(--ba-line);
-  border-radius: var(--ba-radius);
-}
-.ch-backup__fold > .ba-disclosure {
-  padding: 12px 20px;
-}
-.ch-backup__fold .ba-disclosure__title {
-  font-weight: 600;
-}
-.ch-backup__fold .ba-disclosure__hint {
-  margin-left: auto;
-}
-.ch-backup__body {
-  padding: 4px 20px 20px 40px;
-}
-.ch-backup__body[data-joined] {
-  margin-top: 0;
-  border: 1px solid var(--ba-line);
-  border-top: 0;
-  background: var(--ba-surface);
-}
-.ch-backup__body[hidden] {
-  display: none;
 }
 @media (max-width: 640px) {
   .ch-backup__standing dl > div {
@@ -348,12 +287,5 @@ body {
   }
   .ch-backup__standing dd {
     padding-left: 19px;
-  }
-  .ch-backup__fold .ba-disclosure__hint {
-    margin-left: 19px;
-    width: 100%;
-  }
-  .ch-backup__body {
-    padding: 4px 16px 16px;
   }
 }

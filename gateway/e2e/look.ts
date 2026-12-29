@@ -293,7 +293,9 @@ try {
     await p.goto(`${BASE}/workbench/backup`);
     // "Restore" is folded away until it is needed.
     await p.waitForSelector('input[name="backup-restore"]', { state: "attached", timeout: 30_000 });
-    await p.click("#backup-restore-section > .ba-disclosure");
+    // Remembered per browser: on the second visit it may stand open already.
+    if ((await p.getAttribute("#backup-restore-head", "aria-expanded")) === "false")
+      await p.click("#backup-restore-head");
     await p.waitForSelector('input[name="backup-restore"]', { timeout: 15_000 });
     await check(p, "backup", { appBar: true });
   }
@@ -312,7 +314,7 @@ try {
   light.on("dialog", (d) => void d.accept());
   const ended = new Promise<number | null>((done) => server.once("exit", done));
   await light.locator('input[name="backup-restore"]').last().check();
-  const restore = light.locator("#backup-restore-section");
+  const restore = light.locator("#backup-restore");
   await restore.locator("button.ba-button--danger").waitFor({ timeout: 15_000 });
   await restore.locator("input[type=checkbox]").last().check();
   await restore.locator("button.ba-button--danger").click();

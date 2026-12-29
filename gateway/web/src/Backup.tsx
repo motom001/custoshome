@@ -1,11 +1,20 @@
 /**
- * Workbench → Backup, tidied up: how things stand at the top (one line per question, with the step that is missing),
- * then "Back up now" and the list, and everything that is set up once and rarely changed as folded rows below. The
- * parts themselves come from `BackupPage` of basis-app; this file only decides how they are laid out (`section`,
- * `notices` and `list` of the page).
+ * Workbench → Backup, laid out as in Ablago: a jump bar and sections that fold. The first section says how things
+ * stand, one line per question with the step that is missing; what is set up once and rarely changed starts folded,
+ * with its state in the head. The parts themselves come from `BackupPage` of basis-app, the sections, the jump bar and
+ * the save bar from `@basis-app/ui`; this file only puts them together.
  */
 import { type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
-import { Disclosure, Notice, SectionTitle } from "@basis-app/ui";
+import {
+  Notice,
+  SAVE_BAR_TEXTS_DE,
+  SAVE_BAR_TEXTS_EN,
+  SaveBar,
+  Section,
+  SectionJumps,
+  sectionsMemory,
+  useSections,
+} from "@basis-app/ui";
 import {
   BackupPage,
   backupApi,
@@ -23,8 +32,16 @@ const OFFSITE = "/api/backup/offsite";
 
 const WORDS = {
   en: {
-    state: "How things stand",
-    settings: "Settings",
+    state: "State",
+    sections: "Sections",
+    collapseAll: "Collapse all",
+    expandAll: "Expand all",
+    list: "Backups",
+    plan: "Schedule",
+    storage: "Storage space",
+    location: "Location",
+    away: "Off site",
+    restore: "Restore",
     last: "Last backup",
     none: "none yet",
     auto: "Automatic backup",
@@ -46,7 +63,6 @@ const WORDS = {
     tryNow: "Test",
     setUp: "Set up",
     look: "Look",
-    storage: "Storage space and location",
     free: (free: string) => `${free} free`,
     replaces: "replaces what is there now with a backup",
     notSet: "not set up",
@@ -56,8 +72,16 @@ const WORDS = {
     packages: "Packages",
   },
   de: {
-    state: "So steht es",
-    settings: "Einstellungen",
+    state: "Stand",
+    sections: "Bereiche",
+    collapseAll: "Alle zuklappen",
+    expandAll: "Alle aufklappen",
+    list: "Sicherungen",
+    plan: "Zeitplan",
+    storage: "Speicherplatz",
+    location: "Speicherort",
+    away: "Außer Haus",
+    restore: "Wiederherstellen",
     last: "Letzte Sicherung",
     none: "noch keine",
     auto: "Automatische Sicherung",
@@ -79,7 +103,6 @@ const WORDS = {
     tryNow: "Proben",
     setUp: "Einrichten",
     look: "Ansehen",
-    storage: "Speicherplatz und Speicherort",
     free: (free: string) => `${free} frei`,
     replaces: "ersetzt den jetzigen Stand durch eine Sicherung",
     notSet: "nicht eingerichtet",
@@ -95,7 +118,22 @@ type Words = (typeof WORDS)["de"];
 const SAID_ABOVE = new Set(["backup.none", "backup.old", "backup.test", "backup.same-disk"]);
 
 type Tone = "good" | "warn" | "bad";
-type Folded = Exclude<BackupSectionId, "now" | "list" | "location">;
+
+/** In the order in which the page of basis-app draws them. */
+const SECTIONS: readonly BackupSectionId[] = [
+  "now",
+  "list",
+  "test",
+  "plan",
+  "storage",
+  "location",
+  "offsite",
+  "restore",
+];
+/** Open at first; afterwards the browser remembers what the person opened and folded. */
+const OPEN: readonly BackupSectionId[] = ["now", "list"];
+const MEMORY = sectionsMemory("custoshome.sections", "backup");
+const idOf = (id: BackupSectionId) => `backup-${id}`;
 
 const bytes = (n: number, language: string) => {
   const [value, unit] =
@@ -137,9 +175,9 @@ function standing(a: BackupAnswer, away: BackupOffsiteAnswer | null, w: Words, l
   return { last, auto, test, copy, target };
 }
 
-function Standing({ rows, title }: { readonly rows: readonly Row[]; readonly title: string }) {
+function Standing({ rows }: { readonly rows: readonly Row[] }) {
   return (
-    <section className="ch-backup__card ch-backup__standing" aria-label={title}>
+    <div className="ch-backup__standing">
       <dl>
         {rows.map((r) => (
           <div key={r.label} data-tone={r.tone}>
@@ -151,7 +189,7 @@ function Standing({ rows, title }: { readonly rows: readonly Row[]; readonly tit
           </div>
         ))}
       </dl>
-    </section>
+    </div>
   );
 }
 interface Row {
@@ -160,6 +198,28 @@ interface Row {
   readonly value: string;
   readonly go?: { readonly href: string; readonly label: string };
 }
+
+const rowsOf = (s: ReturnType<typeof standing>, w: Words): readonly Row[] => [
+  { label: w.last, tone: s.last[0], value: s.last[1] },
+  {
+    label: w.auto,
+    tone: s.auto[0],
+    value: s.auto[1],
+    go: { href: "#backup-plan", label: w.turnOn },
+  },
+  {
+    label: w.test,
+    tone: s.test[0],
+    value: s.test[1],
+    go: { href: "#backup-test", label: s.test[0] === "bad" ? w.look : w.tryNow },
+  },
+  {
+    label: w.copy,
+    tone: s.copy[0],
+    value: s.copy[1],
+    go: { href: "#backup-offsite", label: s.copy[0] === "bad" ? w.look : w.setUp },
+  },
+];
 
 export function Backup({
   texts,
@@ -193,82 +253,50 @@ export function Backup({
     [loadAway],
   );
 
-  const [open, setOpen] = useState<ReadonlySet<Folded>>(new Set());
-  const toggle = (id: Folded, on?: boolean) => {
-    setOpen((now) => {
-      const next = new Set(now);
-      if (on ?? !now.has(id)) next.add(id);
-      else next.delete(id);
-      return next;
-    });
+  const sections = useSections<BackupSectionId>(SECTIONS, OPEN, {
+    memory: MEMORY,
+    address: true,
+    idOf,
+  });
+  const names: Record<BackupSectionId, string> = {
+    now: w.state,
+    list: w.list,
+    test: w.test,
+    plan: w.plan,
+    storage: w.storage,
+    location: w.location,
+    offsite: w.away,
+    restore: w.restore,
   };
-  // A link to a folded section ("Change retention", "Turn on") opens it first.
-  const reveal = (hash: string) => {
-    const id = /^#backup-(test|plan|storage|location|offsite|restore)$/u.exec(hash)?.[1];
-    if (id) toggle(id === "location" ? "storage" : (id as Folded), true);
-  };
-  useEffect(() => {
-    reveal(window.location.hash);
-  }, []);
 
   const s = answer && standing(answer, away, w, language);
-  const hint: Record<Folded, string> | null = s &&
-    answer && {
-      test: answer.testPlan.active ? `${w.weeklyTest} · ${s.test[1]}` : s.test[1],
-      plan: s.auto[1],
-      storage: answer.storage.free === null ? "" : w.free(bytes(answer.storage.free, language)),
-      offsite: s.target ?? w.notSet,
-      restore: w.replaces,
-    };
-
-  const section = (p: BackupSectionProps): ReactNode => {
-    if (p.id === "now" || p.id === "list")
-      return (
-        <section key={p.id} className="ch-backup__card" aria-labelledby={p.anchor}>
-          <h2 id={p.anchor}>{p.title}</h2>
-          {p.children}
-        </section>
-      );
-    const body = `${p.anchor}-body`;
-    // The location stands below the storage space, in the same row.
-    if (p.id === "location")
-      return (
-        <div
-          key={p.id}
-          id={p.anchor}
-          className="ch-backup__body"
-          hidden={!open.has("storage")}
-          data-joined
-        >
-          {p.children}
-        </div>
-      );
-    const id = p.id;
-    return (
-      <section
-        key={id}
-        className="ch-backup__fold"
-        data-section={id}
-        id={`${p.anchor}-section`}
-        aria-labelledby={p.anchor}
-      >
-        {id === "test" && <SectionTitle>{w.settings}</SectionTitle>}
-        <Disclosure
-          open={open.has(id)}
-          onToggle={() => {
-            toggle(id);
-          }}
-          controls={body}
-          hint={hint?.[id]}
-        >
-          <span id={p.anchor}>{id === "storage" ? w.storage : p.title}</span>
-        </Disclosure>
-        <div id={body} className="ch-backup__body" hidden={!open.has(id)}>
-          {p.children}
-        </div>
-      </section>
-    );
+  /** What a folded section says about itself. */
+  const summary: Record<BackupSectionId, string> | null = s && {
+    now: `${w.last}: ${s.last[1]}`,
+    list: texts.t("workbench.backup.status.count", {
+      count: answer.list.length,
+      size: bytes(answer.storage.backupsBytes, language),
+    }),
+    test: answer.testPlan.active ? `${w.weeklyTest} · ${s.test[1]}` : s.test[1],
+    plan: `${w.auto}: ${s.auto[1]}`,
+    storage: answer.storage.free === null ? "" : w.free(bytes(answer.storage.free, language)),
+    location: answer.status.location.folder,
+    offsite: s.target ?? w.notSet,
+    restore: w.replaces,
   };
+
+  const section = (p: BackupSectionProps): ReactNode => (
+    <Section
+      key={p.id}
+      id={p.id}
+      state={sections}
+      title={p.id === "now" ? w.state : p.title}
+      summary={summary?.[p.id]}
+    >
+      {p.id === "now" && s && <Standing rows={rowsOf(s, w)} />}
+      {p.children}
+    </Section>
+  );
 
   const nameOf = (source: string) =>
     source === "database" ? w.database : source === "packages" ? w.packages : source;
@@ -284,12 +312,10 @@ export function Backup({
       onClickCapture={(e: MouseEvent) => {
         const link = (e.target as Element).closest<HTMLAnchorElement>('a[href^="#backup-"]');
         if (!link) return;
+        const to = SECTIONS.find((id) => `#${idOf(id)}` === link.hash);
+        if (!to) return;
         e.preventDefault();
-        reveal(link.hash);
-        const to = link.hash.slice(1);
-        requestAnimationFrame(() => {
-          document.getElementById(to)?.scrollIntoView({ block: "start" });
-        });
+        sections.open([to], true, true);
       }}
     >
       <BackupPage
@@ -301,6 +327,25 @@ export function Backup({
         offsiteApi={OFFSITE}
         emergencySheetHref={emergencySheetHref}
         section={section}
+        top={
+          <SectionJumps
+            state={sections}
+            names={names}
+            label={w.sections}
+            texts={{ collapseAll: w.collapseAll, expandAll: w.expandAll }}
+          />
+        }
+        saving={{
+          bar: ({ id, draft, busy, message }) => (
+            <SaveBar
+              draft={draft}
+              busy={busy}
+              texts={language.startsWith("de") ? SAVE_BAR_TEXTS_DE : SAVE_BAR_TEXTS_EN}
+              mainLabel={texts.t(`workbench.backup.${id}.save`)}
+              {...(message ? { message } : {})}
+            />
+          ),
+        }}
         notices={
           <>
             {notices.map((n) => (
@@ -313,32 +358,6 @@ export function Backup({
                 )}
               </Notice>
             ))}
-            {s && (
-              <Standing
-                title={w.state}
-                rows={[
-                  { label: w.last, tone: s.last[0], value: s.last[1] },
-                  {
-                    label: w.auto,
-                    tone: s.auto[0],
-                    value: s.auto[1],
-                    go: { href: "#backup-plan", label: w.turnOn },
-                  },
-                  {
-                    label: w.test,
-                    tone: s.test[0],
-                    value: s.test[1],
-                    go: { href: "#backup-test", label: s.test[0] === "bad" ? w.look : w.tryNow },
-                  },
-                  {
-                    label: w.copy,
-                    tone: s.copy[0],
-                    value: s.copy[1],
-                    go: { href: "#backup-offsite", label: s.copy[0] === "bad" ? w.look : w.setUp },
-                  },
-                ]}
-              />
-            )}
           </>
         }
         list={{
