@@ -80,7 +80,7 @@ export const AREAS = [
     group: "accounts",
     counter: "approvals",
     onTheGo: 1,
-    help: "ai-assistants/",
+    help: "approvals/",
   },
   { path: "backup", group: "data", sensitive: true, help: "backup/" },
   { path: "encryption", group: "data", sensitive: true, help: "backup/#emergency-sheet" },
