@@ -13,6 +13,7 @@
  *   - the emergency sheet (#142) does not download, or the first backup does not follow it by itself,
  *   - a restore in the Workbench does not bring the data back after CustosHome started again,
  *   - the page "Approvals" (#149) is missing in the Workbench or on its own,
+ *   - an open page does not say that CustosHome is away, or that a newer version runs after it is back,
  *   - "My account" does not stand in the three columns (groups, items, the chosen item),
  *   - Enter in a field does not send its form (setup, password, sign-in).
  *
@@ -38,10 +39,15 @@ const data = mkdtempSync(join(tmpdir(), "custoshome-look-"));
 mkdirSync(OUT, { recursive: true });
 
 let log = "";
-function start() {
+function start(version?: string) {
   const child = spawn(process.execPath, ["src/main.ts"], {
     cwd: new URL("..", import.meta.url).pathname,
-    env: { ...process.env, CUSTOSHOME_DATA_DIR: data, CUSTOSHOME_PORT: String(PORT) },
+    env: {
+      ...process.env,
+      CUSTOSHOME_DATA_DIR: data,
+      CUSTOSHOME_PORT: String(PORT),
+      ...(version ? { CUSTOSHOME_VERSION: version } : {}),
+    },
     stdio: ["ignore", "pipe", "pipe"],
   });
   child.stdout.on("data", (b: Buffer) => (log += b.toString()));
@@ -327,6 +333,40 @@ try {
   if ((await nameOf()) !== nameBefore)
     problems.push("backup: the restore did not bring the old name back");
   await check(light, "after-restore", { appBar: true });
+
+  // An update under open pages: the bar says that CustosHome is away, then asks to reload for the new version.
+  await dark.goto(`${BASE}/signin`);
+  if (dark.url().includes("/signin")) {
+    await dark.fill("input[name=email]", EMAIL);
+    await dark.fill("input[name=password]", PASSWORD);
+    await Promise.all([
+      dark.waitForURL((u) => !u.pathname.startsWith("/signin")),
+      dark.press("input[name=password]", "Enter"),
+    ]);
+  }
+  await dark.goto(`${BASE}/workbench`);
+  await dark.waitForSelector(".ba-wb-overview__reload button", { timeout: 15_000 });
+  const stopped = new Promise((done) => server.once("exit", done));
+  server.kill();
+  await stopped;
+  for (const p of pages) {
+    await p.click(".ba-wb-overview__reload button");
+    await p.waitForSelector(".ba-connection-bar--down", { timeout: 15_000 });
+    await check(p, "server-away", { appBar: true });
+  }
+  log = "";
+  server = start("9.9.9");
+  for (let i = 0; i < 300 && !log.includes("is ready."); i++)
+    await new Promise((r) => setTimeout(r, 100));
+  for (const p of pages) {
+    await p.waitForSelector(".ba-connection-bar--new", { timeout: 30_000 });
+    await check(p, "new-version", { appBar: true });
+    await Promise.all([p.waitForEvent("load"), p.click(".ba-connection-bar--new button")]);
+    await p.waitForSelector(".ba-wb-overview__reload button", { timeout: 15_000 });
+    await p.waitForLoadState("networkidle");
+    if (await p.locator(".ba-connection-bar").count())
+      problems.push("new version: the bar still shows after reloading the page");
+  }
 } catch (e) {
   problems.push(`The walk stopped: ${e instanceof Error ? e.message : String(e)}`);
 } finally {

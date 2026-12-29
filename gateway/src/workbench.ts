@@ -333,6 +333,16 @@ export function workbenchRoutes(options: {
     const changes = !["GET", "HEAD", "OPTIONS"].includes(request.method.toUpperCase());
     if (changes && sent !== null && sent !== origin && sent !== new URL(request.url).origin)
       return Response.json({ error: "other-origin" }, { status: 403 });
+    // For the connection bar of an open page: CustosHome answers again, and in which version. Without a session it
+    // answers too, or a page whose session ended would call it unreachable; the version is only for people signed in.
+    if (path === "/api/status" && request.method === "GET")
+      return Response.json(
+        {
+          state: "running",
+          ...((await sessionOf(sessions, request, info)) ? { version: VERSION } : {}),
+        },
+        { headers: { "cache-control": "no-store" } },
+      );
     // The person signed in, for the account menu of the AppBar.
     if (path === "/api/me" && request.method === "GET") {
       const account = (await actorOf(request))?.account;
@@ -391,7 +401,14 @@ export function workbenchRoutes(options: {
       asset && file.startsWith(`${site}/`) && statSync(file, { throwIfNoEntry: false })?.isFile();
     if (asset && !found) return new Response("Not found", { status: 404 });
     const target = found ? file : join(site, "index.html");
-    return new Response(readFileSync(target), {
+    // The page carries the version it belongs to, so an open one notices that a newer CustosHome runs.
+    const body = found
+      ? readFileSync(target)
+      : readFileSync(target, "utf8").replace(
+          "<head>",
+          () => `<head><meta name="custoshome-version" content="${encodeURIComponent(VERSION)}">`,
+        );
+    return new Response(body, {
       headers: {
         "content-type": TYPES[extname(target)] ?? "application/octet-stream",
         "cache-control": found ? "public, max-age=31536000, immutable" : "no-cache",
