@@ -291,7 +291,10 @@ try {
     await p.waitForSelector(".ch-encryption__facts", { timeout: 15_000 });
     await check(p, "encryption", { appBar: true });
     await p.goto(`${BASE}/workbench/backup`);
-    await p.waitForSelector('input[name="backup-restore"]', { timeout: 30_000 });
+    // "Restore" is folded away until it is needed.
+    await p.waitForSelector('input[name="backup-restore"]', { state: "attached", timeout: 30_000 });
+    await p.click("#backup-restore-section > .ba-disclosure");
+    await p.waitForSelector('input[name="backup-restore"]', { timeout: 15_000 });
     await check(p, "backup", { appBar: true });
   }
   // A restore for real: the name changed after the backup is the old one again once CustosHome has started anew.
