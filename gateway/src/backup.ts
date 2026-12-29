@@ -32,6 +32,7 @@ import {
   sqliteSource,
   sqliteStore,
 } from "@basis-app/server";
+import { DatabaseClosed } from "./reopen.ts";
 import { NAME, VERSION } from "./version.ts";
 
 /**
@@ -225,6 +226,8 @@ export interface Safekeeping {
   stop(): void;
   /** First in the gateway's chain: 503 for what must wait while a restore runs. */
   gate: Handler;
+  /** Around the whole chain: a request that hits the moment of the swap gets the same 503, not an error. */
+  whileSwapping(handler: Handler): Handler;
   /** After the emergency sheet was downloaded: switches the nightly backup on, the first time. */
   sheetDownloaded(actor: Actor): Promise<void>;
 }
@@ -307,6 +310,15 @@ export function createSafekeeping(options: {
     ...(data.trust === undefined ? {} : { trust: data.trust }),
   });
 
+  const restoring = () =>
+    Response.json(
+      {
+        error: "restoring",
+        message: `${NAME} is restoring a backup. Please try again in a moment.`,
+      },
+      { status: 503, headers: { "retry-after": "30", "cache-control": "no-store" } },
+    );
+
   return {
     encryption,
     backups,
@@ -328,13 +340,15 @@ export function createSafekeeping(options: {
       if (state === "restoring" && inside("/api/backup")) return null;
       if (["GET", "HEAD"].includes(request.method) && !inside("/mcp") && !inside("/rest"))
         return null;
-      return Response.json(
-        {
-          error: "restoring",
-          message: `${NAME} is restoring a backup. Please try again in a moment.`,
-        },
-        { status: 503, headers: { "retry-after": "30", "cache-control": "no-store" } },
-      );
+      return restoring();
+    },
+    whileSwapping: (handler) => async (request, info) => {
+      try {
+        return await handler(request, info);
+      } catch (e) {
+        if (e instanceof DatabaseClosed) return restoring();
+        throw e;
+      }
     },
     async sheetDownloaded(actor) {
       const { account } = actor;
