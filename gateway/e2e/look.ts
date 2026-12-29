@@ -119,6 +119,15 @@ async function measure(page: Page) {
 
 async function check(page: Page, name: string, options: { appBar?: boolean } = {}) {
   await page.waitForLoadState("networkidle");
+  // A button fades to its new colours; in between its text can have the colour of its background.
+  await page.evaluate(() =>
+    Promise.allSettled(
+      document
+        .getAnimations()
+        .filter((a) => a instanceof CSSTransition)
+        .map((a) => a.finished),
+    ).then(() => undefined),
+  );
   const m = await measure(page);
   const where = `${name} (${await page.evaluate(() => (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"))})`;
   if (m.sheets === 0) problems.push(`${where}: no style sheet`);
