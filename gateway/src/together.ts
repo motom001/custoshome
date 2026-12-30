@@ -12,9 +12,10 @@ const SINGLE = "plan.single";
 
 export const INSTRUCTIONS =
   "CustosHome connects you to the systems of a home. The person allows changes on their phone. If a task needs more " +
-  "than one change, look up what you need first, then hand in all steps at once with custoshome_plan_propose: they are " +
-  "allowed once and run in order. If a step needs details that only an earlier step gives (the form of a setup, the id " +
-  "of something new), name those inputs in its `open`. Send a single change directly, without a plan.";
+  "than one change, look up what you need first, then hand in a plan with custoshome_plan_propose: the person allows " +
+  "its actions once. Then send the id of the plan as `plan` with every call that belongs to it, reading too. If a " +
+  "step needs details that only an earlier step gives (the form of a setup, the id of something new), name those " +
+  "inputs in its `open`. Send a single change directly, without a plan.";
 
 /** Ends the description of every tool that changes something. */
 export const PLAN_HINT =
@@ -26,6 +27,11 @@ export const SECOND_CHANGE =
   "custoshome_plan_propose; inputs you only learn from an earlier step go into its `open`. If this is a separate " +
   "single change or the last one, call this again with the same input: then the person is asked.";
 
+export const WHICH_PLAN =
+  "Nothing has happened, and the person was not asked yet: a plan that is open covers this call, but the call names " +
+  "none. If you handed in that plan, call this again with its id as `plan`. If not, call it again with the same input: " +
+  "then the person is asked.";
+
 export class Together {
   private readonly store: Store;
   private readonly clock: () => number;
@@ -35,13 +41,16 @@ export class Together {
     this.clock = clock;
   }
 
-  /** Whether the assistant should be pointed to a plan before this change is asked; once for each change. */
-  async advise(actor: Actor, call: string): Promise<boolean> {
+  /**
+   * Whether the assistant should be pointed to a plan before this change is asked; once for each change. `always`: also
+   * when it is the first one.
+   */
+  async advise(actor: Actor, call: string, always: boolean): Promise<boolean> {
     const mine = `${actor.account!.id}:${actor.viaId ?? ""}:`;
     const known = await this.store.short.get(SINGLE, mine + call);
     // Marked before looking for others, so that of two sent at once at least one sees the other.
     await this.store.short.set(SINGLE, mine + call, {}, this.clock() + TOGETHER_MS);
-    return !known && (await this.store.short.list(SINGLE, mine, 2)).length > 1;
+    return !known && (always || (await this.store.short.list(SINGLE, mine, 2)).length > 1);
   }
 
   async endAccount(accountId: string): Promise<void> {

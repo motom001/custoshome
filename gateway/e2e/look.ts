@@ -232,6 +232,21 @@ async function approvalsOnPhone(from: Page) {
       program: "Claude-User",
     },
   });
+  const planFrame = (
+    dark
+      ? [
+          "Dein Ja erlaubt diese Aktionen, egal wie oft, in welcher Reihenfolge und für welche Einträge:",
+          "• Viele Einträge auf einmal einrichten (area): löschen, ändern",
+          "• Integrationen einrichten: anlegen, ändern",
+          "Lesen in Home Assistant gehört dazu.",
+        ]
+      : [
+          "Your yes allows these actions, however often, in any order and for any entry:",
+          "• Set up many entries at once (area): delete, change",
+          "• Set up integrations: create, change",
+          "Reading in Home Assistant is part of it.",
+        ]
+  ).join("\n");
   await page.route("**/api/approvals", (route) =>
     route.fulfill({
       json: {
@@ -269,8 +284,29 @@ async function approvalsOnPhone(from: Page) {
             file: { maxBytes: 50 * 1024 * 1024, endings: ["zip"], ...(given ? { given } : {}) },
             origin: { chat: dark ? "Vorratsliste" : "Pantry list", program: "Claude-User" },
           })),
+          {
+            ...deletes("plan", ""),
+            tool: "custoshome.plan.propose",
+            title: { en: "Plan with 7 steps", de: "Plan mit 7 Schritten" },
+            scope: "custoshome",
+            overview: planFrame,
+            preview: `${planFrame}\n\n${dark ? "Geplante Schritte" : "Planned steps"}\n1. …`,
+            sameKind: undefined,
+          },
         ],
         releases: [
+          {
+            id: "plan_1",
+            app: "Claude",
+            scope: "custoshome.plan",
+            scopeTitle: {
+              en: "Set up many entries at once (area), Set up integrations",
+              de: "Viele Einträge auf einmal einrichten (area), Integrationen einrichten",
+            },
+            chat: dark ? "Wohnung umräumen" : "Rearrange the flat",
+            since: now,
+            until: now + 14 * 60_000,
+          },
           {
             id: "kind_1",
             app: "Claude",
@@ -386,6 +422,10 @@ async function approvalsOnPhone(from: Page) {
   }
   await page.setViewportSize({ width: 375, height: 812 });
   await check(page, "approvals-phone", { appBar: true });
+  await page
+    .locator(".ch-ap__card")
+    .last()
+    .screenshot({ path: join(OUT, `approvals-plan-${dark ? "dark" : "light"}.png`) });
   await page.locator(".ch-alone").evaluate((el) => {
     el.scrollTop = el.scrollHeight;
   });
