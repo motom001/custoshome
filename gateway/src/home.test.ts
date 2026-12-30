@@ -254,6 +254,21 @@ describe("asking every system at once", () => {
     expect(scenes.failed).toBe(true);
   });
 
+  it("leaves out a source whose reading is asked, and names its own tool (#168)", async () => {
+    const { home } = setUp();
+    home.declare({ id: "homey", name: "Homey" }, declaration);
+    const answer = await home.ask(
+      "rooms.list",
+      {},
+      {
+        ...context(),
+        may: async (tool) => (tool.startsWith("homey.") ? "confirm" : "deny"),
+      },
+    );
+    expect(answer).toMatchObject({ failed: true, data: { sources: [] } });
+    expect(JSON.stringify(answer)).toContain("call homey_rooms_list for it");
+  });
+
   it("asks nothing for a caller whose rights it cannot ask", async () => {
     const { tools, home, calls } = setUp();
     home.declare({ id: "homey", name: "Homey" }, declaration);

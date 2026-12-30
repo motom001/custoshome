@@ -383,7 +383,7 @@ export function ApprovalsPage({
             app={nameOf(r.app)}
             now={now}
             busy={busy}
-            minutes={r.deletes || r.always ? [] : answer.releaseMinutes}
+            minutes={r.deletes || r.reads || r.always ? [] : answer.releaseMinutes}
             sameMinutes={r.sameKind ? answer.sameMinutes : 0}
             others={
               answer.waiting.filter(
