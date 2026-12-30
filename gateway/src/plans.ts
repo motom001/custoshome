@@ -56,6 +56,7 @@ import { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/validators/
  *   a no of the person, when they end it under "Approvals", or by itself: `PLAN_MS` after its last step.
  * - A step that changes something names its whole input and runs once, in the order of the plan, after the one before
  *   it has finished. A step that reads may leave its input open and may run again.
+ * - Reading that the rights ask for (#168) counts like a change: its whole input, once, in order, with the yes to the plan.
  * - Details that only an earlier step gives (the form of a setup) may be named as `open`: the person sees which, and the
  *   call may fill them in. What a step does and where, and any step that can delete, is never open.
  * - A plan that changes something always comes to the person, whatever the assistant read before: it may be poisoned
@@ -113,6 +114,8 @@ interface PlanStep {
   tool: string;
   title: Title;
   reads: boolean;
+  /** Reading that is asked: it runs like a change, once and in order. */
+  asks?: true;
   deletes: boolean;
   /** Hash of the input without what is open; null: any input (only for reading). */
   input: string | null;
@@ -187,10 +190,11 @@ export class Plans {
       id: `plan_${newId()}`,
       app,
       since: this.clock(),
-      steps: steps.map(({ tool, title, reads, deletes, input, open }) => ({
+      steps: steps.map(({ tool, title, reads, asks, deletes, input, open }) => ({
         tool,
         title,
         reads,
+        ...(asks ? { asks } : {}),
         deletes,
         input,
         ...(open ? { open } : {}),
@@ -253,8 +257,8 @@ export class Plans {
     const fits = (s: PlanStep) =>
       s.reads === reads && s.tool === tool && (s.input === null || s.input === inputOf(s));
     if (reads) {
-      const i = plan.steps.findIndex(fits);
-      return i < 0 ? null : i;
+      const i = plan.steps.findIndex((s) => free(s) && fits(s));
+      if (i >= 0) return i;
     }
     // Real time, not `clock`: this is how long the caller's connection stays open.
     const arrived = Date.now();
@@ -263,9 +267,9 @@ export class Plans {
     for (;;) {
       if ((await this.open(actor))?.id !== plan.id) return null;
       const states = await this.progress(plan);
-      const wanted = plan.steps.findIndex((s, i) => states[i] === "open" && fits(s));
+      const wanted = plan.steps.findIndex((s, i) => states[i] === "open" && !free(s) && fits(s));
       if (wanted < 0) return null;
-      const next = plan.steps.findIndex((s, i) => !s.reads && states[i] !== "done");
+      const next = plan.steps.findIndex((s, i) => !free(s) && states[i] !== "done");
       if (wanted === next) {
         const claimed = await this.store.short.claim(
           STEP,
@@ -329,6 +333,9 @@ export class Plans {
     return entry ? (entry.value as Shown) : null;
   }
 }
+
+/** Reads without being asked: at any time, as often as it likes. */
+const free = (step: Pick<PlanStep, "reads" | "asks">) => step.reads && !step.asks;
 
 const plainPlan = ({ id, app, since, steps }: Plan): Plan => ({ id, app, since, steps });
 
@@ -413,6 +420,8 @@ export class PlanApprovals extends Approvals {
 
   /** While a plan is open, a release does not cover what departs from it. It never covers handing over a file. */
   override async released(actor: Actor, tool: string, needs: readonly Right[]): Promise<boolean> {
+    // They reach nothing themselves, also where reading is asked for all of CustosHome: the plan is what is asked.
+    if (PLAN_TOOLS.has(tool)) return true;
     if (this.uploads?.takes(tool)) return false;
     if ((await this.plans.open(actor)) || !(await super.released(actor, tool, needs))) return false;
     this.runs.through(await this.systemRelease(actor, tool));
@@ -581,6 +590,7 @@ export class PlanApprovals extends Approvals {
         if (
           other.id !== id &&
           !other.deletes &&
+          !other.reads &&
           other.scope === wanted.scope &&
           markOf(other)?.connection === markOf(wanted)?.connection
         )
@@ -646,17 +656,26 @@ export class PlanApprovals extends Approvals {
     const plans = await this.plans.ofPerson(actor.account!.id);
     return [
       ...plans
-        .filter(({ plan }) => plan.steps.some((s) => !s.reads))
+        .filter(({ plan }) => plan.steps.some((s) => !free(s)))
         .map(({ plan, until }) => {
-          const n = plan.steps.filter((s) => !s.reads).length;
+          const n = plan.steps.filter((s) => !free(s)).length;
+          const asks = plan.steps.some((s) => s.asks);
           return {
             id: plan.id,
             app: plan.app,
             scope: "custoshome.plan",
-            scopeTitle: {
-              en: n === 1 ? "the change in your plan" : `the ${n} changes in your plan`,
-              de: n === 1 ? "die Änderung aus deinem Plan" : `die ${n} Änderungen aus deinem Plan`,
-            },
+            scopeTitle: asks
+              ? {
+                  en: n === 1 ? "the step in your plan" : `the ${n} steps in your plan`,
+                  de: n === 1 ? "der Schritt aus deinem Plan" : `die ${n} Schritte aus deinem Plan`,
+                }
+              : {
+                  en: n === 1 ? "the change in your plan" : `the ${n} changes in your plan`,
+                  de:
+                    n === 1
+                      ? "die Änderung aus deinem Plan"
+                      : `die ${n} Änderungen aus deinem Plan`,
+                },
             since: plan.since,
             until,
           };
@@ -820,7 +839,7 @@ export class PlanConfirmations extends Confirmations {
       summary: { ...input.summary, plan: plan.id, ...(step === null ? {} : { step: step + 1 }) },
     };
     if (step !== null) {
-      if (reads) return super.run(noted);
+      if (free(plan.steps[step]!)) return super.run(noted);
       this.asks.covered(args);
       try {
         return await super.run(noted);
@@ -896,7 +915,7 @@ export class PlanConfirmations extends Confirmations {
     try {
       const { steps, purpose } = await this.check(proposed, actor, through);
       const before = await this.plans.open(actor);
-      if (before || steps.some((s) => !s.reads)) {
+      if (before || steps.some((s) => !free(s))) {
         // What is shown and compared is what will run, with the connection CustosHome filled in.
         const args = {
           ...(purpose ? { purpose } : {}),
@@ -965,9 +984,9 @@ export class PlanConfirmations extends Confirmations {
       const given = step.input ? { ...withoutOrigin(source, step.input) } : null;
       const open = step.open?.length ? [...new Set(step.open)].sort() : undefined;
       if (open) {
-        if (reads)
-          throw wrong("leave out the input of a step that reads instead of naming it open.");
-        const bad = open.find((name) => !mayBeOpen(source, name) || Object.hasOwn(given!, name));
+        const bad = open.find(
+          (name) => !mayBeOpen(source, name) || Object.hasOwn(given ?? {}, name),
+        );
         if (bad !== undefined)
           throw wrong(
             `"${bad}" cannot be open. Name only inputs of this tool that you leave out, and none that decides what it does or where.`,
@@ -1002,15 +1021,18 @@ export class PlanConfirmations extends Confirmations {
         const checked = this.ajv.getValidator(schema)(given);
         if (!checked.valid) throw wrong(`the input does not fit: ${checked.errorMessage ?? "?"}`);
       }
-      if (
-        (await this.may.authorize({
-          account: actor.account!,
-          tool,
-          through,
-          args: given ?? {},
-        })) === "deny"
-      )
-        throw wrong("not allowed. An admin can give this right.");
+      const decision = await this.may.authorize({
+        account: actor.account!,
+        tool,
+        through,
+        args: given ?? {},
+      });
+      if (decision === "deny") throw wrong("not allowed. An admin can give this right.");
+      const asks = reads && decision === "confirm";
+      if (asks && !given)
+        throw wrong("the person is asked before this is read, so it needs its whole input.");
+      if (open && reads && !asks)
+        throw wrong("leave out the input of a step that reads instead of naming it open.");
       if (given && this.uploads?.takes(tool) && !this.uploads.file(actor, tool, given[FILE_INPUT]))
         throw wrong(NO_FILE);
       const deletes = given ? (await this.may.neededBy(tool, given)).includes("D") : false;
@@ -1019,6 +1041,7 @@ export class PlanConfirmations extends Confirmations {
         tool,
         title: source.title,
         reads,
+        ...(asks ? { asks: true as const } : {}),
         input: given ? hashOf(given) : null,
         source,
         given,
@@ -1196,7 +1219,7 @@ export class PlanConfirmations extends Confirmations {
       },
       // The page names the system of a request by its group; a plan names every system it touches.
       groups: [{ name: "custoshome", title: systems }],
-      needs: steps.some((s) => s.deletes) ? ["D"] : ["X"],
+      needs: steps.some((s) => s.deletes) ? ["D"] : steps.every((s) => s.reads) ? ["R"] : ["X"],
       preview,
     };
   }
@@ -1274,7 +1297,7 @@ export function planTools(plans: Plans): McpTool[] {
                   type: "object",
                   description:
                     "The exact input of the call. Needed for a tool that changes something; leave it out for a " +
-                    "tool that reads to allow any input.",
+                    "tool that reads to allow any input, unless the person is asked before it reads.",
                 },
                 open: {
                   type: "array",
@@ -1312,7 +1335,7 @@ export function planTools(plans: Plans): McpTool[] {
           `Plan ${plan.id}, open until ${new Date(plan.until).toISOString()}:`,
           ...plan.steps.map(
             (s, i) =>
-              `${i + 1}. ${s.tool}: ${s.reads ? "reads, at any time" : states[i] === "open" ? "still to do" : states[i]}`,
+              `${i + 1}. ${s.tool}: ${free(s) ? "reads, at any time" : states[i] === "open" ? "still to do" : states[i]}`,
           ),
         ].join("\n");
       },

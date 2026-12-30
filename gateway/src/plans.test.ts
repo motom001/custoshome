@@ -290,3 +290,78 @@ describe("everything of one kind (#158)", () => {
     expect(ran).toEqual(["delete a"]);
   });
 });
+
+describe("reading that is asked (#168)", () => {
+  async function asked() {
+    const all = await setUp(20);
+    const read: unknown[] = [];
+    for (const name of ["demo.letters", "demo.rooms"])
+      all.tools.add({
+        name,
+        title: { en: "Read", de: "Lesen" },
+        description: "Made up.",
+        kind: "read",
+        inputSchema: { type: "object", properties: { id: { type: "string" } } },
+        run: async (input) => {
+          read.push(input.id);
+          return "Text";
+        },
+      });
+    const ask = (row: string) =>
+      all.rights.setGrant(all.session, {
+        column: { kind: "connection", id: "claude" },
+        row,
+        rights: ["R"],
+        grant: "ask",
+      });
+    await ask("demo.letters");
+    return { ...all, read, ask };
+  }
+
+  it("asks for each call, offers no release, and lets other reading be", async () => {
+    const { approvals, session, call, read } = await asked();
+    expect((await call("demo.rooms", { id: "r" })).status).toBe("done");
+    expect((await call("demo.letters", { id: "1" })).status).toBe("waiting");
+    expect(read).toEqual(["r"]);
+    const [one] = await approvals.waiting(session);
+    expect(one).toMatchObject({ reads: true, deletes: false });
+    expect(one).not.toHaveProperty("sameKind");
+    await expect(
+      approvals.answer(session, one!.id, { allow: true, releaseMinutes: 15 }),
+    ).rejects.toThrow();
+    await approvals.answer(session, one!.id, { allow: true });
+    expect((await call("demo.letters", { id: "1" })).status).toBe("done");
+    expect((await call("demo.letters", { id: "2" })).status).toBe("waiting");
+    expect(read).toEqual(["r", "1"]);
+  });
+
+  it("is part of a plan with its whole input, once, after the person's yes", async () => {
+    const { approvals, session, call, read } = await asked();
+    const text = (r: unknown) => JSON.stringify(r);
+    expect(text(await call(PROPOSE, { steps: [{ tool: "demo_letters" }] }))).toContain(
+      "whole input",
+    );
+    const steps = [{ tool: "demo_rooms" }, { tool: "demo_letters", input: { id: "1" } }];
+    expect(text(await call(PROPOSE, { steps }))).toContain("waits for the person");
+    const [plan] = await approvals.waiting(session);
+    expect(plan!.preview).toContain('Liest: Lesen: {"id":"1"}');
+    await approvals.answer(session, plan!.id, { allow: true });
+    expect(text(await call("custoshome.plan.status", {}))).toContain("runs now");
+    expect((await approvals.releases(session))[0]!.scopeTitle.de).toBe(
+      "der Schritt aus deinem Plan",
+    );
+    expect((await call("demo.letters", { id: "1" })).status).toBe("done");
+    for (const id of ["a", "b"]) expect((await call("demo.rooms", { id })).status).toBe("done");
+    // Once: again, or something else, is asked.
+    expect((await call("demo.letters", { id: "1" })).status).toBe("waiting");
+    expect((await call("demo.letters", { id: "2" })).status).toBe("waiting");
+    expect(read).toEqual(["1", "a", "b"]);
+  });
+
+  it("does not stand in the way of the plan tools themselves", async () => {
+    const { approvals, session, call, ask } = await asked();
+    await ask("custoshome");
+    expect(JSON.stringify(await call("custoshome.plan.status", {}))).toContain("No plan is open");
+    expect(await approvals.waiting(session)).toEqual([]);
+  });
+});
