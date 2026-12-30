@@ -222,6 +222,13 @@ async function approvalsOnPhone(from: Page) {
     askedAt: now,
     until: now + 9 * 60_000,
     sameKind: { id: "k", choices: ["delete", "area"] },
+    origin: {
+      chat: dark ? "Wohnung umräumen" : "Rearrange the flat",
+      why: dark
+        ? "Du möchtest leere Bereiche in Home Assistant loswerden."
+        : "You want to get rid of empty areas in Home Assistant.",
+      program: "Claude-User",
+    },
   });
   await page.route("**/api/approvals", (route) =>
     route.fulfill({
@@ -240,6 +247,8 @@ async function approvalsOnPhone(from: Page) {
             ).join("\n"),
             deletes: false,
             sameKind: { id: "r", choices: [] },
+            // Only the program: this assistant said nothing about itself. As long as it may get.
+            origin: { program: "demo-client/1.0-".padEnd(120, "x") },
           },
           deletes("c", dark ? "Abstellraum" : "Storage room"),
         ],

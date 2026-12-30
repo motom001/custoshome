@@ -75,6 +75,8 @@ Pass-through tools take their kind from the upstream annotations: `readOnlyHint:
 
 **Since #156** the assistant can hand in a plan first (`custoshome.plan.propose`): every step in order, with its exact input. The person allows it once, steps that delete included, and exactly these steps run. Any other call meanwhile, reading too, waits for the person, and a no ends the plan. That shows when a text the assistant read (a letter, a log) leads it astray. A text read before the plan may already have shaped it, so every plan that changes something is asked. `gateway/src/plans.ts` puts this between the MCP routes and `Approvals`.
 
+**Since #160** an assistant may name its chat and its reason with a change (input `origin`) or a plan (`chat`), and CustosHome keeps the user agent of the call. The person sees all three with the request, marked as unchecked. CustosHome takes `origin` out before it compares, logs or runs the call, so no right, release or plan depends on it. `gateway/src/origin.ts` adds the input to the tools the MCP routes list.
+
 ### 7. The log
 
 Every call is in the log of `@basis-app/server`: who, through which app, which tool, the result (`ok`, `previewed`, `confirmed`, `refused`, `failed`) and a summary the tool chooses, never secrets. The log is chained by hash and cannot be changed by normal accounts. A package's network calls are logged with host and counts only (no path, no content). Text from upstream systems is limited in length before it reaches the assistant, and upstream tool descriptions are shown to the owner when a pass-through package is installed, since they speak to the assistant.

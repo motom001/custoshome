@@ -8,6 +8,7 @@ import {
   type Store,
   newId,
 } from "@basis-app/server";
+import type { Origin } from "./origin.ts";
 
 /**
  * "Allow everything of this kind for 15 minutes" (#158): on a request, the person lets the assistant repeat this one
@@ -33,9 +34,13 @@ export interface Kind {
   choices: string[];
 }
 
-/** A title that carries the kind through the stored request of `@basis-app/server`, which keeps it as it is. */
+/**
+ * A title that carries the kind and the origin through the stored request of `@basis-app/server`, which keeps it as it
+ * is.
+ */
 interface KindTitle extends Title {
   kind?: Kind & { connection: string };
+  origin?: Origin;
 }
 
 /** What the page gets beside a request it can release by kind. */
@@ -49,6 +54,8 @@ export interface Waiting extends ApprovalRequest {
   /** Of a long plan; `preview` has every step. */
   overview?: string;
   sameKind?: SameKind;
+  /** What the assistant says about itself (#160): shown, never checked. */
+  origin?: Origin;
 }
 
 export interface KindRelease extends Release {
@@ -118,7 +125,7 @@ export class KindReleases {
   }
 
   async start(accountId: string, request: ApprovalRequest): Promise<void> {
-    const { kind, ...title } = request.title as KindTitle;
+    const { kind, en, de } = request.title as KindTitle;
     const now = this.clock();
     const release: Omit<KindRelease, "until"> = {
       id: `kind_${newId()}`,
@@ -126,7 +133,7 @@ export class KindReleases {
       scope: request.scope,
       scopeTitle: request.scopeTitle,
       since: now,
-      sameKind: { title, choices: kind!.choices },
+      sameKind: { title: { en, de }, choices: kind!.choices },
     };
     await this.store.short.set(
       RELEASE,
@@ -157,18 +164,24 @@ export const titleWithKind = (title: Title, actor: Actor, kind: Kind): Title => 
   return out;
 };
 
+export const titleWithOrigin = (title: Title, origin: Origin): Title => {
+  const out: KindTitle = { ...title, origin };
+  return out;
+};
+
 /** Equal for two requests one release covers; undefined for one that has no kind. */
 export const kindIdOf = (request: ApprovalRequest): string | undefined => {
   const kind = (request.title as KindTitle).kind;
   return kind && createHash("sha256").update(`${kind.connection}:${kind.key}`).digest("base64url");
 };
 
-/** The request as the page gets it: the kind beside the title, the connection not at all. */
+/** The request as the page gets it: kind and origin beside the title, the connection not at all. */
 export function forPage(request: ApprovalRequest): Waiting {
-  const { kind, en, de } = request.title as KindTitle;
+  const { kind, origin, en, de } = request.title as KindTitle;
   return {
     ...request,
     title: { en, de },
     ...(kind ? { sameKind: { id: kindIdOf(request)!, choices: kind.choices } } : {}),
+    ...(origin ? { origin } : {}),
   };
 }

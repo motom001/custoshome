@@ -249,7 +249,13 @@ describe("connecting Claude to CustosHome", () => {
       (await (
         await fetch(`${base}/api/approvals`, { headers: { cookie, origin: base } })
       ).json()) as {
-        waiting: { id: string; title: { en: string }; preview: string; deletes: boolean }[];
+        waiting: {
+          id: string;
+          title: { en: string };
+          preview: string;
+          input: string;
+          deletes: boolean;
+        }[];
         releases: { id: string; scopeTitle: { en: string } }[];
         releaseMinutes: number[];
       };
@@ -421,6 +427,49 @@ describe("connecting Claude to CustosHome", () => {
       const proposed = plan([{ tool: "demo_odd", input: { id: 7 } }]);
       expect((await answer(false)).preview).toContain('Demo odd: {"id":7}');
       expect((await proposed).isError).toBe(true);
+    });
+
+    it("shows which chat asks and why, and runs the same without it (#160)", async () => {
+      const tools = (await client.listTools()).tools;
+      const inputs = (name: string) =>
+        Object.keys(tools.find((t) => t.name === name)?.inputSchema.properties ?? {});
+      expect(inputs("demo_light")).toEqual(["room", "origin"]);
+      expect(inputs("demo_letters")).toEqual(["page"]);
+      const waiting = async () => (await page()).waiting;
+
+      // The text comes from the assistant: one line, cut, without characters that turn the text around.
+      const origin = { chat: "Move\nhouse\u202e", why: "w".repeat(500), extra: 1 };
+      const said = call("light", { room: "hall", origin });
+      await expect.poll(waiting).toHaveLength(1);
+      const [asked] = await waiting();
+      expect(asked).toMatchObject({
+        title: { en: "Demo light", de: "Demo light" },
+        origin: { chat: "Move house", why: `${"w".repeat(200)}…`, program: expect.any(String) },
+      });
+      expect(JSON.stringify(asked!.input)).not.toContain("origin");
+      await answer(true);
+      expect(text(await said)).toBe("Done.");
+
+      const silent = call("light", { room: "bath" });
+      expect(await answer(true)).not.toHaveProperty("origin.chat");
+      await silent;
+
+      // A plan names its chat; its steps fit with and without an origin.
+      const step = { ...light("attic"), input: { room: "attic", origin: { chat: "x" } } };
+      const planned = plan([step, light("shed")], { purpose: "Light", chat: "Garden" });
+      expect(await answer(true)).toMatchObject({ origin: { chat: "Garden" } });
+      await planned;
+      await call("light", { room: "attic" });
+      await call("light", { room: "shed", origin: { why: "Because." } });
+      expect(ran).toEqual(["light hall", "light bath", "light attic", "light shed"]);
+
+      // What departs from the plan shows it too.
+      const other = call("remove", { room: "attic", origin: { chat: "Other" } });
+      expect(await answer(false)).toMatchObject({
+        title: { en: "Not in the plan: Demo remove" },
+        origin: { chat: "Other" },
+      });
+      await other;
     });
 
     it("gives no release for minutes beside a plan, and an older one does not cover departures", async () => {

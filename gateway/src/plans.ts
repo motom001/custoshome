@@ -31,7 +31,9 @@ import {
   kindIdOf,
   kindOf,
   titleWithKind,
+  titleWithOrigin,
 } from "./same-kind.ts";
+import { CHAT_INPUT, type Origin, oneLine, originOf, saidWith, withoutOrigin } from "./origin.ts";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/validators/ajv";
 
 /**
@@ -127,9 +129,6 @@ const hashOf = (input: unknown) =>
   createHash("sha256")
     .update(JSON.stringify(sorted(input ?? {})))
     .digest("hex");
-
-/** One line without invisible characters, so that no text can look like a further step. */
-const oneLine = (text: string) => text.replace(/\s+/gu, " ").replace(/\p{C}/gu, "").trim();
 
 const germanFor = (actor: Actor) => actor.account?.locale?.startsWith("de") === true;
 
@@ -338,6 +337,9 @@ export class PlanApprovals extends Approvals {
   /** The kind of a call that is asked one by one, by the object of its input (#158). */
   private readonly kinds = new WeakMap<object, Kind>();
 
+  /** Where a call says it comes from, by the object of its input (#160). */
+  private readonly origins = new WeakMap<object, Origin>();
+
   private readonly plans: Plans;
   private readonly byKind: KindReleases;
   private readonly audit: AuditLog;
@@ -353,6 +355,10 @@ export class PlanApprovals extends Approvals {
     this.kinds.set(args, kind);
   }
 
+  comesFrom(args: object, origin: Origin): void {
+    this.origins.set(args, origin);
+  }
+
   covered(args: object): void {
     this.planned.add(args);
   }
@@ -366,8 +372,18 @@ export class PlanApprovals extends Approvals {
     return !(await this.plans.open(actor)) && (await super.released(actor, tool, needs));
   }
 
-  override async hold(input: Parameters<Approvals["hold"]>[0]): ReturnType<Approvals["hold"]> {
-    const args = input.args as object;
+  override async hold(given: Parameters<Approvals["hold"]>[0]): ReturnType<Approvals["hold"]> {
+    const args = given.args as object;
+    const origin = this.origins.get(args);
+    const input = origin
+      ? {
+          ...given,
+          ask: async () => {
+            const shown = await given.ask();
+            return { ...shown, title: titleWithOrigin(shown.title, origin) };
+          },
+        }
+      : given;
     if (this.planned.has(args))
       return {
         outcome: "allowed",
@@ -402,6 +418,7 @@ export class PlanApprovals extends Approvals {
         return {
           ...shown,
           title: {
+            ...shown.title,
             en: `Not in the plan: ${shown.title.en}`,
             de: `Nicht im Plan: ${shown.title.de}`,
           },
@@ -427,7 +444,7 @@ export class PlanApprovals extends Approvals {
         const lost = germanFor(actor)
           ? "Die Schritte dieses Plans lassen sich nicht mehr zeigen. Bitte lehne ihn ab."
           : "The steps of this plan can no longer be shown. Please deny it.";
-        out.push({ ...w, ...(shown ?? { preview: lost }) });
+        out.push({ ...forPage(w), ...(shown ?? { preview: lost }) });
       }
     }
     return out;
@@ -579,7 +596,12 @@ export class PlanConfirmations extends Confirmations {
   override async run<P, R>(input: Run<P, R>): Promise<GuardedResult<P, R>> {
     const { actor, tool, through } = input;
     if (actor.via !== "connection" || !actor.account || !through) return super.run(input);
-    const args = (input.args ?? {}) as Record<string, unknown>;
+    const given = (input.args ?? {}) as Record<string, unknown>;
+    // What the assistant says about itself is no input: the plan, the person's answer and the log go without it.
+    const source = this.sourceOf(tool);
+    const args = withoutOrigin(source, given);
+    const origin = originOf(saidWith(source, given));
+    if (origin) this.asks.comesFrom(args, origin);
     const call = { ...input, args };
     const decision = await this.may.authorize({ account: actor.account, tool, through, args });
     if (decision === "deny") return super.run(call);
@@ -592,7 +614,6 @@ export class PlanConfirmations extends Confirmations {
     const plan = await this.plans.open(actor);
     if (!plan) {
       if (input.kind === "write" && decision === "confirm") {
-        const source = this.sourceOf(tool);
         const kind = source && kindOf(source, tool, args, await this.may.neededBy(tool, args));
         if (kind) this.asks.hasKind(args, kind);
       }
@@ -696,18 +717,21 @@ export class PlanConfirmations extends Confirmations {
       const { steps, purpose } = await this.check(proposed, actor, through);
       const before = await this.plans.open(actor);
       if (before || steps.some((s) => !s.reads)) {
+        // What is shown and compared is what will run, with the connection CustosHome filled in.
+        const args = {
+          ...(purpose ? { purpose } : {}),
+          steps: steps.map((s) => ({
+            tool: s.tool,
+            input: s.given ?? "any",
+          })),
+          ...(before ? { replaces: before.id } : {}),
+        };
+        const origin = originOf({ chat: proposed.chat });
+        if (origin) this.asks.comesFrom(args, origin);
         const held = await this.asks.hold({
           actor,
           tool: PROPOSE,
-          // What is shown and compared is what will run, with the connection CustosHome filled in.
-          args: {
-            ...(purpose ? { purpose } : {}),
-            steps: steps.map((s) => ({
-              tool: s.tool,
-              input: s.given ?? "any",
-            })),
-            ...(before ? { replaces: before.id } : {}),
-          },
+          args,
           ask: () => this.shown(steps, purpose, before !== null, app, actor, through),
         });
         if (held.outcome === "waiting") {
@@ -757,7 +781,7 @@ export class PlanConfirmations extends Confirmations {
         throw wrong(
           "a step that changes something needs its whole input (an empty object if none).",
         );
-      const given = step.input ? { ...step.input } : null;
+      const given = step.input ? { ...withoutOrigin(source, step.input) } : null;
       let tool = source.name;
       if (source.instances?.length) {
         const usable = [];
@@ -964,6 +988,7 @@ export class PlanConfirmations extends Confirmations {
 
 interface ProposeInput extends Record<string, unknown> {
   purpose?: string;
+  chat?: string;
   steps: { tool: string; input?: Record<string, unknown> }[];
 }
 
@@ -986,7 +1011,8 @@ export function planTools(plans: Plans): McpTool[] {
         "other foreign texts for it. Hand in every step in order: the tools that read and the tools that change, " +
         "with their exact inputs. The person allows the whole plan once; then exactly these steps run without " +
         "asking again, up to 200 in one plan. Any call that is not in the plan waits for the person, so look up " +
-        "what you need (ids, names) before you hand it in. A plan ends 15 minutes after its last step; close it with custoshome_plan_done. A new plan while one is open replaces it and is asked again.",
+        "what you need (ids, names) before you hand it in. A plan ends 15 minutes after its last step; close it with custoshome_plan_done. A new plan while one is open replaces it and is asked again. Please give chat " +
+        "and purpose, so that the person sees at a glance who you are, where you come from and why you ask.",
       kind: "read",
       inputSchema: {
         type: "object",
@@ -996,6 +1022,7 @@ export function planTools(plans: Plans): McpTool[] {
             maxLength: PURPOSE_MAX,
             description: "What the person asked for, in one short sentence in their language.",
           },
+          chat: CHAT_INPUT,
           steps: {
             type: "array",
             minItems: 1,
