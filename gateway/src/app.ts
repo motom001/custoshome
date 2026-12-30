@@ -44,6 +44,7 @@ import {
 import { APPROVALS_BASE, WORKBENCH_BASE } from "./areas.ts";
 import { createPackages, type LocalServices } from "./packages.ts";
 import { LOGO_SVG } from "./logo.ts";
+import { toolsWithOrigin, withProgram } from "./origin.ts";
 import { PlanApprovals, PlanConfirmations, Plans, planTools } from "./plans.ts";
 import { NAME, VERSION } from "./version.ts";
 import { workbenchRoutes } from "./workbench.ts";
@@ -289,14 +290,17 @@ export function createGateway(options: {
     ...(options.componentsFile ? { componentsFile: options.componentsFile } : {}),
   });
 
-  const mcp = mcpRoutes({
-    oauth,
-    rights,
-    confirmations,
-    log,
-    tools,
-    server: { name: "custoshome", version: VERSION },
-  });
+  // An assistant may say from which chat a change comes and why (#160).
+  const mcp = withProgram(
+    mcpRoutes({
+      oauth,
+      rights,
+      confirmations,
+      log,
+      tools: toolsWithOrigin(tools),
+      server: { name: "custoshome", version: VERSION },
+    }),
+  );
 
   // The tools as a REST API with an OpenAPI description (basis-app ADR 0005): reading only for now, filtered by the
   // caller's rights. An API key, an AI assistant's token, or the session of the Workbench (only where the web

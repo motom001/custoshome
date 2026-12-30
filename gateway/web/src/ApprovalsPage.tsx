@@ -20,6 +20,8 @@ import {
 interface Request extends WaitingApproval {
   readonly overview?: string;
   readonly sameKind?: { readonly id: string; readonly choices: readonly string[] };
+  /** What the assistant says about itself; nobody checked it. */
+  readonly origin?: { readonly chat?: string; readonly why?: string; readonly program?: string };
 }
 interface Release extends ActiveRelease {
   readonly scope: string;
@@ -49,12 +51,16 @@ const WORDS = {
     none: "Nothing is waiting for you.",
     gone: "This request was answered or has run out. Nothing else is waiting for you.",
     where: (app: string, system: string) => `${app} · ${system}`,
+    origin: (app: string) => `What ${app} says about itself, not checked`,
+    chat: "Chat",
+    why: "Why",
+    program: "Program",
     more: "Show everything",
     less: "Show less",
     steps: "Every step in order",
     same: (minutes: number) => `Allow all of this kind for ${minutes} min`,
     sameHelp: (app: string, what: string, deletes: boolean) =>
-      `Only for ${app} and only ${what}.${deletes ? " Deletes without asking until then." : ""}`,
+      `Only for ${app}, in all its chats, and only ${what}.${deletes ? " Deletes without asking until then." : ""}`,
     sameOthers: (n: number) =>
       n === 1
         ? "The other one that waits is allowed too."
@@ -64,7 +70,7 @@ const WORDS = {
     wider: (system: string) => `Allow more in ${system}`,
     widerButton: (minutes: number) => `Any change for ${minutes} min`,
     widerHelp: (system: string) =>
-      `Covers every change in ${system}. Deleting is still asked every time.`,
+      `Covers every change in ${system}, from all chats. Deleting is still asked every time.`,
     until: (time: string) => `until ${time}`,
     anyChange: "Any change except deleting",
     plan: (text: string) => `Plan: ${text}`,
@@ -80,12 +86,16 @@ const WORDS = {
     none: "Gerade wartet nichts auf dich.",
     gone: "Diese Anfrage ist beantwortet oder abgelaufen. Sonst wartet nichts auf dich.",
     where: (app: string, system: string) => `${app} · ${system}`,
+    origin: (app: string) => `Eigene Angaben von ${app}, nicht geprüft`,
+    chat: "Chat",
+    why: "Warum",
+    program: "Programm",
     more: "Alles zeigen",
     less: "Weniger zeigen",
     steps: "Alle Schritte der Reihe nach",
     same: (minutes: number) => `${minutes} Min. alles dieser Art zulassen`,
     sameHelp: (app: string, what: string, deletes: boolean) =>
-      `Nur für ${app} und nur ${what}.${deletes ? " So lange wird ohne Rückfrage gelöscht." : ""}`,
+      `Nur für ${app}, in allen Chats, und nur ${what}.${deletes ? " So lange wird ohne Rückfrage gelöscht." : ""}`,
     sameOthers: (n: number) =>
       n === 1
         ? "Die andere wartende Anfrage dieser Art wird mit zugelassen."
@@ -95,7 +105,7 @@ const WORDS = {
     wider: (system: string) => `Mehr erlauben: ${system}`,
     widerButton: (minutes: number) => `${minutes} Min. jede Änderung`,
     widerHelp: (system: string) =>
-      `Gilt für jede Änderung in diesem System (${system}). Vor dem Löschen wirst du trotzdem jedes Mal gefragt.`,
+      `Gilt für jede Änderung in diesem System (${system}), aus allen Chats. Vor dem Löschen wirst du trotzdem jedes Mal gefragt.`,
     until: (time: string) => `bis ${time}`,
     anyChange: "Jede Änderung außer Löschen",
     plan: (text: string) => `Plan: ${text}`,
@@ -407,7 +417,7 @@ function RequestCard({
   const [wider, setWider] = useState(false);
   const system = request.scopeTitle[lang];
   const choices = request.sameKind?.choices ?? [];
-  const { overview, preview } = request;
+  const { overview, preview, origin } = request;
   const long =
     overview === undefined &&
     (preview.length > LONG_TEXT || preview.split("\n").length > LONG_LINES);
@@ -442,6 +452,24 @@ function RequestCard({
             </Tag>
           ))}
         </p>
+      )}
+      {origin && (
+        <div className="ch-ap__origin">
+          <p className="ch-ap__quiet">{w.origin(app)}</p>
+          <dl>
+            {(["chat", "why", "program"] as const).map(
+              (k) =>
+                origin[k] && (
+                  <div key={k}>
+                    <dt>{w[k]}</dt>
+                    <dd>
+                      <bdi>{origin[k]}</bdi>
+                    </dd>
+                  </div>
+                ),
+            )}
+          </dl>
+        </div>
       )}
       <p className={`ch-ap__preview${long && !whole ? " ch-ap__preview--start" : ""}`}>
         {overview ?? preview}

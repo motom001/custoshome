@@ -282,6 +282,28 @@ body {
   flex-wrap: wrap;
   gap: 6px;
 }
+.ch-ap__origin {
+  padding-left: 12px;
+  overflow: hidden;
+  border-left: 3px solid var(--ba-line);
+}
+.ch-ap__origin dl {
+  margin: 4px 0 0;
+}
+.ch-ap__origin dl > div {
+  display: flex;
+  gap: 8px;
+}
+.ch-ap__origin dt {
+  flex: none;
+  min-width: 5.5rem;
+  color: var(--ba-muted);
+}
+.ch-ap__origin dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
 .ch-ap__preview {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
