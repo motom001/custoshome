@@ -23,7 +23,7 @@ export const SAME_MINUTES = 15;
 
 const RELEASE = "same-kind.release";
 /** Free text that says what a call does, not to which entry: a different one is a different kind of change. */
-const DECIDES = ["path", "call", "service", "soap_action", "type", "endpoint"];
+export const DECIDES = ["path", "call", "service", "soap_action", "type", "endpoint"];
 const VALUE_MAX = 200;
 
 type Title = { en: string; de: string };

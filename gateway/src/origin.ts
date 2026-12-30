@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Handler, McpTool, McpTools } from "@basis-app/server";
+import { PLAN_HINT } from "./together.ts";
 
 /**
  * Where a request comes from (#160): an AI assistant is asked to name its chat and its reason with a change, so that
@@ -88,7 +89,7 @@ export function withoutOrigin<I extends Record<string, unknown>>(
 export const saidWith = (tool: McpTool | undefined, input: Record<string, unknown>) =>
   tool && asked(tool) ? input[INPUT] : undefined;
 
-/** The tools as an AI assistant sees them: the same ones, with the input for the origin. */
+/** The tools as an AI assistant sees them: the same ones, with the input for the origin and the hint to a plan. */
 export function toolsWithOrigin(tools: McpTools): McpTools {
   const known = new WeakMap<McpTool, McpTool>();
   const wrap = (tool: McpTool): McpTool => {
@@ -98,6 +99,7 @@ export function toolsWithOrigin(tools: McpTools): McpTools {
       const { preview, summary } = tool;
       out = {
         ...tool,
+        description: `${tool.description} ${PLAN_HINT}`,
         inputSchema: {
           ...(tool.inputSchema ?? { type: "object" }),
           properties: { ...tool.inputSchema?.properties, [INPUT]: ORIGIN_INPUT },

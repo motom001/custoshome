@@ -47,6 +47,7 @@ import { createPackages, type LocalServices } from "./packages.ts";
 import { LOGO_SVG } from "./logo.ts";
 import { toolsWithOrigin, withProgram } from "./origin.ts";
 import { PlanApprovals, PlanConfirmations, Plans, planTools } from "./plans.ts";
+import { withInstructions } from "./together.ts";
 import { UPLOAD_BASE, UploadRequestLog, Uploads, uploadTool } from "./uploads.ts";
 import { NAME, VERSION } from "./version.ts";
 import { workbenchRoutes } from "./workbench.ts";
@@ -315,14 +316,16 @@ export function createGateway(options: {
 
   // An assistant may say from which chat a change comes and why (#160).
   const mcp = withProgram(
-    mcpRoutes({
-      oauth,
-      rights,
-      confirmations,
-      log,
-      tools: toolsWithOrigin(tools),
-      server: { name: "custoshome", version: VERSION },
-    }),
+    withInstructions(
+      mcpRoutes({
+        oauth,
+        rights,
+        confirmations,
+        log,
+        tools: toolsWithOrigin(tools),
+        server: { name: "custoshome", version: VERSION },
+      }),
+    ),
   );
 
   // The tools as a REST API with an OpenAPI description (basis-app ADR 0005): reading only for now, filtered by the
