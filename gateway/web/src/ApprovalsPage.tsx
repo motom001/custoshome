@@ -44,6 +44,9 @@ const EVERY_MS = 3000;
 /** A longer text shows its start; the rest unfolds. */
 const LONG_LINES = 8;
 const LONG_TEXT = 500;
+const ORIGIN = ["chat", "why", "program"] as const;
+/** A plan says why in its text already, as its purpose. */
+const PLAN = "custoshome.plan.propose";
 
 const WORDS = {
   en: {
@@ -55,6 +58,7 @@ const WORDS = {
     chat: "Chat",
     why: "Why",
     program: "Program",
+    unsaid: "not given",
     more: "Show everything",
     less: "Show less",
     steps: "Every step in order",
@@ -90,6 +94,7 @@ const WORDS = {
     chat: "Chat",
     why: "Warum",
     program: "Programm",
+    unsaid: "nicht angegeben",
     more: "Alles zeigen",
     less: "Weniger zeigen",
     steps: "Alle Schritte der Reihe nach",
@@ -453,24 +458,23 @@ function RequestCard({
           ))}
         </p>
       )}
-      {origin && (
-        <div className="ch-ap__origin">
-          <p className="ch-ap__quiet">{w.origin(app)}</p>
-          <dl>
-            {(["chat", "why", "program"] as const).map(
-              (k) =>
-                origin[k] && (
-                  <div key={k}>
-                    <dt>{w[k]}</dt>
-                    <dd>
-                      <bdi>{origin[k]}</bdi>
-                    </dd>
-                  </div>
-                ),
-            )}
-          </dl>
-        </div>
-      )}
+      <div className="ch-ap__origin">
+        <p className="ch-ap__quiet">{w.origin(app)}</p>
+        <dl>
+          {ORIGIN.filter((k) => k !== "why" || request.tool !== PLAN).map((k) => (
+            <div key={k}>
+              <dt>{w[k]}</dt>
+              {origin?.[k] ? (
+                <dd>
+                  <bdi>{origin[k]}</bdi>
+                </dd>
+              ) : (
+                <dd className="ch-ap__unsaid">{w.unsaid}</dd>
+              )}
+            </div>
+          ))}
+        </dl>
+      </div>
       <p className={`ch-ap__preview${long && !whole ? " ch-ap__preview--start" : ""}`}>
         {overview ?? preview}
       </p>
