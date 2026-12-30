@@ -91,6 +91,8 @@ export interface KindRelease extends Release {
   sameKind?: { title: Title; choices: string[] };
   /** What ran through it (#164); a plan has none. */
   runs?: RunsOfRelease;
+  /** Of a plan: the chat it says it comes from; shown, never checked. */
+  chat?: string;
 }
 
 /** `/api/areas/12` and `/api/areas/13` are the same kind: a part with a digit is an id. Anything unusual stays. */
@@ -100,13 +102,12 @@ const withoutIds = (path: string) =>
     .map((part) => (/^[\w-]*\d[\w-]*$/u.test(part) ? "…" : part))
     .join("/");
 
-/** The kind of a call; null when it has none the person could judge by reading it. */
-export function kindOf(
+/** What a call chooses by fixed values; null when the person could not judge it by reading. */
+function choicesOf(
   source: McpTool,
-  tool: string,
   args: Record<string, unknown>,
-  needs: readonly Right[],
-): Kind | null {
+  counts: { by: boolean; flags: boolean },
+): { choices: [string, string][]; whole: string[]; by: string | null } | null {
   const properties = (source.inputSchema?.properties ?? {}) as Record<string, { enum?: unknown }>;
   const by =
     source.rights && !Array.isArray(source.rights) ? (source.rights as { by: string }).by : null;
@@ -115,11 +116,12 @@ export function kindOf(
   for (const [name, value] of Object.entries(args)) {
     if (name === "instance" || value === undefined) continue;
     const decides =
-      name === by ||
-      DECIDES.includes(name) ||
-      Array.isArray(properties[name]?.enum) ||
-      // `force` and the like change what deleting means.
-      typeof value === "boolean";
+      name === by
+        ? counts.by
+        : DECIDES.includes(name) ||
+          Array.isArray(properties[name]?.enum) ||
+          // `force` and the like change what deleting means.
+          (counts.flags && typeof value === "boolean");
     if (!decides) continue;
     if (typeof value === "object") return null;
     const text = name === "path" ? withoutIds(String(value)) : String(value);
@@ -128,16 +130,43 @@ export function kindOf(
     if (text === String(value)) whole.push(name);
   }
   choices.sort(([a], [b]) => (a < b ? -1 : 1));
+  return { choices, whole, by };
+}
+
+/**
+ * What a call acts on (#170), without the value its rights go by: "delete an area" and "rename an area" are the same
+ * action with different rights, "delete a light" is another one. null: only the whole input says it.
+ */
+export function actionOf(
+  source: McpTool,
+  args: Record<string, unknown>,
+  needs: readonly Right[],
+): string[][] | null {
+  return choicesOf(source, args, { by: false, flags: needs.includes("D") })?.choices ?? null;
+}
+
+const inWords = ([name, value]: readonly string[]) =>
+  value === "true" ? name! : value === "false" ? `${name}: false` : value!;
+
+/** The choices of an action as the person sees them. */
+export const choicesInWords = (action: readonly string[][]) => action.map(inWords);
+
+/** The kind of a call; null when it has none the person could judge by reading it. */
+export function kindOf(
+  source: McpTool,
+  tool: string,
+  args: Record<string, unknown>,
+  needs: readonly Right[],
+): Kind | null {
+  const chosen = choicesOf(source, args, { by: true, flags: true });
+  if (!chosen) return null;
+  const { choices, whole, by } = chosen;
   const first = (name: string) => (name === by || name === "action" || name === "method" ? 0 : 1);
   return {
     key: createHash("sha256")
       .update(JSON.stringify([tool, [...needs].sort(), choices]))
       .digest("base64url"),
-    choices: [...choices]
-      .sort(([a], [b]) => first(a) - first(b))
-      .map(([name, value]) =>
-        value === "true" ? name : value === "false" ? `${name}: false` : value,
-      ),
+    choices: [...choices].sort(([a], [b]) => first(a) - first(b)).map(inWords),
     whole,
   };
 }

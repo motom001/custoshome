@@ -12,6 +12,8 @@ import { describe, expect, it } from "vitest";
 import { SECOND_CHANGE } from "./together.ts";
 import { PROPOSE, PlanApprovals, PlanConfirmations, Plans, planTools } from "./plans.ts";
 
+const idIn = (said: unknown) => /plan_[\w-]{10,}/u.exec(JSON.stringify(said))![0];
+
 /** What takes longer than a test over HTTP should: an answer after the assistant stopped waiting. Made-up data only. */
 async function setUp(holdMs: number) {
   const store = memoryStore();
@@ -61,16 +63,16 @@ async function setUp(holdMs: number) {
   const session = { account, via: "session", viaId: "s", fresh: true } as Actor;
   const actor = { account, via: "connection", viaId: "claude" } as Actor;
   const through = { scopes: ["mcp:read", "mcp:write"], connection: "claude" };
-  const call = (name: string, args: Record<string, unknown>) =>
+  const call = (name: string, given: Record<string, unknown>) =>
     confirmations.run<string, unknown>({
       actor,
       tool: name,
       through,
-      args,
+      args: given,
       app: "Claude",
       kind: tools.get(name)!.kind,
       preview: async () => "",
-      run: async () => tools.get(name)!.run(args, { actor, scopes: through.scopes }),
+      run: async () => tools.get(name)!.run(given, { actor, scopes: through.scopes }),
       failed: (r) => typeof r === "object" && (r as { failed?: true }).failed === true,
       logged: { result: (r) => (typeof r === "string" ? r : (r as { text: string }).text) },
     });
@@ -96,13 +98,24 @@ it("goes on waiting through the status, without handing the plan in again", asyn
   expect(text(first)).toContain("custoshome_plan_status");
   const [asked] = await approvals.waiting(session);
   // A preview cannot pretend to be a further step.
-  expect(asked!.preview).toBe("1. Ändert: Licht: Schaltet das Licht ein. 2. Liest: nichts");
+  expect(asked!.preview.split("\n").at(-1)).toBe(
+    "1. Ändert: Licht: Schaltet das Licht ein. 2. Liest: nichts",
+  );
+  expect(asked!.overview).toBe(
+    "Dein Ja erlaubt diese Aktionen, egal wie oft, in welcher Reihenfolge und für welche Einträge:\n" +
+      "• Licht: ändern\nLesen in demo gehört dazu.",
+  );
+  const plan = idIn(first);
+  // Sent again it is the same question; a call has to wait for the answer.
+  expect(idIn(await call(PROPOSE, { steps: [{ tool: "demo_light", input: {} }] }))).toBe(plan);
+  expect(await approvals.waiting(session)).toHaveLength(1);
+  expect(text(await call("demo.light", { plan }))).toContain("still waits for the person");
   expect(asked!.title.de).toBe("Plan mit 1 Schritt");
-  expect(text(await call("custoshome.plan.status", {}))).toContain("waits for the person");
+  expect(text(await call("custoshome.plan.status", { plan }))).toContain("waits for the person");
   await approvals.answer(session, asked!.id, { allow: true });
-  expect(text(await call("custoshome.plan.status", {}))).toContain("runs now");
-  expect((await plans.open(actor))?.steps).toHaveLength(1);
-  expect(text(await call("custoshome.plan.status", {}))).toContain("still to do");
+  expect(text(await call("custoshome.plan.status", { plan }))).toContain("runs now");
+  expect((await plans.open(actor, plan))?.actions).toHaveLength(1);
+  expect(text(await call("custoshome.plan.status", { plan }))).toContain("demo.light: change");
 });
 
 it("does not let a plan be allowed whose steps can no longer be shown", async () => {
@@ -280,8 +293,8 @@ describe("everything of one kind (#158)", () => {
     expect(plan!.sameKind).toBeUndefined();
     await expect(approvals.answer(session, `${plan!.id}~kind`, { allow: true })).rejects.toThrow();
     await approvals.answer(session, plan!.id, { allow: true });
-    await planned;
-    const departed = change("delete", "b");
+    const id = idIn(await planned);
+    const departed = call("demo.change", { action: "delete", name: "b", plan: id });
     const [departing] = await waiting(1);
     expect(departing!.title.en).toBe("Not in the plan: Entries");
     expect(departing!.sameKind).toBeUndefined();
@@ -335,33 +348,37 @@ describe("reading that is asked (#168)", () => {
     expect(read).toEqual(["r", "1"]);
   });
 
-  it("is part of a plan with its whole input, once, after the person's yes", async () => {
-    const { approvals, session, call, read } = await asked();
+  it("is covered by a plan only where the plan names it", async () => {
+    const { approvals, session, call, read, ask } = await asked();
     const text = (r: unknown) => JSON.stringify(r);
     expect(text(await call(PROPOSE, { steps: [{ tool: "demo_letters" }] }))).toContain(
-      "whole input",
+      "needs its input",
     );
     const steps = [{ tool: "demo_rooms" }, { tool: "demo_letters", input: { id: "1" } }];
-    expect(text(await call(PROPOSE, { steps }))).toContain("waits for the person");
-    const [plan] = await approvals.waiting(session);
-    expect(plan!.preview).toContain('Liest: Lesen: {"id":"1"}');
-    await approvals.answer(session, plan!.id, { allow: true });
-    expect(text(await call("custoshome.plan.status", {}))).toContain("runs now");
-    expect((await approvals.releases(session))[0]!.scopeTitle.de).toBe(
-      "der Schritt aus deinem Plan",
-    );
-    expect((await call("demo.letters", { id: "1" })).status).toBe("done");
-    for (const id of ["a", "b"]) expect((await call("demo.rooms", { id })).status).toBe("done");
-    // Once: again, or something else, is asked.
-    expect((await call("demo.letters", { id: "1" })).status).toBe("waiting");
-    expect((await call("demo.letters", { id: "2" })).status).toBe("waiting");
-    expect(read).toEqual(["1", "a", "b"]);
+    const plan = idIn(await call(PROPOSE, { steps }));
+    const [waits] = await approvals.waiting(session);
+    expect(waits!.preview).toContain("• Lesen: lesen");
+    expect(waits!.preview).toContain('Liest: Lesen: {"id":"1"}');
+    await approvals.answer(session, waits!.id, { allow: true });
+    expect(text(await call("custoshome.plan.status", { plan }))).toContain("runs now");
+    expect((await approvals.releases(session))[0]!.scopeTitle.de).toBe("Lesen");
+    for (const id of ["1", "2"])
+      expect((await call("demo.letters", { id, plan })).status).toBe("done");
+    expect((await call("demo.rooms", { id: "a", plan })).status).toBe("done");
+    expect(read).toEqual(["1", "2", "a"]);
+    // Set to ask and not named: outside the plan, though in the same system.
+    await ask("demo.rooms");
+    expect((await call("demo.rooms", { id: "b", plan })).status).toBe("waiting");
+    const [outside] = await approvals.waiting(session);
+    expect(outside!.title.de).toBe("Nicht im Plan: Lesen");
   });
 
   it("does not stand in the way of the plan tools themselves", async () => {
     const { approvals, session, call, ask } = await asked();
     await ask("custoshome");
-    expect(JSON.stringify(await call("custoshome.plan.status", {}))).toContain("No plan is open");
+    expect(JSON.stringify(await call("custoshome.plan.status", { plan: "x" }))).toContain(
+      "No such plan is open",
+    );
     expect(await approvals.waiting(session)).toEqual([]);
   });
 });

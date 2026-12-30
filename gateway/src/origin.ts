@@ -20,6 +20,8 @@ const CHAT_MAX = 80;
 const WHY_MAX = 200;
 const PROGRAM_MAX = 120;
 const INPUT = "origin";
+/** Names the plan a call belongs to (#170); it decides which plan the call is compared with. */
+const PLAN_INPUT = "plan";
 
 /** The input that names the chat; a plan has it too. */
 export const CHAT_INPUT = {
@@ -41,6 +43,11 @@ const ORIGIN_INPUT = {
       description: "Why you want this now, in one short sentence in the person's language.",
     },
   },
+} as const;
+
+const PLAN_ID_INPUT = {
+  type: "string",
+  description: "The id of your open plan, if this call belongs to it.",
 } as const;
 
 /** One line without invisible characters, so that no text can look like a further step or a part of the page. */
@@ -75,34 +82,51 @@ export function originOf(said: unknown): Origin | undefined {
 const asked = (tool: McpTool) =>
   tool.kind === "write" && !Object.hasOwn(tool.inputSchema?.properties ?? {}, INPUT);
 
+/** Every tool can say to which plan a call belongs, but the plan tools themselves and one with such an input of its own. */
+const planned = (tool: McpTool) =>
+  !tool.name.startsWith("custoshome.plan.") &&
+  !Object.hasOwn(tool.inputSchema?.properties ?? {}, PLAN_INPUT);
+
 /** The input as the tool knows it. */
 export function withoutOrigin<I extends Record<string, unknown>>(
   tool: McpTool | undefined,
   input: I,
 ): I {
-  if (!tool || !asked(tool) || !Object.hasOwn(input, INPUT)) return input;
-  const { [INPUT]: _said, ...rest } = input;
-  return rest as I;
+  if (!tool) return input;
+  const out: Record<string, unknown> = { ...input };
+  if (asked(tool)) delete out[INPUT];
+  if (planned(tool)) delete out[PLAN_INPUT];
+  return out as I;
 }
+
+/** The plan this call says it belongs to. */
+export const planWith = (tool: McpTool | undefined, input: Record<string, unknown>) =>
+  tool && planned(tool) && typeof input[PLAN_INPUT] === "string" && input[PLAN_INPUT] !== ""
+    ? input[PLAN_INPUT]
+    : undefined;
 
 /** What the assistant said about itself with this call of a tool. */
 export const saidWith = (tool: McpTool | undefined, input: Record<string, unknown>) =>
   tool && asked(tool) ? input[INPUT] : undefined;
 
-/** The tools as an AI assistant sees them: the same ones, with the input for the origin and the hint to a plan. */
+/** The tools as an AI assistant sees them: the same ones, with the inputs for the plan and the origin, and the hint to a plan. */
 export function toolsWithOrigin(tools: McpTools): McpTools {
   const known = new WeakMap<McpTool, McpTool>();
   const wrap = (tool: McpTool): McpTool => {
-    if (!asked(tool)) return tool;
+    if (!asked(tool) && !planned(tool)) return tool;
     let out = known.get(tool);
     if (!out) {
       const { preview, summary } = tool;
       out = {
         ...tool,
-        description: `${tool.description} ${PLAN_HINT}`,
+        description: tool.kind === "write" ? `${tool.description} ${PLAN_HINT}` : tool.description,
         inputSchema: {
           ...(tool.inputSchema ?? { type: "object" }),
-          properties: { ...tool.inputSchema?.properties, [INPUT]: ORIGIN_INPUT },
+          properties: {
+            ...tool.inputSchema?.properties,
+            ...(planned(tool) ? { [PLAN_INPUT]: PLAN_ID_INPUT } : {}),
+            ...(asked(tool) ? { [INPUT]: ORIGIN_INPUT } : {}),
+          },
         },
         run: (input, context) => tool.run(withoutOrigin(tool, input), context),
         ...(preview && {

@@ -53,6 +53,8 @@ interface Run {
 interface Release extends ActiveRelease {
   readonly scope: string;
   readonly sameKind?: { readonly title: Title; readonly choices: readonly string[] };
+  /** Of a plan: the chat, as the assistant names it. */
+  readonly chat?: string;
   /** A plan has none; `latest` holds the newest ones. */
   readonly runs?: {
     readonly count: number;
@@ -94,7 +96,7 @@ const WORDS = {
     unsaid: "not given",
     more: "Show everything",
     less: "Show less",
-    steps: "Every step in order",
+    steps: "Planned steps",
     same: (minutes: number) => `Allow all of this kind for ${minutes} min`,
     sameHelp: (app: string, what: string, deletes: boolean) =>
       `Only for ${app}, in all its chats, and only ${what}.${deletes ? " Deletes without asking until then." : ""}`,
@@ -145,7 +147,7 @@ const WORDS = {
     unsaid: "nicht angegeben",
     more: "Alles zeigen",
     less: "Weniger zeigen",
-    steps: "Alle Schritte der Reihe nach",
+    steps: "Geplante Schritte",
     same: (minutes: number) => `${minutes} Min. alles dieser Art zulassen`,
     sameHelp: (app: string, what: string, deletes: boolean) =>
       `Nur für ${app}, in allen Chats, und nur ${what}.${deletes ? " So lange wird ohne Rückfrage gelöscht." : ""}`,
@@ -418,6 +420,7 @@ export function ApprovalsPage({
                 name={releaseInWords(r)}
                 about={[
                   nameOf(r.app),
+                  ...(r.chat ? [`${w.chat}: ${r.chat}`] : []),
                   ...(r.scope === "custoshome.plan" ? [] : [r.scopeTitle[lang]]),
                   w.until(time(r.until)),
                 ].join(" · ")}
