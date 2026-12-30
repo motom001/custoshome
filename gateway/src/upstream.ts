@@ -7,7 +7,9 @@ import type {
   PackageManager,
   PackageRef,
 } from "@basis-app/packages";
-import type { McpTool, McpTools, ToolStep } from "@basis-app/server";
+import { type McpTool, type McpTools, type ToolStep, mcpNameOf } from "@basis-app/server";
+import { oneLine } from "./origin.ts";
+import { ADDRESS_TOOL, FILE_INPUT, type Uploads, sizeOf } from "./uploads.ts";
 import { NAME, VERSION } from "./version.ts";
 
 /**
@@ -42,8 +44,28 @@ export interface Upstream {
   other?: string;
   /** Regular expressions of upstream tool names that only read, vouched for by the package. */
   read?: string[];
+  /** Tools that hand out a one-time address for a file: CustosHome takes the file and passes it on (#162). */
+  uploads?: UpstreamUpload[];
   /** Longest answer passed on to the assistant, in characters; default 20000. */
   limit?: number;
+}
+
+/**
+ * A tool of the upstream that answers with an address good for one file. The assistant never sees that address: it
+ * hands the file to CustosHome, which calls the tool after the person's yes and sends the file there itself.
+ */
+export interface UpstreamUpload {
+  /** The upstream tool, e.g. `upload_link`. */
+  tool: string;
+  /**
+   * Regular expression of the end of the path in its answer, e.g. `/upload/[\\w-]+`. Only this part is used, below the
+   * address in the settings, so a file never goes to another host.
+   */
+  path: string;
+  /** Largest file in MB, 1 to 500; default 50. */
+  maxMB?: number;
+  /** Endings without the dot, e.g. `[zip]`; without them any file. */
+  endings?: string[];
 }
 
 /** What "Test connection" does for a pass-through package: connect again and list the upstream tools. */
@@ -90,6 +112,8 @@ const NAME_PART = /^[a-z][a-z0-9_]{0,39}$/u;
 const KEY = /^[a-z][a-z0-9_]{0,39}$/u;
 const LIMIT = 20_000;
 const RETRY_MS = 60_000;
+/** Sending a file and starting what is in it. */
+const UPLOAD_MS = 3 * 60_000;
 
 /** Problems of an `mcpUpstream` content; none: it can be installed. */
 export function checkUpstream(content: unknown): string[] {
@@ -122,6 +146,32 @@ export function checkUpstream(content: unknown): string[] {
         } catch {
           problems.push(`read: ${String(r)} is not a pattern.`);
         }
+  }
+  if (x.uploads !== undefined) {
+    if (!Array.isArray(x.uploads)) problems.push("uploads: a list of tools.");
+    else
+      for (const u of x.uploads as (Partial<UpstreamUpload> | null)[]) {
+        const name = typeof u?.tool === "string" && u.tool ? u.tool : null;
+        const at = `uploads: ${name ?? "?"}`;
+        if (!name) problems.push(`${at}: tool: the name of an upstream tool.`);
+        try {
+          if (typeof u?.path !== "string" || !u.path.startsWith("/")) throw new Error();
+          new RegExp(u.path, "u");
+        } catch {
+          problems.push(`${at}: path: a pattern that starts with /.`);
+        }
+        if (
+          u?.maxMB !== undefined &&
+          (typeof u.maxMB !== "number" || !(u.maxMB >= 1 && u.maxMB <= 500))
+        )
+          problems.push(`${at}: maxMB: 1 to 500.`);
+        if (
+          u?.endings !== undefined &&
+          (!Array.isArray(u.endings) ||
+            !u.endings.every((e) => /^[a-z0-9]{1,10}$/u.test(String(e))))
+        )
+          problems.push(`${at}: endings: such as zip, without the dot.`);
+      }
   }
   if (x.limit !== undefined && (typeof x.limit !== "number" || x.limit < 100 || x.limit > 100_000))
     problems.push("limit: 100 to 100000 characters.");
@@ -170,6 +220,10 @@ const steps = new AsyncLocalStorage<(step: ToolStep) => void>();
 
 interface Link {
   client: Client;
+  /** What the path of the MCP endpoint comes after, e.g. `http://192.0.2.10:3000`. */
+  base: string;
+  /** The fetch that writes the steps of a call. */
+  fetch: typeof fetch;
   close(): Promise<void>;
 }
 
@@ -182,6 +236,8 @@ export interface UpstreamsOptions {
   manager: Pick<PackageManager, "installed" | "contents" | "settingValues">;
   tools: McpTools;
   logger: Logger;
+  /** Files on their way to the upstreams; without it, `uploads` of a package is ignored. */
+  uploads?: Uploads;
   /** For tests: the fetch the MCP client uses. */
   fetch?: typeof fetch;
   clock?: () => number;
@@ -314,7 +370,12 @@ export class Upstreams {
       const method = (
         init?.method ?? (input instanceof Request ? input.method : "GET")
       ).toUpperCase();
-      const sent = typeof init?.body === "string" ? Buffer.byteLength(init.body) : 0;
+      const sent =
+        typeof init?.body === "string"
+          ? Buffer.byteLength(init.body)
+          : init?.body instanceof Blob
+            ? init.body.size
+            : 0;
       try {
         const r = await plain(input, init);
         trace?.({
@@ -337,7 +398,10 @@ export class Upstreams {
       fetch: traced,
     });
     await client.connect(transport);
-    return { client, close: () => client.close() };
+    const at = url.href.endsWith(upstream.path)
+      ? url.href.slice(0, -upstream.path.length)
+      : url.origin;
+    return { client, base: at, fetch: traced, close: () => client.close() };
   }
 
   /** One connection attempt at a time per package: saving the settings and a test may ask at once. */
@@ -391,7 +455,11 @@ export class Upstreams {
 
   private setTools(id: string, tools: McpTool[]) {
     const next = new Set(tools.map((t) => t.name));
-    for (const name of this.names.get(id) ?? []) if (!next.has(name)) this.o.tools.remove(name);
+    for (const name of this.names.get(id) ?? [])
+      if (!next.has(name)) {
+        this.o.tools.remove(name);
+        this.o.uploads?.target(name, null);
+      }
     for (const tool of tools) this.o.tools.add(tool);
     this.names.set(id, next);
   }
@@ -419,6 +487,12 @@ export class Upstreams {
       // A write is never sent twice: only a reading call is tried again after a broken connection.
       const call = async (input: Record<string, unknown>) =>
         this.call(id, t.name, input, limit, reads);
+      const upload = this.o.uploads && upstream.uploads?.find((u) => u.tool === t.name);
+      if (upload) {
+        const tool = this.uploadTool(id, title, t, name, label, upload, limit);
+        if (tool) out.push(tool);
+        continue;
+      }
       out.push({
         name,
         title: { en: `${title}: ${label}`, de: `${title}: ${label}` },
@@ -436,6 +510,135 @@ export class Upstreams {
       });
     }
     return out;
+  }
+
+  /** A tool that takes a file: CustosHome adds the input `file` and does the upload itself. */
+  private uploadTool(
+    id: string,
+    title: string,
+    t: UpstreamTool,
+    name: string,
+    label: string,
+    upload: UpstreamUpload,
+    limit: number,
+  ): McpTool | null {
+    const uploads = this.o.uploads!;
+    const properties = (t.inputSchema?.properties ?? {}) as Record<string, object>;
+    if (Object.hasOwn(properties, FILE_INPUT)) {
+      this.o.logger.warn("Upstream tool left out", { package: id, tool: t.name.slice(0, 80) });
+      return null;
+    }
+    uploads.target(name, {
+      maxBytes: (upload.maxMB ?? 50) * 1024 * 1024,
+      endings: upload.endings ?? [],
+    });
+    const address = mcpNameOf({ name: ADDRESS_TOOL });
+    const without = (input: Record<string, unknown>) => {
+      const { [FILE_INPUT]: _file, ...rest } = input;
+      return rest;
+    };
+    return {
+      name,
+      title: { en: `${title}: Hand over a file`, de: `${title}: Datei übergeben` },
+      description:
+        `${title} (through ${NAME}): hands a file over. First get an address with ${address} for this tool, send the ` +
+        `file there, then call this with its id as "${FILE_INPUT}". ${NAME} asks the person, passes the file on and ` +
+        `returns the result; you get no address of ${title}. Only if you cannot reach the address of ${NAME}, leave ` +
+        `"${FILE_INPUT}" out: the person then drops the file into the request. What ${title} says about "${label}", ` +
+        `which ${NAME} calls for you: ${(t.description ?? label).slice(0, 2000)}`,
+      kind: "write",
+      inputSchema: {
+        ...(t.inputSchema?.type === "object" ? t.inputSchema : { type: "object" }),
+        properties: {
+          ...properties,
+          [FILE_INPUT]: {
+            type: "string",
+            description: `Id of the file, from the answer to the upload (address: ${address}).`,
+          },
+        },
+      } as McpTool["inputSchema"] & object,
+      preview: async (input, context) => {
+        const de = context.actor.account?.locale?.startsWith("de") === true;
+        const file = uploads.file(context.actor, name, input[FILE_INPUT]);
+        const what = file ? `"${file.name}" (${sizeOf(file.bytes, de ? "de" : "en")})` : null;
+        const first = de
+          ? what
+            ? `Gibt die Datei ${what} an ${title} weiter.`
+            : `Gibt eine Datei an ${title} weiter, die du selbst dazulegst.`
+          : what
+            ? `Passes the file ${what} on to ${title}.`
+            : `Passes a file on to ${title} that you add yourself.`;
+        return [
+          first,
+          ...Object.entries(without(input)).map(([k, v]) =>
+            oneLine(`${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`),
+          ),
+        ].join("\n");
+      },
+      run: async (input, context) => {
+        const held = await uploads.open(context.actor, name, input);
+        if (!held)
+          return {
+            text: `There is no file for this call. Send it to an address from ${address} and name its id as "${FILE_INPUT}".`,
+            failed: true,
+          };
+        const pass = async () => {
+          const got = await this.call(id, t.name, without(input), limit, false);
+          if (typeof got !== "string") return got;
+          return this.passOn(id, title, upload, got, held.file.name, held.content, limit);
+        };
+        const result = await (context.trace ? steps.run(context.trace, pass) : pass());
+        // One that failed stays until its time is over, so that a second try needs no new upload.
+        if (typeof result === "string") held.done();
+        return result;
+      },
+    };
+  }
+
+  /** Sends the file to the one-time address the upstream named, at the host of the settings. */
+  private async passOn(
+    id: string,
+    title: string,
+    upload: UpstreamUpload,
+    answer: string,
+    name: string,
+    content: Blob,
+    limit: number,
+  ) {
+    const link = await this.linkOf(id, false);
+    const named = /https?:\/\/[^\s"'<>]+/u.exec(answer)?.[0];
+    const path =
+      named && URL.canParse(named)
+        ? new RegExp(`(?:${upload.path})$`, "u").exec(new URL(named).pathname)?.[0]
+        : undefined;
+    if (!path)
+      return {
+        text: `${title} named no address ${NAME} could send the file to.`,
+        failed: true as const,
+      };
+    let response: Response;
+    let text: string;
+    try {
+      response = await link.fetch(`${link.base}${path}`, {
+        method: "PUT",
+        body: content,
+        headers: { "content-type": "application/octet-stream" },
+        redirect: "error",
+        signal: AbortSignal.timeout(UPLOAD_MS),
+      });
+      text = short(await response.text(), limit);
+    } catch {
+      return {
+        text: `The file did not reach ${title}, or it did not answer in time. Look there before you try again.`,
+        failed: true as const,
+      };
+    }
+    return response.ok
+      ? `"${name}" was handed over. ${title} answered: ${text}`
+      : {
+          text: `${title} did not take "${name}" (${response.status}): ${text}`,
+          failed: true as const,
+        };
   }
 
   private async linkOf(id: string, again: boolean): Promise<Link> {

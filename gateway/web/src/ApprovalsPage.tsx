@@ -1,146 +1,51 @@
 /**
- * "Approvals" (#149, #158): what waits for this person's yes, each as a short card with its details to unfold, what
+ * "Approvals" (#149, #158): what waits for this person's yes, one card at a time with arrows to the others, what
  * runs without asking for now, and the notifications of this device. A page of its own instead of the one of
  * `@basis-app/workbench`, because only CustosHome knows kinds of changes and plans; it talks to the same routes.
  */
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { Button, Disclosure, Notice, SectionTitle, Tag } from "@basis-app/ui";
 import {
-  type ActiveRelease,
-  type ApprovalsAnswer,
+  Button,
+  Notice,
+  SectionTitle,
+  TabPanel,
+  Tabs,
+  Tag,
+  maintenanceChanged,
+} from "@basis-app/ui";
+import {
   PageHead,
   type PushAnswer,
   type Texts,
-  type WaitingApproval,
   browserPush,
   countsChangedOnChange,
   deviceName,
 } from "@basis-app/workbench";
-
-interface Request extends WaitingApproval {
-  readonly overview?: string;
-  readonly sameKind?: { readonly id: string; readonly choices: readonly string[] };
-}
-interface Release extends ActiveRelease {
-  readonly scope: string;
-  readonly sameKind?: { readonly title: Title; readonly choices: readonly string[] };
-}
-interface Answer extends Omit<ApprovalsAnswer, "waiting" | "releases"> {
-  readonly waiting: readonly Request[];
-  readonly releases: readonly Release[];
-  /** How long everything of one kind may be allowed; 0: not now, a plan waits or runs. */
-  readonly sameMinutes: number;
-}
-type Title = { readonly en: string; readonly de: string };
-type Lang = "en" | "de";
-type Said = { readonly tone: "good" | "bad" | "info"; readonly text: string };
-type Send = (url: string, method?: string, body?: unknown) => Promise<Response>;
+import { Fold } from "./Fold.tsx";
+import { AfterDeny, type Denied, Stopped } from "./AfterDeny.tsx";
+import { DoneCard, DoneList, RunList } from "./Done.tsx";
+import { RequestCard } from "./RequestCard.tsx";
+import { RequestList } from "./RequestList.tsx";
+import {
+  WORDS,
+  type Answer,
+  type Lang,
+  type Past,
+  type Release,
+  type Reply,
+  type Request,
+  type Said,
+  type Send,
+  byChat,
+  headline,
+  kindInWords,
+  minutesLeft,
+} from "./approvals.ts";
 
 const API = "/api/approvals";
 const PUSH_API = "/api/push";
 const EVERY_MS = 3000;
-/** A longer text shows its start; the rest unfolds. */
-const LONG_LINES = 8;
-const LONG_TEXT = 500;
-
-const WORDS = {
-  en: {
-    lead: "Nothing happens until you allow it.",
-    none: "Nothing is waiting for you.",
-    gone: "This request was answered or has run out. Nothing else is waiting for you.",
-    where: (app: string, system: string) => `${app} · ${system}`,
-    more: "Show everything",
-    less: "Show less",
-    steps: "Every step in order",
-    same: (minutes: number) => `Allow all of this kind for ${minutes} min`,
-    sameHelp: (app: string, what: string, deletes: boolean) =>
-      `Only for ${app} and only ${what}.${deletes ? " Deletes without asking until then." : ""}`,
-    sameOthers: (n: number) =>
-      n === 1
-        ? "The other one that waits is allowed too."
-        : `The ${n} others that wait are allowed too.`,
-    sameSaid: (minutes: number) =>
-      `Allowed. For ${minutes} minutes you are not asked about this kind of change.`,
-    wider: (system: string) => `Allow more in ${system}`,
-    widerButton: (minutes: number) => `Any change for ${minutes} min`,
-    widerHelp: (system: string) =>
-      `Covers every change in ${system}. Deleting is still asked every time.`,
-    until: (time: string) => `until ${time}`,
-    anyChange: "Any change except deleting",
-    plan: (text: string) => `Plan: ${text}`,
-    thisDevice: "This device",
-    on: "On",
-    off: "Off",
-    turnOn: "Switch on",
-    turnOff: "Switch off",
-    since: (date: string) => `since ${date}`,
-  },
-  de: {
-    lead: "Es passiert nichts, bis du es zulässt.",
-    none: "Gerade wartet nichts auf dich.",
-    gone: "Diese Anfrage ist beantwortet oder abgelaufen. Sonst wartet nichts auf dich.",
-    where: (app: string, system: string) => `${app} · ${system}`,
-    more: "Alles zeigen",
-    less: "Weniger zeigen",
-    steps: "Alle Schritte der Reihe nach",
-    same: (minutes: number) => `${minutes} Min. alles dieser Art zulassen`,
-    sameHelp: (app: string, what: string, deletes: boolean) =>
-      `Nur für ${app} und nur ${what}.${deletes ? " So lange wird ohne Rückfrage gelöscht." : ""}`,
-    sameOthers: (n: number) =>
-      n === 1
-        ? "Die andere wartende Anfrage dieser Art wird mit zugelassen."
-        : `Die ${n} anderen wartenden Anfragen dieser Art werden mit zugelassen.`,
-    sameSaid: (minutes: number) =>
-      `Zugelassen. ${minutes} Minuten lang wirst du bei Änderungen dieser Art nicht mehr gefragt.`,
-    wider: (system: string) => `Mehr erlauben: ${system}`,
-    widerButton: (minutes: number) => `${minutes} Min. jede Änderung`,
-    widerHelp: (system: string) =>
-      `Gilt für jede Änderung in diesem System (${system}). Vor dem Löschen wirst du trotzdem jedes Mal gefragt.`,
-    until: (time: string) => `bis ${time}`,
-    anyChange: "Jede Änderung außer Löschen",
-    plan: (text: string) => `Plan: ${text}`,
-    thisDevice: "Dieses Gerät",
-    on: "An",
-    off: "Aus",
-    turnOn: "Einschalten",
-    turnOff: "Ausschalten",
-    since: (date: string) => `seit ${date}`,
-  },
-};
-
-/** Choices packages use for their actions, in words; any other shows as the package names it. */
-const CHOICES: Readonly<Record<string, Title>> = {
-  add: { en: "Add", de: "Hinzufügen" },
-  create: { en: "Create", de: "Anlegen" },
-  update: { en: "Change", de: "Ändern" },
-  edit: { en: "Change", de: "Ändern" },
-  save: { en: "Save", de: "Speichern" },
-  delete: { en: "Delete", de: "Löschen" },
-  remove: { en: "Delete", de: "Löschen" },
-  enable: { en: "Switch on", de: "Einschalten" },
-  disable: { en: "Switch off", de: "Ausschalten" },
-  run: { en: "Run", de: "Ausführen" },
-  area: { en: "Areas", de: "Bereiche" },
-  floor: { en: "Floors", de: "Stockwerke" },
-  label: { en: "Labels", de: "Labels" },
-  entity: { en: "Entities", de: "Entitäten" },
-  device: { en: "Devices", de: "Geräte" },
-  automation: { en: "Automations", de: "Automationen" },
-  script: { en: "Scripts", de: "Skripte" },
-  scene: { en: "Scenes", de: "Szenen" },
-};
-const inWords = (choice: string, lang: Lang) =>
-  (Object.hasOwn(CHOICES, choice) ? CHOICES[choice] : undefined)?.[lang] ??
-  (/^[a-z]+(_[a-z]+)+$/u.test(choice) ? choice.replaceAll("_", " ") : choice);
-const DELETES = new Set(["delete", "remove", "DELETE"]);
-
-/** "Set up many entries at once (Delete, Areas)". */
-const kindInWords = (title: Title, choices: readonly string[], lang: Lang) =>
-  choices.length
-    ? `${title[lang]} (${choices.map((c) => inWords(c, lang)).join(", ")})`
-    : title[lang];
-
-const minutesLeft = (until: number, now: number) => Math.max(1, Math.ceil((until - now) / 60_000));
+const DONE_EVERY_MS = 10_000;
 
 /** The id the server gives a device: the SHA-256 of its address at the push service. */
 async function deviceIdOf(endpoint: string): Promise<string> {
@@ -213,22 +118,97 @@ export function ApprovalsPage({
     };
   }, [load]);
 
-  // The request a notification opened comes into view once.
+  // One request at a time (#172). The one a notification opened comes first.
   const wanted = location.hash.slice(1);
-  const shown = useRef("");
+  const [chosen, setChosen] = useState<{ id: string; at: number; byItself: boolean }>({
+    id: wanted,
+    at: 0,
+    byItself: false,
+  });
+  const answered = useRef(new Set<string>());
+  const waiting = useMemo(() => byChat(answer?.waiting ?? []), [answer]);
+  const found = waiting.findIndex((r) => r.id === chosen.id);
+  const at = found >= 0 ? found : Math.min(chosen.at, Math.max(0, waiting.length - 1));
+  const request = waiting[at];
+  const [vanished, setVanished] = useState(false);
   useEffect(() => {
-    if (!wanted || !answer || shown.current === wanted) return;
-    shown.current = wanted;
-    document.getElementById(wanted)?.scrollIntoView({ block: "nearest" });
+    if (!request || (request.id === chosen.id && at === chosen.at)) return;
+    // Another request takes the place of one that is gone. Not by an answer from here: the page says so.
+    const gone = chosen.id !== "" && request.id !== chosen.id;
+    if (gone) setVanished(!answered.current.has(chosen.id));
+    setChosen({ id: request.id, at, byItself: gone || chosen.byItself });
+  }, [at, chosen, request]);
+  // "Current" and "Done" (#173). On a phone the list or one request, elsewhere both beside each other.
+  const [tab, setTab] = useState<"current" | "done">("current");
+  const [opened, setOpened] = useState(wanted !== "");
+  const [done, setDone] = useState<readonly Past[] | null>(null);
+  const [doneFailed, setDoneFailed] = useState(false);
+  const [chosenDone, setChosenDone] = useState<string | null>(null);
+  const past = done?.find((p) => p.id === chosenDone) ?? (opened ? undefined : done?.[0]);
+  const started = useRef(false);
+  useEffect(() => {
+    if (!answer || started.current) return;
+    started.current = true;
+    if (wanted && !answer.waiting.some((r) => r.id === wanted)) {
+      // Answered on another device, or run out: the notification still leads to it.
+      setTab("done");
+      setChosenDone(wanted);
+    } else if (answer.waiting.length === 1) setOpened(true);
   }, [answer, wanted]);
+  useEffect(() => {
+    if (tab !== "done") return;
+    const look = async () => {
+      if (document.visibilityState === "hidden") return;
+      try {
+        const response = await send(`${API}/done`);
+        if (!response.ok) throw new Error(String(response.status));
+        setDone(((await response.json()) as { done: Past[] }).done);
+        setDoneFailed(false);
+      } catch {
+        setDoneFailed(true);
+      }
+    };
+    void look();
+    const timer = setInterval(() => void look(), DONE_EVERY_MS);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [send, tab]);
+  const showTab = (to: "current" | "done") => {
+    setDenied(null);
+    setTab(to);
+    setOpened(false);
+    setSaid(null);
+    setVanished(false);
+  };
+  const turn = (to: number) => {
+    const next = waiting[to];
+    if (!next) return;
+    setVanished(false);
+    setSaid(null);
+    setDenied(null);
+    setChosen({ id: next.id, at: to, byItself: false });
+  };
 
-  const act = async (key: string, url: string, method: string, body: unknown, done: Said) => {
+  // After a no the page asks whether that is enough (#174).
+  const [denied, setDenied] = useState<Denied | null>(null);
+
+  const act = async (
+    key: string,
+    url: string,
+    method: string,
+    body: unknown,
+    done: Said | null,
+  ): Promise<boolean> => {
     setBusy(key);
     setSaid(null);
     try {
       const response = await send(url, method, body);
-      if (response.ok) setSaid(done);
-      else {
+      if (response.ok) {
+        setSaid(done);
+        return true;
+      }
+      {
         const problem = (await response.json().catch(() => null)) as { error?: string } | null;
         setSaid({ tone: "bad", text: problem?.error ?? t("workbench.approvals.failed") });
       }
@@ -238,26 +218,30 @@ export function ApprovalsPage({
       await load();
       setBusy(null);
     }
+    return false;
   };
+  const showsOne = opened && (tab === "current" ? request !== undefined || denied !== null : true);
   const nameOf = (app: string | null) => app ?? t("workbench.approvals.assistant");
   const time = (at: number) =>
     new Intl.DateTimeFormat(texts.language, { hour: "2-digit", minute: "2-digit" }).format(at);
   const reply = (r: Request, key: string, how: Reply) => {
-    const allowed: Said = {
-      tone: "good",
-      text: t("workbench.approvals.allowed", { app: nameOf(r.app) }),
-    };
-    void act(
+    const what = headline(r, lang);
+    answered.current.add(r.id);
+    const sent = act(
       key,
       `${API}/${encodeURIComponent(how === "kind" ? `${r.id}~kind` : r.id)}`,
       "POST",
       { allow: how !== "deny", ...(typeof how === "number" ? { releaseMinutes: how } : {}) },
       how === "deny"
-        ? { tone: "info", text: t("workbench.approvals.denied") }
+        ? null
         : how === "kind"
           ? { tone: "good", text: w.sameSaid(answer?.sameMinutes ?? 0) }
-          : allowed,
+          : { tone: "good", text: w.done(what) },
     );
+    if (how === "deny")
+      void sent.then((ok) => {
+        if (ok) setDenied({ id: r.id, what, app: nameOf(r.app) });
+      });
   };
   const releaseInWords = (r: Release) =>
     r.sameKind
@@ -267,48 +251,206 @@ export function ApprovalsPage({
         : w.anyChange;
 
   return (
-    <div className="ch-ap">
-      <PageHead
-        title={t("workbench.area.approvals.name")}
-        texts={texts}
-        narrow={narrow}
-        {...(over === undefined ? {} : { over })}
-      >
-        <p>{w.lead}</p>
-      </PageHead>
+    <div className={`ch-ap${narrow && showsOne ? " ch-ap--card" : ""}`}>
+      <div className="ch-ap__title">
+        <PageHead
+          title={t("workbench.area.approvals.name")}
+          texts={texts}
+          narrow={narrow}
+          {...(over === undefined ? {} : { over })}
+        >
+          {!request && <p>{w.lead}</p>}
+        </PageHead>
+      </div>
       {failed && <Notice tone="bad">{t("workbench.approvals.load-failed")}</Notice>}
       {said && (
         <div className="ch-ap__said">
           <Notice tone={said.tone}>{said.text}</Notice>
         </div>
       )}
+      {answer && (
+        <Stopped
+          locks={answer.locks ?? []}
+          stopped={answer.maintenance?.on ?? false}
+          mayEnd={answer.maintenance?.may ?? false}
+          lang={lang}
+          nameOf={nameOf}
+          busy={busy}
+          onUnlock={(which) =>
+            void act(which, `${API}/locks/${encodeURIComponent(which)}`, "DELETE", undefined, {
+              tone: "good",
+              text: w.unlocked,
+            })
+          }
+          onEnd={() =>
+            void act(
+              "end",
+              "/api/maintenance/off",
+              "POST",
+              {},
+              { tone: "good", text: w.stopEnded },
+            ).then(maintenanceChanged)
+          }
+        />
+      )}
 
-      <section aria-labelledby={`${id}-waiting`}>
-        <SectionTitle id={`${id}-waiting`}>{t("workbench.approvals.waiting")}</SectionTitle>
-        {answer?.waiting.length === 0 && (
-          <p className="ch-ap__quiet">{wanted && !said ? w.gone : w.none}</p>
-        )}
-        {answer?.waiting.map((r) => (
-          <RequestCard
-            key={r.id}
-            request={r}
-            texts={texts}
-            lang={lang}
-            app={nameOf(r.app)}
-            now={now}
-            busy={busy}
-            minutes={r.deletes ? [] : answer.releaseMinutes}
-            sameMinutes={r.sameKind ? answer.sameMinutes : 0}
-            others={
-              answer.waiting.filter(
-                (o) => o !== r && o.sameKind && o.sameKind.id === r.sameKind?.id,
-              ).length
-            }
-            onReply={(key, how) => {
-              reply(r, key, how);
-            }}
-          />
-        ))}
+      <section
+        className={`ch-ap__split${showsOne ? " ch-ap__split--one" : ""}`}
+        aria-label={w.lists}
+      >
+        <Tabs
+          id={`${id}-tabs`}
+          label={w.lists}
+          value={tab}
+          onChange={showTab}
+          choices={[
+            {
+              value: "current",
+              label: w.current,
+              ...(waiting.length ? { count: waiting.length } : {}),
+            },
+            { value: "done", label: w.doneTab },
+          ]}
+        />
+        <TabPanel id={`${id}-tabs`} value={tab} className="ch-ap__list">
+          {tab === "current" && answer && !request && <p className="ch-ap__quiet">{w.none}</p>}
+          {tab === "current" && answer && request && (
+            <RequestList
+              waiting={waiting}
+              chosen={request.id}
+              lang={lang}
+              left={(until) => t("workbench.approvals.left", { minutes: minutesLeft(until, now) })}
+              onChoose={(which) => {
+                turn(waiting.findIndex((r) => r.id === which));
+                setOpened(true);
+              }}
+            />
+          )}
+          {tab === "done" && doneFailed && <Notice tone="bad">{w.doneFailed}</Notice>}
+          {tab === "done" && done && (
+            <DoneList
+              done={done}
+              chosen={past?.id}
+              lang={lang}
+              now={now}
+              onChoose={(which) => {
+                setChosenDone(which);
+                setOpened(true);
+              }}
+            />
+          )}
+        </TabPanel>
+        <div className="ch-ap__one">
+          {tab === "done" && past && (
+            <>
+              {past.id === wanted && <Notice tone="info">{w.doneAlready}</Notice>}
+              <DoneCard
+                past={past}
+                lang={lang}
+                app={nameOf(past.app)}
+                onBack={
+                  narrow
+                    ? () => {
+                        setOpened(false);
+                      }
+                    : undefined
+                }
+              />
+            </>
+          )}
+          {tab === "done" && done && opened && !past && <p className="ch-ap__quiet">{w.gone}</p>}
+          {tab === "current" && denied && (
+            <AfterDeny
+              denied={denied}
+              lang={lang}
+              others={waiting.length}
+              mayStopAll={(answer?.maintenance?.may && !answer.maintenance.on) ?? false}
+              busy={busy}
+              onDone={() => {
+                setDenied(null);
+              }}
+              onLock={() =>
+                void act(
+                  "lock",
+                  `${API}/${encodeURIComponent(denied.id)}/lock`,
+                  "POST",
+                  {},
+                  {
+                    tone: "info",
+                    text: w.locked(denied.app),
+                  },
+                ).then((ok) => {
+                  if (ok) setDenied(null);
+                })
+              }
+              onStopAll={() =>
+                void act("stop", "/api/maintenance/on", "POST", { lockNow: true }, null).then(
+                  (ok) => {
+                    if (!ok) return;
+                    setDenied(null);
+                    maintenanceChanged();
+                  },
+                )
+              }
+            />
+          )}
+          {tab === "current" && !denied && request && vanished && (
+            <Notice tone="info">
+              {w.vanished}{" "}
+              <Button
+                kind="link"
+                onClick={() => {
+                  showTab("done");
+                }}
+              >
+                {w.showDone}
+              </Button>
+            </Notice>
+          )}
+          {tab === "current" && !denied && answer && request && (
+            <Pager
+              at={at}
+              count={waiting.length}
+              left={t("workbench.approvals.left", { minutes: minutesLeft(request.until, now) })}
+              lang={lang}
+              onTurn={turn}
+            />
+          )}
+          {tab === "current" && !denied && answer && request && (
+            <RequestCard
+              key={request.id}
+              request={request}
+              texts={texts}
+              lang={lang}
+              app={nameOf(request.app)}
+              busy={busy}
+              waitABit={chosen.id !== "" && (chosen.byItself || chosen.id !== request.id)}
+              minutes={
+                request.deletes || request.reads || request.always ? [] : answer.releaseMinutes
+              }
+              sameMinutes={request.sameKind ? answer.sameMinutes : 0}
+              others={
+                waiting.filter(
+                  (o) => o !== request && o.sameKind && o.sameKind.id === request.sameKind?.id,
+                ).length
+              }
+              onReply={(key, how) => {
+                reply(request, key, how);
+              }}
+              onFile={async (file) => {
+                const url = `${API}/${encodeURIComponent(request.id)}/file?name=${encodeURIComponent(file.name)}`;
+                const { status } = await fetch(url, {
+                  method: "PUT",
+                  credentials: "same-origin",
+                  headers: { "content-type": "application/octet-stream" },
+                  body: file,
+                });
+                await load();
+                return status;
+              }}
+            />
+          )}
+        </div>
       </section>
 
       {answer && answer.releases.length > 0 && (
@@ -321,9 +463,11 @@ export function ApprovalsPage({
                 name={releaseInWords(r)}
                 about={[
                   nameOf(r.app),
+                  ...(r.chat ? [`${w.chat}: ${r.chat}`] : []),
                   ...(r.scope === "custoshome.plan" ? [] : [r.scopeTitle[lang]]),
                   w.until(time(r.until)),
                 ].join(" · ")}
+                below={r.runs && <Runs release={r} runs={r.runs} lang={lang} />}
               >
                 <Button
                   small
@@ -352,15 +496,59 @@ export function ApprovalsPage({
   );
 }
 
-type Reply = "allow" | "deny" | "kind" | number;
+/** Which of the waiting requests this is, with arrows to the others. */
+function Pager({
+  at,
+  count,
+  left,
+  lang,
+  onTurn,
+}: {
+  readonly at: number;
+  readonly count: number;
+  readonly left: string;
+  readonly lang: Lang;
+  readonly onTurn: (to: number) => void;
+}) {
+  const w = WORDS[lang];
+  const arrow = (to: number, label: string, d: string) =>
+    count > 1 && (
+      <button
+        type="button"
+        className="ch-ap__arrow"
+        aria-label={label}
+        disabled={to < 0 || to >= count}
+        onClick={() => {
+          onTurn(to);
+        }}
+      >
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+          <path d={d} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+        </svg>
+      </button>
+    );
+  return (
+    <div className="ch-ap__pager">
+      {arrow(at - 1, w.before, "M15 5l-7 7 7 7")}
+      <div>
+        <h2>{w.at(at + 1, count)}</h2>
+        <p className="ch-ap__quiet">{left}</p>
+      </div>
+      {arrow(at + 1, w.next, "M9 5l7 7-7 7")}
+    </div>
+  );
+}
 
 function Row({
   name,
   about,
+  below,
   children,
 }: {
   readonly name: ReactNode;
   readonly about?: string;
+  /** Under the row, over its whole width. */
+  readonly below?: ReactNode;
   readonly children?: ReactNode;
 }) {
   return (
@@ -370,169 +558,38 @@ function Row({
         {about && <span className="ch-ap__quiet">{about}</span>}
       </span>
       {children}
+      {below}
     </li>
   );
 }
 
-function RequestCard({
-  request,
-  texts,
+/** How often a release let something through, and what. */
+function Runs({
+  release,
+  runs,
   lang,
-  app,
-  now,
-  busy,
-  minutes,
-  sameMinutes,
-  others,
-  onReply,
 }: {
-  readonly request: Request;
-  readonly texts: Texts;
+  readonly release: Release;
+  readonly runs: NonNullable<Release["runs"]>;
   readonly lang: Lang;
-  readonly app: string;
-  readonly now: number;
-  readonly busy: string | null;
-  /** How long the whole system may be released. */
-  readonly minutes: readonly number[];
-  readonly sameMinutes: number;
-  /** Requests of the same kind that wait too. */
-  readonly others: number;
-  readonly onReply: (key: string, how: Reply) => void;
 }) {
-  const t = texts.t;
   const w = WORDS[lang];
-  const id = useId();
   const [open, setOpen] = useState(false);
-  const [whole, setWhole] = useState(false);
-  const [wider, setWider] = useState(false);
-  const system = request.scopeTitle[lang];
-  const choices = request.sameKind?.choices ?? [];
-  const { overview, preview } = request;
-  const long =
-    overview === undefined &&
-    (preview.length > LONG_TEXT || preview.split("\n").length > LONG_LINES);
-  const answerButton = (how: Reply, label: string, more: Record<string, unknown> = {}) => (
-    <Button
-      key={String(how)}
-      {...more}
-      busy={busy === `${request.id}:${String(how)}`}
-      disabled={busy !== null}
-      onClick={() => {
-        onReply(`${request.id}:${String(how)}`, how);
-      }}
-    >
-      {label}
-    </Button>
-  );
+  if (runs.count === 0) return <p className="ch-ap__runs ch-ap__quiet">{w.ranNone}</p>;
   return (
-    <article id={request.id} className="ch-ap__card" aria-labelledby={`${id}-title`}>
-      <p className="ch-ap__where">
-        <span>{w.where(app, system)}</span>
-        <span>{t("workbench.approvals.left", { minutes: minutesLeft(request.until, now) })}</span>
-      </p>
-      <h3 id={`${id}-title`}>{request.title[lang]}</h3>
-      {(request.deletes || choices.length > 0) && (
-        <p className="ch-ap__marks">
-          {request.deletes && !choices.some((c) => DELETES.has(c)) && (
-            <Tag tone="warn">{t("workbench.approvals.deletes")}</Tag>
-          )}
-          {choices.map((c) => (
-            <Tag key={c} {...(DELETES.has(c) ? { tone: "warn" as const } : {})}>
-              {inWords(c, lang)}
-            </Tag>
-          ))}
-        </p>
-      )}
-      <p className={`ch-ap__preview${long && !whole ? " ch-ap__preview--start" : ""}`}>
-        {overview ?? preview}
-      </p>
-      {long && (
-        <Button
-          kind="link"
-          aria-expanded={whole}
-          onClick={() => {
-            setWhole(!whole);
-          }}
-        >
-          {whole ? w.less : w.more}
-        </Button>
-      )}
-      {overview !== undefined && (
-        <Fold
-          label={w.steps}
-          open={whole}
-          onToggle={() => {
-            setWhole(!whole);
-          }}
-        >
-          <p className="ch-ap__preview">{preview}</p>
-        </Fold>
-      )}
+    <div className="ch-ap__runs">
       <Fold
-        label={t("workbench.approvals.input", { app })}
+        label={(release.scope === "custoshome.plan" ? w.calls : w.ran)(runs.count, runs.failed)}
         open={open}
         onToggle={() => {
           setOpen(!open);
         }}
       >
-        <code className="ch-ap__tool">{request.tool}</code>
-        <pre className="ch-ap__input">{request.input}</pre>
+        <RunList runs={runs.latest} lang={lang} named={!release.sameKind} />
+        {runs.count > runs.latest.length && (
+          <p className="ch-ap__quiet">{w.ranNewest(runs.latest.length)}</p>
+        )}
       </Fold>
-      <div className="ch-ap__answers">
-        {answerButton("deny", t("workbench.approvals.deny"))}
-        {answerButton("allow", t("workbench.approvals.allow"), { kind: "primary" })}
-      </div>
-      {sameMinutes > 0 && (
-        <div className="ch-ap__same">
-          {answerButton("kind", w.same(sameMinutes), { "aria-describedby": `${id}-same` })}
-          <p id={`${id}-same`} className="ch-ap__quiet">
-            {w.sameHelp(
-              app,
-              `${system}: ${kindInWords(request.title, choices, lang)}`,
-              request.deletes,
-            )}
-            {others > 0 && ` ${w.sameOthers(others)}`}
-          </p>
-        </div>
-      )}
-      {minutes.length > 0 && (
-        <Fold
-          label={w.wider(system)}
-          open={wider}
-          onToggle={() => {
-            setWider(!wider);
-          }}
-        >
-          <div className="ch-ap__answers">
-            {minutes.map((m) => answerButton(m, w.widerButton(m)))}
-          </div>
-          <p className="ch-ap__quiet">{w.widerHelp(system)}</p>
-        </Fold>
-      )}
-    </article>
-  );
-}
-
-function Fold({
-  label,
-  open,
-  onToggle,
-  children,
-}: {
-  readonly label: string;
-  readonly open: boolean;
-  readonly onToggle: () => void;
-  readonly children: ReactNode;
-}) {
-  const id = useId();
-  return (
-    <div className="ch-ap__fold">
-      <Disclosure shape="row" open={open} onToggle={onToggle} controls={id}>
-        {label}
-      </Disclosure>
-      <div id={id} hidden={!open}>
-        {children}
-      </div>
     </div>
   );
 }

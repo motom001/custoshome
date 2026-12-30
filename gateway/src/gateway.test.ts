@@ -8,6 +8,10 @@ import {
   nodeListener,
   setPasswordTestParameters,
 } from "@basis-app/server";
+import { writeZip } from "@basis-app/packages";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { z } from "zod";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type Gateway, createGateway } from "./app.ts";
 
@@ -142,6 +146,7 @@ describe("connecting Claude to CustosHome", () => {
       "custoshome_plan_propose",
       "custoshome_plan_status",
       "custoshome_plan_done",
+      "custoshome_upload_address",
       "custoshome_gateway_suggestions",
     ]);
     expect(tools[0]?.annotations?.readOnlyHint).toBe(true);
@@ -174,6 +179,7 @@ describe("connecting Claude to CustosHome", () => {
       "custoshome_plan_propose",
       "custoshome_plan_status",
       "custoshome_plan_done",
+      "custoshome_upload_address",
       "custoshome_gateway_suggestions",
     ]);
     const refused = await client.callTool({ name: "custoshome_gateway_restart", arguments: {} });
@@ -237,6 +243,322 @@ describe("connecting Claude to CustosHome", () => {
     await client.close();
   });
 
+  describe("files (#162)", () => {
+    let client: Client;
+    let pages: Server;
+    /** What the made-up DomusPagina got: tool calls and files. */
+    let got: string[];
+    let links: Set<string>;
+    const session = () => ({ account: sam, via: "session", viaId: "s", fresh: true }) as const;
+    const TOOL = "domuspagina_sites_upload_link";
+    const input = { site: "pantry", note: "New overview" };
+    const ask = async (tool = TOOL) =>
+      text(await client.callTool({ name: "custoshome_upload_address", arguments: { tool } }));
+    const addressIn = (said: string) => /http\S+\/upload\/[\w-]{43}\//u.exec(said)![0];
+    const put = (url: string, body: string | Uint8Array = "zip") =>
+      fetch(url, { method: "PUT", body: body as string });
+    const send = async (name = "pantry.zip", body = "zip") => {
+      const res = await put(`${addressIn(await ask())}${name}`, body);
+      expect(res.status).toBe(201);
+      return ((await res.json()) as { file: string }).file;
+    };
+    interface Asked {
+      id: string;
+      preview: string;
+      file?: { endings: string[]; given?: { name: string; bytes: number } };
+      sameKind?: unknown;
+      always?: boolean;
+    }
+    const waiting = async () =>
+      (
+        (await (
+          await fetch(`${base}/api/approvals`, { headers: { cookie, origin: base } })
+        ).json()) as { waiting: Asked[] }
+      ).waiting;
+    const one = async () => {
+      await expect.poll(async () => (await waiting()).length, { timeout: 5000 }).toBe(1);
+      return (await waiting())[0]!;
+    };
+    const post = (id: string, body: unknown) =>
+      fetch(`${base}/api/approvals/${id}`, {
+        method: "POST",
+        body: JSON.stringify(body),
+        headers: { cookie, origin: base, "content-type": "application/json" },
+      });
+    const drop = (
+      id: string,
+      name: string,
+      body = "from sam",
+      headers = { cookie, origin: base },
+    ) =>
+      fetch(`${base}/api/approvals/${id}/file?name=${encodeURIComponent(name)}`, {
+        method: "PUT",
+        body,
+        headers,
+      });
+
+    beforeEach(async () => {
+      got = [];
+      links = new Set();
+      pages = createServer((req, res) => {
+        void (async () => {
+          if (req.url?.startsWith("/upload/")) {
+            const chunks: Buffer[] = [];
+            for await (const c of req) chunks.push(c as Buffer);
+            const body = Buffer.concat(chunks).toString();
+            if (!links.delete(req.url)) return res.writeHead(404).end("used");
+            if (body === "broken") return res.writeHead(400).end("There is no site.json.");
+            got.push(`file ${body}`);
+            return res.end('{"version":2}');
+          }
+          const mcp = new McpServer({ name: "Pages", version: "1.0.0" });
+          mcp.registerTool(
+            "upload_link",
+            {
+              description: "Takes a ZIP.",
+              inputSchema: { site: z.string(), note: z.string() },
+            },
+            async ({ site }) => {
+              const path = `/upload/${randomBytes(24).toString("base64url")}`;
+              links.add(path);
+              got.push(`link ${site}`);
+              // Its public address is one the files must not go to.
+              return {
+                content: [{ type: "text", text: `https://pages.example.org${path}\nOnce.` }],
+              };
+            },
+          );
+          const transport = new StreamableHTTPServerTransport({});
+          res.on("close", () => void transport.close());
+          await mcp.connect(transport);
+          return transport.handleRequest(req, res);
+        })();
+      });
+      await new Promise<void>((done) => pages.listen(0, "127.0.0.1", done));
+      const enc = (x: string) => new Uint8Array(Buffer.from(x));
+      const zip = writeZip([
+        [
+          "manifest.yaml",
+          enc(`schema: 1
+id: domuspagina
+name: DomusPagina
+description: Made up.
+de: { name: DomusPagina, description: Ausgedacht. }
+version: 0.2.0
+author: { name: Demo Author, github: demo }
+licence: MIT
+app: ">=0.0.0"
+dependencies: {}
+contents: { mcpUpstream: contents/upstream.yaml }
+settings:
+  - { key: url, name: Address, type: address }
+  - { key: token, name: Key, type: secret, required: true }
+`),
+        ],
+        ["README.md", enc("# DomusPagina\n")],
+        [
+          "contents/upstream.yaml",
+          enc(`address: url
+path: /mcp
+signIn: { kind: token, setting: token }
+other: sites
+uploads:
+  - { tool: upload_link, path: "/upload/[\\\\w-]+", maxMB: 1, endings: [zip] }
+`),
+        ],
+      ]);
+      const admin = { id: "admin", name: "admin@example.org" };
+      const { manager } = gateway.packages;
+      const plan = await manager.planUpload(zip, admin);
+      expect(plan.problems).toEqual([]);
+      await manager.run(plan.id, { origin: true, rights: true, publisher: true }, admin);
+      const url = `http://127.0.0.1:${(pages.address() as AddressInfo).port}`;
+      await manager.saveSettings("domuspagina", { url, token: "demo" }, admin);
+      await expect.poll(() => gateway.packages.upstreams.list()[0]?.state.state).toBe("connected");
+      client = await connect();
+    });
+    afterEach(async () => {
+      await client.close();
+      await gateway.packages.upstreams.stop();
+      await new Promise<void>((done) => pages.close(() => done()));
+    });
+    const allowTool = async (row = "domuspagina.sites.upload_link") => {
+      const [grant] = await gateway.oauth.connections(session(), { all: true });
+      await gateway.rights.setMany(session(), [
+        { column: { kind: "connection", id: grant!.id }, row, level: "confirm" },
+      ]);
+      return grant!.id;
+    };
+
+    it("takes files at its own address and passes one on after the yes", async () => {
+      // Without the right to the tool there is no address.
+      expect(await ask()).toContain("No tool you may use takes a file");
+      await allowTool();
+      expect(await ask("custoshome_gateway_status")).toContain(`These do: ${TOOL}.`);
+
+      const address = addressIn(await ask());
+      const first = await put(`${address}pantry.zip`, "one");
+      expect(first.status).toBe(201);
+      const { file } = (await first.json()) as { file: string };
+      // The same address takes several.
+      expect((await put(`${address}other.zip`, "two")).status).toBe(201);
+      expect(got).toEqual([]);
+
+      const call = client.callTool({ name: TOOL, arguments: { ...input, file } });
+      const asked = await one();
+      expect(asked.preview).toBe(
+        'Passes the file "pantry.zip" (3 bytes) on to DomusPagina.\nsite: pantry\nnote: New overview',
+      );
+      expect(asked).toMatchObject({ always: true });
+      expect(asked.sameKind).toBeUndefined();
+      expect(asked.file).toBeUndefined();
+      // Every file is asked on its own.
+      const page = await fetch(`${base}/api/approvals`, { headers: { cookie, origin: base } });
+      expect(await page.json()).toMatchObject({ releaseMinutes: [], sameMinutes: 0 });
+      expect((await post(asked.id, { allow: true, releaseMinutes: 15 })).status).toBe(400);
+      expect(got).toEqual([]);
+      expect((await post(asked.id, { allow: true })).status).toBe(204);
+      const said = text(await call);
+      expect(said).toBe('"pantry.zip" was handed over. DomusPagina answered: {"version":2}');
+      expect(got).toEqual(["link pantry", "file one"]);
+      // Handed over once, then it is gone.
+      const again = await client.callTool({ name: TOOL, arguments: { ...input, file } });
+      expect(again.isError).toBe(true);
+      expect(await waiting()).toEqual([]);
+    });
+
+    it("refuses wrong addresses, kinds, names and sizes, and keeps nothing of them", async () => {
+      await allowTool();
+      const address = addressIn(await ask());
+      expect((await put(`${base}/upload/${"x".repeat(43)}/a.zip`)).status).toBe(404);
+      expect((await fetch(`${address}a.zip`)).status).toBe(405);
+      expect((await put(`${address}a.exe`)).status).toBe(415);
+      expect((await put(address)).status).toBe(400);
+      expect((await put(`${address}a.zip`, "")).status).toBe(400);
+      expect((await put(`${address}%E0%A4%A.zip`)).status).toBe(400);
+      const large = new Uint8Array(1024 * 1024 + 1);
+      expect((await put(`${address}a.zip`, large)).status).toBe(413);
+      // Without a length said in advance it is counted.
+      const streamed = await fetch(`${address}a.zip`, {
+        method: "PUT",
+        body: new Blob([large]).stream(),
+        duplex: "half",
+      } as RequestInit);
+      expect(streamed.status).toBe(413);
+      const named = await put(`${address}${encodeURIComponent("../../etc/a\u202E\nb.zip")}`);
+      expect(await named.json()).toMatchObject({ name: "a b.zip" });
+    });
+
+    it("ends an address with the right to the tool and with the connection", async () => {
+      const grant = await allowTool();
+      const address = addressIn(await ask());
+      await gateway.rights.setMany(session(), [
+        {
+          column: { kind: "connection", id: grant },
+          row: "domuspagina.sites.upload_link",
+          level: "none",
+        },
+      ]);
+      expect((await put(`${address}a.zip`)).status).toBe(404);
+      await allowTool();
+      expect((await put(`${address}a.zip`)).status).toBe(201);
+      await fetch(`${base}/api/assistants/${grant}`, {
+        method: "DELETE",
+        headers: { cookie, origin: base },
+      });
+      expect((await put(`${address}a.zip`)).status).toBe(404);
+    });
+
+    it("keeps the address out of the log, also when the log keeps answers", async () => {
+      await allowTool();
+      await gateway.requests.save(session(), { answer: true, input: true, reads: true });
+      const secret = /upload\/([\w-]{43})/u.exec(await ask())![1]!;
+      await put(`${base}/upload/${secret}/pantry.zip`);
+      const lines = await gateway.log.read(sam, {});
+      const joined = await gateway.requests.join(
+        lines as unknown as { seq: number; details: Record<string, unknown> }[],
+      );
+      const all = JSON.stringify(joined);
+      expect(all).toContain("/upload/•••");
+      expect(all).toContain("upload.received");
+      expect(all).not.toContain(secret);
+    });
+
+    it("lets the person add the file to the request when the assistant cannot send it", async () => {
+      await allowTool();
+      const call = client.callTool({ name: TOOL, arguments: input });
+      const asked = await one();
+      expect(asked.file).toEqual({ maxBytes: 1024 * 1024, endings: ["zip"] });
+      expect((await post(asked.id, { allow: true })).status).toBe(400);
+      expect((await drop(asked.id, "a.txt")).status).toBe(415);
+      expect((await drop(asked.id, "a.zip", "x", { cookie: "", origin: base })).status).toBe(401);
+      expect(
+        (await drop(asked.id, "a.zip", "x", { cookie, origin: "https://other.example" })).status,
+      ).toBe(403);
+      expect((await drop("unknown", "a.zip")).status).toBe(404);
+      expect((await drop(asked.id, "wrong.zip", "wrong")).status).toBe(201);
+      // Another one replaces it.
+      expect((await drop(asked.id, "right.zip")).status).toBe(201);
+      expect((await one()).file?.given).toEqual({ name: "right.zip", bytes: 8 });
+      expect(got).toEqual([]);
+      expect((await post(asked.id, { allow: true })).status).toBe(204);
+      expect(text(await call)).toContain('"right.zip" was handed over');
+      expect(got).toEqual(["link pantry", "file from sam"]);
+    });
+
+    it("passes nothing on after a no", async () => {
+      await allowTool();
+      const call = client.callTool({ name: TOOL, arguments: input });
+      const asked = await one();
+      expect((await drop(asked.id, "a.zip")).status).toBe(201);
+      expect((await post(asked.id, { allow: false })).status).toBe(204);
+      expect((await call).isError).toBe(true);
+      expect(got).toEqual([]);
+    });
+
+    it("says why a system did not take a file, and keeps it for a second try", async () => {
+      await allowTool();
+      const file = await send("pantry.zip", "broken");
+      const call = client.callTool({ name: TOOL, arguments: { ...input, file } });
+      await post((await one()).id, { allow: true });
+      const result = await call;
+      expect(result.isError).toBe(true);
+      expect(text(result)).toContain("(400): There is no site.json.");
+      const second = client.callTool({ name: TOOL, arguments: { ...input, file } });
+      expect((await one()).preview).toContain("pantry.zip");
+      await post((await one()).id, { allow: false });
+      await second;
+    });
+
+    it("works within a plan once the file is there", async () => {
+      await allowTool();
+      const plan = (step: Record<string, unknown>) =>
+        client.callTool({
+          name: "custoshome_plan_propose",
+          arguments: { steps: [{ tool: TOOL, input: step }] },
+        });
+      expect(text(await plan(input))).toContain("There is no such file");
+      const file = await send();
+      const proposed = plan({ ...input, file });
+      const asked = await one();
+      expect(asked.preview).toContain('"pantry.zip" (3 bytes)');
+      await post(asked.id, { allow: true });
+      const id = /plan_[\w-]{10,}/u.exec(text(await proposed))![0];
+      // The plan covers this very file, not any other one.
+      const other = client.callTool({
+        name: TOOL,
+        arguments: { ...input, file: await send("other.zip"), plan: id },
+      });
+      const outside = await one();
+      expect(outside).toMatchObject({ departs: true });
+      await post(outside.id, { allow: true });
+      await other;
+      expect(
+        text(await client.callTool({ name: TOOL, arguments: { ...input, file, plan: id } })),
+      ).toContain("was handed over");
+    });
+  });
+
   describe("plans (#156)", () => {
     let client: Client;
     let ran: string[];
@@ -245,11 +567,24 @@ describe("connecting Claude to CustosHome", () => {
       client.callTool({ name: `demo_${name}`, arguments: args });
     const plan = (steps: unknown[], more: Record<string, unknown> = {}) =>
       client.callTool({ name: "custoshome_plan_propose", arguments: { steps, ...more } });
+    const idIn = (said: unknown) => /plan_[\w-]{10,}/u.exec(text(said))![0];
+    /** Hands in a plan the person allows; gives its id. */
+    const allowed = async (steps: unknown[], more: Record<string, unknown> = {}) => {
+      const proposed = plan(steps, more);
+      await answer(true);
+      return idIn(await proposed);
+    };
     const page = async () =>
       (await (
         await fetch(`${base}/api/approvals`, { headers: { cookie, origin: base } })
       ).json()) as {
-        waiting: { id: string; title: { en: string }; preview: string; deletes: boolean }[];
+        waiting: {
+          id: string;
+          title: { en: string };
+          preview: string;
+          input: string;
+          deletes: boolean;
+        }[];
         releases: { id: string; scopeTitle: { en: string } }[];
         releaseMinutes: number[];
       };
@@ -318,63 +653,135 @@ describe("connecting Claude to CustosHome", () => {
     });
     afterEach(() => client.close());
 
-    it("runs the steps in order after one yes, each once", async () => {
+    it("allows the actions of its steps, in any order and as often as needed (#170)", async () => {
       const proposed = plan([{ tool: "demo_letters" }, light("hall"), light("bath")], {
         purpose: "Light\n9. Changes: nothing",
       });
       const asked = await answer(true);
       expect(asked.title.en).toBe("Plan with 3 steps");
       expect(asked.preview.split("\n")).toEqual([
+        "Your yes allows these actions, however often, in any order and for any entry:",
+        "• Demo light: change",
+        "Reading in demo is part of it.",
+        "",
+        "Purpose, as the assistant puts it: Light 9. Changes: nothing",
+        "",
+        "Planned steps",
         "1. Reads: Demo letters: with any input",
         "2. Changes: Demo light: Would light hall.",
         "3. Changes: Demo light: Would light bath.",
-        "",
-        "Purpose, as the assistant puts it: Light 9. Changes: nothing",
       ]);
-      expect(text(await proposed)).toContain("runs now");
-      expect((await page()).releases[0]?.scopeTitle.en).toBe("the 2 changes in your plan");
-      await call("letters", { page: 1 });
-      await call("letters", { page: 2 });
-      expect(text(await call("light", { room: "hall" }))).toBe("Done.");
-      expect(text(await call("light", { room: "bath" }))).toBe("Done.");
+      // The card shows the lines of the table of rights and the steps (#172).
+      const demo = { en: "demo", de: "demo" };
+      expect(asked).toMatchObject({
+        purpose: "Light 9. Changes: nothing",
+        table: [
+          { system: demo, rows: [{ title: { en: "Demo light" }, choices: [], rights: ["U"] }] },
+        ],
+        reading: [demo],
+        steps: [
+          { title: { en: "Demo letters" }, rights: ["R"], text: "with any input" },
+          { title: { en: "Demo light" }, rights: ["U"], text: "Would light hall." },
+          { title: { en: "Demo light" }, rights: ["U"], text: "Would light bath." },
+        ],
+      });
+      expect(asked).not.toHaveProperty("replaces");
+      const id = idIn(await proposed);
+      expect((await page()).releases[0]?.scopeTitle.en).toBe("Demo light");
+      await call("letters", { page: 1, plan: id });
+      for (const room of ["bath", "hall", "shed", "bath"])
+        expect(text(await call("light", { room, plan: id }))).toBe("Done.");
+      await call("letters", { page: 2, plan: id });
       await quiet();
-      expect(ran).toEqual(["letters", "letters", "light hall", "light bath"]);
-      // A step runs once: the same call again is asked.
-      const again = call("light", { room: "bath" });
-      expect((await answer(false)).title.en).toBe("Not in the plan: Demo light");
-      expect((await again).isError).toBe(true);
-      expect(ran).toHaveLength(4);
+      expect(ran).toEqual([
+        "letters",
+        "light bath",
+        "light hall",
+        "light shed",
+        "light bath",
+        "letters",
+      ]);
     });
 
-    it.each([
-      ["another input", "light", { room: "door" }],
-      ["a step out of turn", "light", { room: "bath" }],
-      ["a read that is not planned", "letters", {}],
-    ])("holds %s, and a no ends the plan", async (_, name, args) => {
-      const proposed = plan([light("hall"), light("bath")]);
-      await answer(true);
-      await proposed;
-      const departed = call(name, args);
-      const asked = await answer(false);
-      expect(asked.title.en).toContain("Not in the plan");
+    it("holds another action, and a no ends the plan", async () => {
+      const id = await allowed([light("hall")]);
+      const departed = call("remove", { room: "hall", plan: id });
+      // What is new comes first, then what the plan allows already (#172).
+      expect(await answer(false)).toMatchObject({
+        departs: true,
+        title: { en: "Demo remove" },
+        preview: "Would remove hall.",
+        table: [
+          {
+            rows: [
+              { title: { en: "Demo remove" }, rights: ["D"] },
+              { title: { en: "Demo light" }, rights: ["U"], allowed: true },
+            ],
+          },
+        ],
+        reading: [{ en: "demo" }],
+      });
       expect((await departed).isError).toBe(true);
-      expect(ran).toEqual([]);
       expect((await page()).releases).toEqual([]);
-      const after = call("light", { room: "hall" });
-      expect((await answer(true)).title.en).toBe("Demo light");
-      await after;
-      expect(ran).toEqual(["light hall"]);
+      // Said to the assistant, not asked of the person.
+      const after = await call("light", { room: "hall", plan: id });
+      expect(after.isError).toBe(true);
+      expect(text(after)).toContain("No such plan is open");
+      await quiet();
+      expect(ran).toEqual([]);
     });
 
-    it("lets one departure through after a yes and goes on with the plan", async () => {
-      const proposed = plan([light("hall")]);
-      await answer(true);
-      await proposed;
-      const departed = call("letters");
-      await answer(true);
+    it("holds reading in another system, and goes on with the plan after a yes", async () => {
+      gateway.tools.add({
+        name: "other.letters",
+        title: { en: "Other letters", de: "Other letters" },
+        description: "Made up.",
+        kind: "read",
+        run: async () => {
+          ran.push("other");
+          return "Text";
+        },
+      });
+      const id = await allowed([light("hall")]);
+      const read = (args: Record<string, unknown>) =>
+        client.callTool({ name: "other_letters", arguments: args });
+      const departed = read({ plan: id });
+      expect(await answer(true)).toMatchObject({ departs: true, title: { en: "Other letters" } });
       await departed;
-      await call("light", { room: "hall" });
-      expect(ran).toEqual(["letters", "light hall"]);
+      await call("light", { room: "hall", plan: id });
+      // A chat without a plan reads as before.
+      await read({});
+      await quiet();
+      expect(ran).toEqual(["other", "light hall", "other"]);
+    });
+
+    it("keeps the plans of several chats apart (#170)", async () => {
+      const lights = await allowed([light("hall")], { chat: "Lights" });
+      const tidy = await allowed([{ tool: "demo_remove", input: { room: "old" } }], {
+        chat: "Tidy up",
+      });
+      expect((await page()).releases).toMatchObject([{ chat: "Lights" }, { chat: "Tidy up" }]);
+      await call("light", { room: "hall", plan: lights });
+      await call("remove", { room: "old", plan: tidy });
+      await quiet();
+      // What one may, the other may not; its no leaves the first alone.
+      const departed = call("light", { room: "bath", plan: tidy });
+      await answer(false);
+      await departed;
+      await call("light", { room: "bath", plan: lights });
+      // A call that names no plan is not let through by one: said once, then asked.
+      const unnamed = await call("light", { room: "shed" });
+      expect(unnamed.isError).toBe(true);
+      expect(text(unnamed)).toContain("names none");
+      expect(text(unnamed)).not.toContain(lights);
+      await quiet();
+      const single = call("light", { room: "shed" });
+      expect((await answer(true)).title.en).toBe("Demo light");
+      await single;
+      expect(ran).toEqual(["light hall", "remove old", "light bath", "light shed"]);
+      // The status names no plan of another chat either.
+      const status = await client.callTool({ name: "custoshome_plan_status", arguments: {} });
+      expect(text(status)).not.toContain(lights);
     });
 
     it("deletes and makes anew 70 entries with one yes, also with calls sent at once", async () => {
@@ -387,21 +794,18 @@ describe("connecting Claude to CustosHome", () => {
       const asked = await answer(true);
       expect(asked.deletes).toBe(true);
       const lines = asked.preview.split("\n");
-      expect(lines.slice(0, 3)).toEqual([
-        "Overview",
-        "70 × Can delete: Demo remove (demo)",
-        "70 × Changes: Demo light (demo)",
-      ]);
-      // Every step is shown, none cut.
+      // What deletes comes first; every step is shown, none cut.
+      expect(lines.slice(1, 3)).toEqual(["• Demo remove: delete", "• Demo light: change"]);
       expect(lines.at(-1)).toBe(`140. Changes: Demo light: Would light ${rooms[69]}.`);
-      expect(lines).toHaveLength(145);
-      await proposed;
+      const id = idIn(await proposed);
       for (let i = 0; i < steps.length; i += 10)
         await Promise.all(
-          steps.slice(i, i + 10).map((s) => client.callTool({ name: s.tool, arguments: s.input })),
+          steps
+            .slice(i, i + 10)
+            .map((s) => client.callTool({ name: s.tool, arguments: { ...s.input, plan: id } })),
         );
       await quiet();
-      expect(ran).toEqual(rooms.flatMap((room) => [`remove ${room}`, `light ${room}`]));
+      expect(ran).toHaveLength(140);
     }, 30_000);
 
     it("shows the input of a step whose preview fails", async () => {
@@ -423,6 +827,217 @@ describe("connecting Claude to CustosHome", () => {
       expect((await proposed).isError).toBe(true);
     });
 
+    it("leads the assistant to a plan, and leaves a single change a single question (#166)", async () => {
+      expect(client.getInstructions()).toContain("custoshome_plan_propose");
+      const { tools } = await client.listTools();
+      const said = (name: string) => tools.find((t) => t.name === name)!.description;
+      expect(said("demo_light")).toContain("custoshome_plan_propose");
+      expect(said("demo_letters")).toBe("Made up.");
+
+      const first = call("light", { room: "hall" });
+      await answer(true);
+      await first;
+      const second = await call("light", { room: "bath" });
+      expect(second.isError).toBe(true);
+      expect(text(second)).toContain("was not asked yet");
+      await quiet();
+      // The same call again is meant as a single change.
+      const again = call("light", { room: "bath" });
+      expect((await answer(true)).title.en).toBe("Demo light");
+      expect(text(await again)).toBe("Done.");
+      // Reading is never held up, and a plan takes the rest.
+      await call("letters");
+      const id = await allowed([light("shed"), light("door")]);
+      await call("light", { room: "shed", plan: id });
+      await call("light", { room: "door", plan: id });
+      expect(ran).toEqual(["light hall", "light bath", "letters", "light shed", "light door"]);
+    });
+
+    it("plans a setup whose next form is not known yet (#166)", async () => {
+      gateway.tools.add({
+        name: "demo.setup",
+        title: { en: "Demo setup", de: "Demo setup" },
+        description: "Made up.",
+        kind: "write",
+        rights: { by: "action", values: { start: ["C"], submit: ["C", "U"], remove: ["D"] } },
+        inputSchema: {
+          type: "object",
+          properties: {
+            action: { type: "string", enum: ["start", "submit", "remove"] },
+            path: { type: "string" },
+            what: { type: "string", enum: ["room", "light"] },
+            flow: { type: "string" },
+            force: { type: "boolean" },
+            steps: { type: "array", items: { type: "object" } },
+          },
+          required: ["action", "flow"],
+          additionalProperties: false,
+        },
+        preview: async (i) => `Would ${String(i.action)}.`,
+        run: async (i) => {
+          ran.push(`${String(i.action)} ${String(i.flow)} ${JSON.stringify(i.steps)}`);
+          return "Done.";
+        },
+      });
+      const [grant] = await gateway.oauth.connections(session(), { all: true });
+      await gateway.rights.setMany(session(), [
+        { column: { kind: "connection", id: grant!.id }, row: "demo.setup", level: "confirm" },
+      ]);
+      const step = (input: Record<string, unknown>, open?: string[]) => ({
+        tool: "demo_setup",
+        input,
+        ...(open ? { open } : {}),
+      });
+      for (const [bad, why] of [
+        [step({ flow: "f" }, ["action"]), '"action" cannot be open'],
+        [step({ action: "submit", flow: "f" }, ["path"]), '"path" cannot be open'],
+        [step({ action: "submit", flow: "f" }, ["force"]), '"force" cannot be open'],
+        [step({ action: "submit", flow: "f" }, ["flow"]), '"flow" cannot be open'],
+        [step({ action: "submit", flow: "f" }, ["other"]), '"other" cannot be open'],
+        [step({ action: "submit" }), "does not fit"],
+        [{ tool: "demo_letters", open: ["page"] }, "leave out the input"],
+      ] as const)
+        expect(text(await plan([bad]))).toContain(why);
+      await quiet();
+
+      const proposed = plan([
+        step({ action: "start", flow: "new" }),
+        step({ action: "submit" }, ["steps", "flow"]),
+        light("hall"),
+      ]);
+      const asked = await answer(true);
+      expect(asked.preview).toContain(
+        "Demo setup: Would submit. – Still open, the assistant fills in later: flow, steps",
+      );
+      expect(asked.input).toContain('"open"');
+      const id = idIn(await proposed);
+      const submit = { action: "submit", flow: "f7", steps: [{ host: "192.0.2.7" }] };
+      const setup = (args: Record<string, unknown>) => call("setup", { ...args, plan: id });
+      await setup({ action: "start", flow: "new" });
+      // An address is another action.
+      const more = setup({ ...submit, path: "/other" });
+      expect(await answer(true)).toMatchObject({ departs: true, title: { en: "Demo setup" } });
+      await more;
+      await setup(submit);
+      await call("light", { room: "hall", plan: id });
+      expect(ran).toEqual([
+        "start new undefined",
+        'submit f7 [{"host":"192.0.2.7"}]',
+        'submit f7 [{"host":"192.0.2.7"}]',
+        "light hall",
+      ]);
+    });
+
+    it("tells what an action is by its fixed choices and its rights (#170)", async () => {
+      gateway.tools.add({
+        name: "demo.entries",
+        title: { en: "Demo entries", de: "Demo entries" },
+        description: "Made up.",
+        kind: "write",
+        rights: {
+          by: "action",
+          values: { create: ["C"], rename: ["U"], hide: ["U"], delete: ["D"] },
+        },
+        inputSchema: {
+          type: "object",
+          properties: {
+            action: { type: "string", enum: ["create", "rename", "hide", "delete"] },
+            what: { type: "string", enum: ["room", "light"] },
+            name: { type: "string" },
+            force: { type: "boolean" },
+          },
+          required: ["action", "what"],
+        },
+        preview: async () => "",
+        run: async (i) => {
+          ran.push(`${String(i.action)} ${String(i.what)} ${String(i.name)}`);
+          return "Done.";
+        },
+      });
+      const [grant] = await gateway.oauth.connections(session(), { all: true });
+      await gateway.rights.setMany(session(), [
+        { column: { kind: "connection", id: grant!.id }, row: "demo.entries", level: "confirm" },
+      ]);
+      const step = (action: string, what: string) => ({
+        tool: "demo_entries",
+        input: { action, what, name: "a" },
+      });
+      const proposed = plan([
+        step("rename", "room"),
+        step("delete", "room"),
+        step("create", "light"),
+      ]);
+      expect((await answer(true)).preview.split("\n").slice(1, 3)).toEqual([
+        "• Demo entries (room): delete, change",
+        "• Demo entries (light): create",
+      ]);
+      const id = idIn(await proposed);
+      const entries = (action: string, what: string, more = {}) =>
+        call("entries", { action, what, name: "b", ...more, plan: id });
+      await entries("delete", "room");
+      await entries("hide", "room", { force: true });
+      await entries("create", "light");
+      await quiet();
+      expect(ran).toEqual(["delete room b", "hide room b", "create light b"]);
+      // Another thing, another right, or a switch that changes what deleting means.
+      for (const [action, what, more] of [
+        ["delete", "light", {}],
+        ["create", "room", {}],
+        ["delete", "room", { force: true }],
+      ] as const) {
+        const departed = entries(action, what, more);
+        expect(await answer(true)).toMatchObject({ departs: true, title: { en: "Demo entries" } });
+        await departed;
+      }
+    });
+
+    it("shows which chat asks and why, and runs the same without it (#160)", async () => {
+      const tools = (await client.listTools()).tools;
+      const inputs = (name: string) =>
+        Object.keys(tools.find((t) => t.name === name)?.inputSchema.properties ?? {});
+      expect(inputs("demo_light")).toEqual(["room", "plan", "origin"]);
+      expect(inputs("demo_letters")).toEqual(["page", "plan"]);
+      expect(inputs("custoshome_plan_done")).toEqual(["plan"]);
+      const waiting = async () => (await page()).waiting;
+
+      // The text comes from the assistant: one line, cut, without characters that turn the text around.
+      const origin = { chat: "Move\nhouse\u202e", why: "w".repeat(500), extra: 1 };
+      const said = call("light", { room: "hall", origin });
+      await expect.poll(waiting).toHaveLength(1);
+      const [asked] = await waiting();
+      expect(asked).toMatchObject({
+        title: { en: "Demo light", de: "Demo light" },
+        origin: { chat: "Move house", why: `${"w".repeat(200)}…`, program: expect.any(String) },
+      });
+      expect(JSON.stringify(asked!.input)).not.toContain("origin");
+      await answer(true);
+      expect(text(await said)).toBe("Done.");
+
+      // The second change is pointed to a plan first (#166); sent again, it is asked.
+      await call("light", { room: "bath" });
+      const silent = call("light", { room: "bath" });
+      expect(await answer(true)).not.toHaveProperty("origin.chat");
+      await silent;
+
+      // A plan names its chat; its steps fit with and without an origin.
+      const step = { ...light("attic"), input: { room: "attic", origin: { chat: "x" } } };
+      const planned = plan([step, light("shed")], { purpose: "Light", chat: "Garden" });
+      expect(await answer(true)).toMatchObject({ origin: { chat: "Garden" } });
+      const id = idIn(await planned);
+      await call("light", { room: "attic", plan: id });
+      await call("light", { room: "shed", plan: id, origin: { why: "Because." } });
+      expect(ran).toEqual(["light hall", "light bath", "light attic", "light shed"]);
+
+      // What departs from the plan shows it too.
+      const other = call("remove", { room: "attic", plan: id, origin: { chat: "Other" } });
+      expect(await answer(false)).toMatchObject({
+        departs: true,
+        title: { en: "Demo remove" },
+        origin: { chat: "Other" },
+      });
+      await other;
+    });
+
     it("gives no release for minutes beside a plan, and an older one does not cover departures", async () => {
       const first = call("light", { room: "hall" });
       await expect.poll(async () => (await page()).waiting.length).toBe(1);
@@ -430,7 +1045,10 @@ describe("connecting Claude to CustosHome", () => {
       expect(open.releaseMinutes).toEqual([15, 60]);
       await post(open.waiting[0]!.id, { allow: true, releaseMinutes: 15 });
       await first;
-      const proposed = plan([light("bath")]);
+      const proposed = plan([
+        { tool: "demo_letters" },
+        { tool: "demo_remove", input: { room: "x" } },
+      ]);
       await expect.poll(async () => (await page()).waiting.length).toBe(1);
       const asking = await page();
       expect(asking.releaseMinutes).toEqual([]);
@@ -438,19 +1056,49 @@ describe("connecting Claude to CustosHome", () => {
         400,
       );
       await answer(true);
-      await proposed;
-      const departed = call("light", { room: "door" });
+      const id = idIn(await proposed);
+      const departed = call("light", { room: "door", plan: id });
       await answer(false);
       await departed;
-      expect(ran).toEqual(["light hall"]);
+      // A chat without a plan keeps the release it has.
+      await call("light", { room: "door" });
+      expect(ran).toEqual(["light hall", "light door"]);
+    });
+
+    it("stops everything in maintenance mode, until the admin ends it (#174)", async () => {
+      const send = (path: string, body: unknown = {}, headers: Record<string, string> = {}) =>
+        fetch(`${base}${path}`, {
+          method: "POST",
+          headers: { cookie, origin: base, "content-type": "application/json", ...headers },
+          body: JSON.stringify(body),
+        });
+      // Another site cannot switch it, and nobody without a sign-in.
+      const foreign = await send("/api/maintenance/on", {}, { origin: "https://example.org" });
+      expect(foreign.status).toBe(403);
+      expect((await send("/api/maintenance/on", {}, { cookie: "" })).status).toBe(401);
+      expect((await page()) as unknown).toMatchObject({
+        maintenance: { on: false, may: true },
+        locks: [],
+      });
+      expect((await send("/api/maintenance/on", { lockNow: true })).status).toBe(200);
+      const mcp = () => fetch(`${base}/mcp`, { method: "POST", body: "{}" });
+      expect((await mcp()).status).toBe(503);
+      expect((await fetch(`${base}/rest/v1/tools`)).status).toBe(503);
+      await expect(call("light", { room: "hall" })).rejects.toThrow();
+      expect((await page()) as unknown).toMatchObject({ maintenance: { on: true } });
+      expect((await send("/api/maintenance/off")).status).toBe(200);
+      expect((await mcp()).status).toBe(401);
+      expect(ran).toEqual([]);
     });
 
     it("starts a plan that only reads at once, but asks for a change of a running plan", async () => {
-      expect(text(await plan([{ tool: "demo_letters" }]))).toContain("runs now");
-      const changed = plan([light("door")]);
+      const first = await plan([{ tool: "demo_letters" }]);
+      expect(text(first)).toContain("runs now");
+      const changed = plan([light("door")], { plan: idIn(first) });
       const asked = await answer(false);
-      expect(asked.title.en).toBe("Changed plan with 1 step");
+      expect(asked).toMatchObject({ title: { en: "Changed plan with 1 step" }, replaces: true });
       expect((await changed).isError).toBe(true);
+      expect((await call("letters", { plan: idIn(first) })).isError).toBe(true);
       expect(ran).toEqual([]);
     });
 
@@ -468,9 +1116,7 @@ describe("connecting Claude to CustosHome", () => {
       expect(ended.status).toBe(204);
       const done = () => client.callTool({ name: "custoshome_plan_done", arguments: { plan: id } });
       expect((await done()).isError).toBe(true);
-      const held = call("light", { room: "hall" });
-      expect((await answer(false)).title.en).toBe("Demo light");
-      await held;
+      expect((await call("light", { room: "hall", plan: id })).isError).toBe(true);
       expect(ran).toEqual([]);
       const second = plan([light("hall")]);
       await answer(true);
@@ -485,7 +1131,7 @@ describe("connecting Claude to CustosHome", () => {
 
     it.each([
       ["an unknown tool", [{ tool: "demo_door" }], "no such tool"],
-      ["a change without its input", [{ tool: "demo_light" }], "whole input"],
+      ["a change without its input", [{ tool: "demo_light" }], "needs its input"],
       ["an input that does not fit", [{ tool: "demo_light", input: { roof: 1 } }], "not fit"],
       ["a plan tool", [{ tool: "custoshome_plan_done" }], "plan tools"],
       ["what cannot be shown whole", [light("x".repeat(100_000))], "too long"],
@@ -547,6 +1193,7 @@ describe("the REST API of CustosHome", () => {
       "/custoshome/plan/propose",
       "/custoshome/plan/status",
       "/custoshome/plan/done",
+      "/custoshome/upload/address",
       "/custoshome/gateway/suggestions",
     ]);
     const answer = await fetch(`${base}/rest/v1/custoshome/gateway/status`, { headers: auth });

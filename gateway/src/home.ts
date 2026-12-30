@@ -8,6 +8,7 @@
 import type { ContentKind, PackageRef } from "@basis-app/packages";
 import {
   instancePath,
+  mcpNameOf,
   type McpTool,
   type McpToolContext,
   type McpToolResult,
@@ -231,7 +232,14 @@ export class Home {
         calls.push(
           (async () => {
             // Only what the caller may read, by the rules of each connection (ADR 0003, decision 3).
-            if (!may || (await may(path)) !== "allow") return { source };
+            const decision = may ? await may(path) : "deny";
+            if (decision === "deny") return { source };
+            // One question cannot stand for several systems: the assistant asks this one by its own tool (#168).
+            if (decision === "confirm")
+              return {
+                source,
+                failed: `the person is asked before it is read, call ${mcpNameOf(tool)} for it`,
+              };
             try {
               const answer = await this.within(
                 tool.run(c ? { ...input, instance: c.id } : { ...input }, {

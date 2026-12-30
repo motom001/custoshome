@@ -14,7 +14,9 @@
  *   - a restore in the Workbench does not bring the data back after CustosHome started again,
  *   - an open page does not show a new approval in the menu and the tab title (#154),
  *   - the page "Approvals" (#149) is missing in the Workbench or on its own,
- *   - on a phone, something on it sticks out or overlaps, or "all of this kind" does not reach the server (#158),
+ *   - on a phone, a waiting plan does not fit the screen (#172), something on it sticks out or overlaps, or "all of this kind" does not reach the server (#158),
+ *   - a release (#164) does not list what ran through it,
+ *   - a request that waits for a file (#162) can be allowed without it,
  *   - an open page does not say that CustosHome is away, or that a newer version runs after it is back,
  *   - "My account" does not stand in the three columns (groups, items, the chosen item),
  *   - Enter in a field does not send its form (setup, password, sign-in).
@@ -222,12 +224,135 @@ async function approvalsOnPhone(from: Page) {
     askedAt: now,
     until: now + 9 * 60_000,
     sameKind: { id: "k", choices: ["delete", "area"] },
+    table: [{ system, rows: [{ title: entries, choices: ["area"], rights: ["D"] }] }],
+    hint: {
+      why: "denied",
+      allowed: 4,
+      denied: 1,
+      latest: [
+        {
+          id: "h1",
+          tool: "home_assistant.setup.change",
+          title: entries,
+          preview: dark ? "Löscht den Bereich „Flur“." : "Deletes the area “Hall”.",
+          outcome: "denied",
+          at: now - 80 * 60_000,
+        },
+      ],
+    },
+    origin: {
+      chat: dark ? "Wohnung umräumen" : "Rearrange the flat",
+      why: dark
+        ? "Du möchtest leere Bereiche in Home Assistant loswerden."
+        : "You want to get rid of empty areas in Home Assistant.",
+      program: "Claude-User",
+    },
   });
+  const planFrame = (
+    dark
+      ? [
+          "Dein Ja erlaubt diese Aktionen, egal wie oft, in welcher Reihenfolge und für welche Einträge:",
+          "• Viele Einträge auf einmal einrichten (area): löschen, ändern",
+          "• Integrationen einrichten: anlegen, ändern",
+          "Lesen in Home Assistant gehört dazu.",
+        ]
+      : [
+          "Your yes allows these actions, however often, in any order and for any entry:",
+          "• Set up many entries at once (area): delete, change",
+          "• Set up integrations: create, change",
+          "Reading in Home Assistant is part of it.",
+        ]
+  ).join("\n");
+  const step = (right: string, title: { en: string; de: string }, en: string, de: string) => ({
+    title,
+    system,
+    rights: [right],
+    text: dark ? de : en,
+  });
+  const planSteps = [
+    step(
+      "R",
+      { en: "List devices", de: "Geräte auflisten" },
+      "with any input",
+      "mit beliebiger Eingabe",
+    ),
+    step("C", entries, "Creates the area “Bath upstairs”.", "Legt den Bereich „Bad oben“ an."),
+    step("U", entries, "Moves the ceiling lamp there.", "Verschiebt die Deckenlampe dorthin."),
+    step("U", entries, "Moves the radiator there.", "Verschiebt den Heizkörper dorthin."),
+    step("D", entries, "Deletes the area “Old bath”.", "Löscht den Bereich „Bad alt“."),
+    step("U", entries, "Moves the reading lamp.", "Verschiebt die Leselampe."),
+    {
+      ...step(
+        "X",
+        { en: "Switch a device", de: "Gerät schalten" },
+        "Turns the reading lamp on.",
+        "Schaltet die Leselampe ein.",
+      ),
+      system: { en: "Homey", de: "Homey" },
+    },
+  ];
+  let locks: { id: string; app: string; since: number }[] = [];
+  const card = (id: string) => page.locator(`[id="${id}"].ch-ap__card`);
+  /** Turns the pages to a request. */
+  const turnTo = async (id: string) => {
+    const [before, next] = [0, 1].map((i) => page.locator(".ch-ap__arrow").nth(i));
+    while (await before!.isEnabled()) await before!.click();
+    while (!(await card(id).count()) && (await next!.isEnabled())) await next!.click();
+    await card(id).waitFor({ timeout: 5000 });
+  };
   await page.route("**/api/approvals", (route) =>
     route.fulfill({
       json: {
         waiting: [
+          {
+            ...deletes("plan", ""),
+            tool: "custoshome.plan.propose",
+            title: { en: "Plan with 7 steps", de: "Plan mit 7 Schritten" },
+            scope: "custoshome",
+            overview: planFrame,
+            preview: planFrame,
+            sameKind: undefined,
+            purpose: dark ? "Bad und Schlafzimmer neu ordnen" : "Rearrange bathroom and bedroom",
+            table: [
+              {
+                system,
+                rows: [
+                  { title: entries, choices: ["area"], rights: ["C", "D"] },
+                  { title: entries, choices: ["device"], rights: ["U"] },
+                ],
+              },
+              {
+                system: { en: "Homey", de: "Homey" },
+                rows: [
+                  {
+                    title: { en: "Switch a device", de: "Gerät schalten" },
+                    choices: [],
+                    rights: ["X"],
+                  },
+                ],
+              },
+            ],
+            reading: [system, { en: "Homey", de: "Homey" }],
+            steps: planSteps,
+          },
           deletes("a", dark ? "Gästezimmer" : "Guest room"),
+          {
+            ...deletes("departs", ""),
+            preview: dark ? "Löscht das Etikett „Bad“." : "Deletes the label “Bath”.",
+            sameKind: undefined,
+            departs: true,
+            reading: [system],
+            table: [
+              {
+                system,
+                rows: [
+                  { title: entries, choices: ["label"], rights: ["D"] },
+                  { title: entries, choices: ["area"], rights: ["C", "D"], allowed: true },
+                  { title: entries, choices: ["device"], rights: ["U"], allowed: true },
+                ],
+              },
+            ],
+          },
           {
             ...deletes("b", ""),
             tool: "docker.containers.restart",
@@ -240,10 +365,69 @@ async function approvalsOnPhone(from: Page) {
             ).join("\n"),
             deletes: false,
             sameKind: { id: "r", choices: [] },
+            table: [
+              {
+                system: { en: "Docker", de: "Docker" },
+                rows: [
+                  {
+                    title: { en: "Restart a container", de: "Container neu starten" },
+                    choices: [],
+                    rights: ["X"],
+                  },
+                ],
+              },
+            ],
+            hint: { why: "no-chat", allowed: 0, denied: 0, latest: [] },
+            // Only the program: this assistant said nothing about itself. As long as it may get.
+            origin: { program: "demo-client/1.0-".padEnd(120, "x") },
           },
           deletes("c", dark ? "Abstellraum" : "Storage room"),
+          ...[undefined, { name: "pantry.zip", bytes: 1_250_000 }].map((given, i) => ({
+            ...deletes(`file${String(i)}`, ""),
+            tool: "domuspagina.sites.upload_link",
+            title: { en: "DomusPagina: Hand over a file", de: "DomusPagina: Datei übergeben" },
+            scope: "domuspagina",
+            scopeTitle: { en: "DomusPagina", de: "DomusPagina" },
+            preview: dark
+              ? "Gibt eine Datei an DomusPagina weiter, die du selbst dazulegst.\nsite: pantry\nnote: Neue Übersicht"
+              : "Passes a file on to DomusPagina that you add yourself.\nsite: pantry\nnote: New overview",
+            input: JSON.stringify({ site: "pantry", note: "Demo" }, null, 2),
+            deletes: false,
+            sameKind: undefined,
+            table: [
+              {
+                system: { en: "DomusPagina", de: "DomusPagina" },
+                rows: [
+                  {
+                    title: { en: "Hand over a file", de: "Datei übergeben" },
+                    choices: [],
+                    rights: ["U"],
+                  },
+                ],
+              },
+            ],
+            always: true,
+            file: { maxBytes: 50 * 1024 * 1024, endings: ["zip"], ...(given ? { given } : {}) },
+            hint: { why: i ? "known" : "first", allowed: i ? 4 : 0, denied: 0, latest: [] },
+            origin: {
+              chat: (dark ? ["Vorratsliste", "Garten"] : ["Pantry list", "Garden"])[i],
+              program: "Claude-User",
+            },
+          })),
         ],
         releases: [
+          {
+            id: "plan_1",
+            app: "Claude",
+            scope: "custoshome.plan",
+            scopeTitle: {
+              en: "Set up many entries at once (area), Set up integrations",
+              de: "Viele Einträge auf einmal einrichten (area), Integrationen einrichten",
+            },
+            chat: dark ? "Wohnung umräumen" : "Rearrange the flat",
+            since: now,
+            until: now + 14 * 60_000,
+          },
           {
             id: "kind_1",
             app: "Claude",
@@ -252,6 +436,29 @@ async function approvalsOnPhone(from: Page) {
             since: now,
             until: now + 12 * 60_000,
             sameKind: { title: entries, choices: ["create", "area"] },
+            runs: {
+              count: 3,
+              failed: 1,
+              latest: (dark
+                ? ["Wintergarten", "Waschküche", "Hobbyraum"]
+                : ["Conservatory", "Laundry", "Hobby room"]
+              ).map((room, i) => ({
+                id: `run${String(i)}`,
+                at: now - i * 60_000,
+                title: entries,
+                choices: ["create", "area"],
+                input: `items: [{"name":"${room}"}]`,
+                answer:
+                  i === 1
+                    ? dark
+                      ? "Diesen Bereich gibt es schon."
+                      : "This area exists already."
+                    : dark
+                      ? `Bereich „${room}“ angelegt.`
+                      : `Created the area “${room}”.`,
+                failed: i === 1,
+              })),
+            },
           },
           {
             id: "r2",
@@ -260,10 +467,13 @@ async function approvalsOnPhone(from: Page) {
             scopeTitle: { en: "Docker", de: "Docker" },
             since: now,
             until: now + 50 * 60_000,
+            runs: { count: 0, failed: 0, latest: [] },
           },
         ],
         releaseMinutes: [15, 60],
         sameMinutes: 15,
+        locks,
+        maintenance: { on: false, may: true },
         localOnly: false,
       },
     }),
@@ -289,11 +499,115 @@ async function approvalsOnPhone(from: Page) {
     asked.push(route.request().url());
     return route.fulfill({ status: 204 });
   });
+  const iPhone =
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Mobile/15E148 Safari/604.1";
+  const windows = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0.0.0 Safari/537.36";
+  const flat = dark ? "Wohnung umräumen" : "Rearrange the flat";
+  const past = (id: string, minutesAgo: number, more: Record<string, unknown>) => {
+    const {
+      input: _input,
+      askedAt: _askedAt,
+      sameKind: _kind,
+      origin: _origin,
+      hint: _hint,
+      ...base
+    } = deletes(id, "");
+    return { ...base, chat: flat, outcome: "allowed", at: now - minutesAgo * 60_000, ...more };
+  };
+  const ran = (i: number, right: string, room: string, more = {}) => ({
+    id: `ran${String(i)}`,
+    at: now - (30 + i) * 60_000,
+    title: entries,
+    choices: [right === "U" ? "device" : "area"],
+    rights: [right],
+    input: `items: [{"name":"${room}"}]`,
+    answer: "",
+    failed: false,
+    ...more,
+  });
+  await page.route("**/api/approvals/done", (route) =>
+    route.fulfill({
+      json: {
+        done: [
+          past("d1", 29, {
+            tool: "custoshome.plan.propose",
+            title: { en: "Plan with 3 steps", de: "Plan mit 3 Schritten" },
+            purpose: dark ? "Flur aufräumen" : "Tidy up the hall",
+            device: iPhone,
+            plan: "plan_0",
+            table: [
+              {
+                system,
+                rows: [
+                  { title: entries, choices: ["area"], rights: ["D"] },
+                  { title: entries, choices: ["device"], rights: ["U"] },
+                ],
+              },
+            ],
+            runs: {
+              count: 3,
+              failed: 0,
+              latest: [
+                ran(0, "D", dark ? "Abstellraum alt" : "Old storage", { extra: true }),
+                ran(1, "D", dark ? "Flur alt" : "Old hall"),
+                ran(2, "U", dark ? "Flurlampe" : "Hall lamp"),
+              ],
+            },
+          }),
+          past("d2", 80, {
+            preview: dark ? "Löscht den Bereich „Flur“." : "Deletes the area “Hall”.",
+            outcome: "denied",
+            device: windows,
+          }),
+          past("d3", 100, {
+            deletes: false,
+            preview: dark ? "Legt den Bereich „Diele“ an." : "Creates the area “Entrance”.",
+            device: iPhone,
+            how: { minutes: 15, kind: true },
+            runs: { count: 0, failed: 0, latest: [] },
+          }),
+          past("d4", 60 * 26, {
+            tool: "docker.containers.restart",
+            preview: "demo-photos: restart",
+            deletes: false,
+            outcome: "expired",
+            at: undefined,
+            until: now - 26 * 60 * 60_000,
+            chat: undefined,
+          }),
+        ],
+      },
+    }),
+  );
+  const theme = dark ? "dark" : "light";
+  // Several wait: the list by chat comes first, then one request after the other (#173).
   await page.goto(`${BASE}/approvals`);
+  await page.waitForSelector(".ch-ap__item", { timeout: 15_000 });
+  await check(page, "approvals-list", { appBar: true });
+  await page.locator(".ch-ap [role=tab]").nth(1).click();
+  await page.waitForSelector(".ch-ap__item--done", { timeout: 5000 });
+  await check(page, "approvals-done", { appBar: true });
+  await page.locator(".ch-ap__item--done").first().click();
+  await page.waitForSelector(".ch-ap__did", { timeout: 5000 });
+  await check(page, "approvals-done-plan", { appBar: true });
+  // The notification of a request that was answered elsewhere leads to it.
+  await page.goto(`${BASE}/approvals#d2`);
+  await page.reload();
+  await page
+    .waitForSelector(".ch-ap__card--done", { timeout: 5000 })
+    .catch(() => problems.push("approvals: a notification does not lead to an answered request"));
+  await page.goto(`${BASE}/approvals#plan`);
+  await page.reload();
   await page.waitForSelector(".ch-ap__card", { timeout: 15_000 });
   await page.waitForSelector(".ch-ap__rows", { timeout: 15_000 });
-  for (const width of [375, 320]) {
+  await page.locator(".ch-ap__runs .ba-disclosure").click();
+  if ((await page.locator(".ch-ap__runs li:visible").count()) !== 3)
+    problems.push("approvals: a release does not list what ran through it (#164)");
+  for (const [id, width] of ["plan", "a", "departs", "b", "file0"].flatMap((id) =>
+    [375, 320].map((width) => [id, width] as const),
+  )) {
     await page.setViewportSize({ width, height: 812 });
+    await turnTo(id);
     const wrong = await page.evaluate(() => {
       const out: string[] = [];
       const name = (el: Element) => (el.textContent ?? "").trim().slice(0, 40);
@@ -314,6 +628,9 @@ async function approvalsOnPhone(from: Page) {
         if (box.height > 72) out.push(`"${name(el)}" is ${String(Math.round(box.height))} px high`);
         for (const other of boxes) {
           if (other === el || el.contains(other) || other.contains(el)) continue;
+          // The answers stay in view above the rest of the card.
+          const sticky = ".ch-ap__answers--main";
+          if ((el.closest(sticky) === null) !== (other.closest(sticky) === null)) continue;
           const o = other.getBoundingClientRect();
           if (
             o.left < box.right - 1 &&
@@ -328,10 +645,29 @@ async function approvalsOnPhone(from: Page) {
         out.push("the page is wider than the screen");
       return out;
     });
-    for (const w of wrong) problems.push(`approvals on a phone, ${String(width)} px: ${w}`);
+    for (const w of wrong) problems.push(`approvals on a phone, ${id}, ${String(width)} px: ${w}`);
   }
   await page.setViewportSize({ width: 375, height: 812 });
   await check(page, "approvals-phone", { appBar: true });
+  const look = async (id: string, name: string) => {
+    await turnTo(id);
+    await page.screenshot({ path: join(OUT, `approvals-${name}-${dark ? "dark" : "light"}.png`) });
+  };
+  await look("plan", "plan");
+  const fits = await page.evaluate(() => {
+    // All that the yes is about; what unfolds may stand below, as other fonts need more room.
+    const last = document.querySelector(".ch-ap__deletes")!.getBoundingClientRect();
+    return (
+      last.bottom <= document.querySelector(".ch-ap__answers--main")!.getBoundingClientRect().top
+    );
+  });
+  if (!fits) problems.push("approvals on a phone: a waiting plan does not fit the screen (#172)");
+  await card("plan").locator(".ch-ap__folds .ba-disclosure").nth(1).click();
+  await card("plan").screenshot({
+    path: join(OUT, `approvals-plan-steps-${dark ? "dark" : "light"}.png`),
+  });
+  await look("a", "one");
+  await look("departs", "departs");
   await page.locator(".ch-alone").evaluate((el) => {
     el.scrollTop = el.scrollHeight;
   });
@@ -340,6 +676,74 @@ async function approvalsOnPhone(from: Page) {
   await page.goto(`${BASE}/workbench/approvals`);
   await page.waitForSelector(".ch-ap__card", { timeout: 15_000 });
   await check(page, "approvals-waiting", { appBar: true });
+  await page.setViewportSize({ width: 1500, height: 900 });
+  await page.screenshot({ path: join(OUT, `approvals-wide-${theme}.png`) });
+  await page.locator(".ch-ap [role=tab]").nth(1).click();
+  await page.waitForSelector(".ch-ap__did", { timeout: 5000 });
+  await page.screenshot({ path: join(OUT, `approvals-wide-done-${theme}.png`) });
+  await page.locator(".ch-ap [role=tab]").first().click();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.locator(".ch-ap__runs .ba-disclosure").click();
+  await page
+    .locator(".ch-ap > section:has(.ch-ap__runs)")
+    .screenshot({ path: join(OUT, `approvals-runs-${dark ? "dark" : "light"}.png`) });
+  // A file dropped anywhere on the card goes to the server.
+  const sent: string[] = [];
+  await page.route("**/api/approvals/*/file?*", (route) => {
+    sent.push(`${route.request().method()} ${new URL(route.request().url()).search}`);
+    return route.fulfill({ status: 201, json: {} });
+  });
+  await turnTo("file0");
+  await page.locator("#file0 h3").evaluate((el) => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File(["zip"], "neue Übersicht.zip"));
+    for (const type of ["dragover", "drop"])
+      el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+  });
+  await page
+    .waitForFunction(() => !document.querySelector(".ch-ap__file--over"))
+    .then(() => page.waitForTimeout(300));
+  if (sent.join() !== `PUT ?name=${encodeURIComponent("neue Übersicht.zip")}`)
+    problems.push(`approvals: a dropped file did not reach the server (${sent.join()})`);
+  for (const i of [0, 1]) {
+    const id = `file${String(i)}`;
+    await turnTo(id);
+    await card(id).screenshot({
+      path: join(OUT, `approvals-file-${String(i)}-${dark ? "dark" : "light"}.png`),
+    });
+    const allow = card(id).locator(".ch-ap__answers--main .ba-button").nth(1);
+    if ((await allow.isDisabled()) !== (i === 0))
+      problems.push("approvals: a request can be allowed without its file, or not with it");
+  }
+  // After a no the page asks whether that is enough (#174).
+  await page.route("**/api/approvals/*/lock", (route) => {
+    asked.push(route.request().url());
+    locks = [{ id: "l1", app: "Claude", since: now }];
+    return route.fulfill({ status: 204 });
+  });
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE}/approvals#a`);
+  await page.reload();
+  await card("a").waitFor({ timeout: 15_000 });
+  const deny = async () => {
+    await page.locator(".ch-ap__answers--main .ba-button").first().click();
+    await page.waitForSelector(".ch-ap__option", { timeout: 5000 });
+  };
+  await deny();
+  await check(page, "approvals-denied", { appBar: true });
+  await page.locator(".ch-ap__option--bad").click();
+  await check(page, "approvals-stop-all", { appBar: true });
+  await page.locator(".ch-ap__answers--main .ba-button").first().click();
+  await page.locator(".ch-ap__option--warn").click();
+  await page.waitForSelector(".ch-ap__stopped", { timeout: 5000 });
+  await check(page, "approvals-locked", { appBar: true });
+  if (!asked.some((url) => url.endsWith("/a/lock")))
+    problems.push("approvals: locking the access did not reach the server");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`${BASE}/workbench/approvals`);
+  await page.waitForSelector(".ch-ap__card", { timeout: 15_000 });
+  await turnTo("a");
+  await card("a").locator(".ch-ap__folds .ba-disclosure").nth(1).click();
   await page.locator(".ch-ap__same .ba-button").first().click();
   await page.waitForSelector(".ch-ap__said", { timeout: 5000 });
   if (!asked.some((url) => decodeURIComponent(url).endsWith("/a~kind")))
@@ -463,9 +867,12 @@ try {
     for (const [name, path] of [
       ["approvals", "/workbench/approvals"],
       ["approvals-alone", "/approvals"],
+      ["maintenance", "/workbench/maintenance-mode"],
     ] as const) {
       await p.goto(BASE + path);
-      await p.waitForSelector(".ch-ap", { timeout: 15_000 });
+      await p.waitForSelector(name === "maintenance" ? ".ba-maintenance section" : ".ch-ap", {
+        timeout: 15_000,
+      });
       await check(p, name, { appBar: true });
     }
     await approvalsOnPhone(p);
@@ -577,6 +984,28 @@ try {
     if (await p.locator(".ba-connection-bar").count())
       problems.push("new version: the bar still shows after reloading the page");
   }
+
+  // Maintenance mode as it is (#174), last, since it ends every other session: the bar on every page, and the way back under Approvals.
+  await dark.goto(`${BASE}/approvals`);
+  const status = await dark.evaluate(
+    async () =>
+      (
+        await fetch("/api/maintenance/on", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ lockNow: true }),
+        })
+      ).status,
+  );
+  await dark.reload();
+  await dark
+    .waitForSelector(".ba-maintenance-bar", { timeout: 10_000 })
+    .catch(() => problems.push(`maintenance: no page shows that it is on (${String(status)})`));
+  await check(dark, "approvals-maintenance", { appBar: true });
+  await dark.locator(".ch-ap__alarm--bad .ba-button").click();
+  await dark
+    .waitForSelector(".ba-maintenance-bar", { state: "detached", timeout: 10_000 })
+    .catch(() => problems.push("maintenance: it does not end under Approvals"));
 } catch (e) {
   problems.push(`The walk stopped: ${e instanceof Error ? e.message : String(e)}`);
 } finally {

@@ -27,6 +27,7 @@
  * - `encryption`: the key's state, the emergency sheet with key and emergency code, and what is sealed (#142).
  * - `calls`: every call of a tool, like the network panel of a browser (basis-app #322): who called which tool on which
  *   connection, how it ended, how long it took, and the package's requests to the device, summed per host and status.
+ * - `maintenance-mode`: stops every AI assistant and API key and signs everyone else out (#174); only for admins.
  * - `versions`: the running version, whether a newer one is on its channel, basis-app, libraries and packages.
  *
  * `help` is the page of the manual (motom001/custoshome-website, `MANUAL_URL`) that the "?" after the area's title opens.
@@ -85,6 +86,7 @@ export const AREAS = [
   { path: "backup", group: "data", sensitive: true, help: "backup/" },
   { path: "encryption", group: "data", sensitive: true, help: "backup/#emergency-sheet" },
   { path: "calls", group: "maintenance", middle: true },
+  { path: "maintenance-mode", group: "maintenance", sensitive: true },
   { path: "versions", group: "maintenance", counter: "versions", help: "versions/" },
 ] as const;
 /** Beside the overview: findings still to set up (counter `found`), for those who may manage packages. */

@@ -18,6 +18,7 @@ import {
   type WebPush,
   type RequestLog,
   Forbidden,
+  Refused,
   accountRoutes,
   approvalRoutes,
   assistantsRoutes,
@@ -44,6 +45,7 @@ import {
   registryLatestVersion,
   rule,
 } from "@basis-app/workbench/server";
+import type { CustosMaintenance } from "./maintenance.ts";
 import type { PlanApprovals } from "./plans.ts";
 import { SAME_MINUTES } from "./same-kind.ts";
 import {
@@ -57,6 +59,7 @@ import {
 } from "./areas.ts";
 import type { Safekeeping } from "./backup.ts";
 import type { Discovery } from "./discovery.ts";
+import { UploadRefused } from "./uploads.ts";
 import type { Upstreams } from "./upstream.ts";
 import { COMMIT, IMAGE, NAME, VERSION } from "./version.ts";
 
@@ -97,6 +100,8 @@ export function workbenchRoutes(options: {
   apiKeys?: ApiKeys;
   /** Backup, restore, the key and the emergency code (#142). */
   safekeeping?: Safekeeping;
+  /** Maintenance mode (#174). */
+  maintenance: CustosMaintenance;
   /** Folder of the built page (`gateway/web/dist`); without it only the JSON routes answer. */
   site?: string;
   /** For tests: where the newest version comes from; by default the image registry, only in the image. */
@@ -339,7 +344,9 @@ export function workbenchRoutes(options: {
     if (path === "/api/status" && request.method === "GET")
       return Response.json(
         {
-          state: "running",
+          // For the bar of maintenance mode (#174); the version only below.
+          ...options.maintenance.maintenance.status(),
+          version: undefined,
           ...((await sessionOf(sessions, request, info)) ? { version: VERSION } : {}),
         },
         { headers: { "cache-control": "no-store" } },
@@ -348,7 +355,12 @@ export function workbenchRoutes(options: {
     if (path === "/api/me" && request.method === "GET") {
       const account = (await actorOf(request))?.account;
       return account
-        ? Response.json({ id: account.id, name: account.name, email: account.email })
+        ? Response.json({
+            id: account.id,
+            name: account.name,
+            email: account.email,
+            admin: options.maintenance.maintenance.isAdmin(account),
+          })
         : Response.json({ error: "signed-out" }, { status: 401 });
     }
     // My own account (`/api/account`): every person signed in, not only admins of an area. Everyone's accounts
@@ -359,6 +371,53 @@ export function workbenchRoutes(options: {
       path !== "/api/account/second-factor/requirement";
     const own = accountApi && mine ? await accountApi(request) : undefined;
     if (own) return own;
+    const kept = await options.maintenance.api(request, info);
+    if (kept) return kept;
+    // Stops the assistant a request came from, or lets it go on (#174).
+    const [, denied] = /^\/api\/approvals\/([^/]+)\/lock$/u.exec(path) ?? [];
+    const [, lock] = /^\/api\/approvals\/locks\/([^/]+)$/u.exec(path) ?? [];
+    if ((denied && request.method === "POST") || (lock && request.method === "DELETE")) {
+      const actor = await actorOf(request);
+      if (!actor?.account || actor.via !== "session")
+        return Response.json({ error: "signed-out" }, { status: 401 });
+      try {
+        await (denied
+          ? options.approvals.lockAccess(actor, denied)
+          : options.approvals.unlockAccess(actor, lock!));
+        return new Response(null, { status: 204 });
+      } catch (error) {
+        if (!(error instanceof Refused)) throw error;
+        const status = { forbidden: 403, "not-found": 404 }[error.code as string] ?? 400;
+        return Response.json({ code: error.code }, { status });
+      }
+    }
+    // What was answered or has run out (#173); who may not ask gets the refusal of the approvals below.
+    if (path === "/api/approvals/done" && request.method === "GET") {
+      const actor = await actorOf(request);
+      if (actor?.account && actor.via === "session" && !actor.signedInBy)
+        return Response.json(
+          { done: await options.approvals.done(actor) },
+          { headers: { "cache-control": "no-store" } },
+        );
+    }
+    // The person drops a file into a request that waits for one (#162).
+    const [, waiting] = /^\/api\/approvals\/([^/]+)\/file$/u.exec(path) ?? [];
+    if (waiting && request.method === "PUT") {
+      const actor = await actorOf(request);
+      if (!actor?.account || actor.via !== "session")
+        return Response.json({ error: "signed-out" }, { status: 401 });
+      try {
+        const name = new URL(request.url).searchParams.get("name") ?? "";
+        const file = await options.approvals.addFile(actor, waiting, name, request);
+        return Response.json({ name: file.name, bytes: file.bytes }, { status: 201 });
+      } catch (error) {
+        if (error instanceof UploadRefused)
+          return Response.json({ code: "file" }, { status: error.status });
+        if (!(error instanceof Refused)) throw error;
+        const status = { forbidden: 403, "not-found": 404 }[error.code as string] ?? 400;
+        return Response.json({ code: error.code }, { status });
+      }
+    }
     const asked = await approvalsApi(request);
     if (asked) {
       // While a plan waits or runs, the page offers no release for minutes (#156), also none by kind (#158).
@@ -372,6 +431,12 @@ export function workbenchRoutes(options: {
           ...body,
           sameMinutes: single ? 0 : SAME_MINUTES,
           ...(single ? { releaseMinutes: [] } : {}),
+          locks: await options.approvals.lockedAccess(actor),
+          maintenance: {
+            on: options.maintenance.maintenance.active,
+            // Only an admin may stop everything.
+            may: options.maintenance.maintenance.isAdmin(actor.account),
+          },
         },
         { headers: asked.headers },
       );
