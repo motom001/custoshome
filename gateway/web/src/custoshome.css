@@ -316,6 +316,27 @@ body {
   overflow: hidden;
   mask-image: linear-gradient(#000 65%, transparent);
 }
+.ch-ap__file {
+  padding: 14px;
+  border: 2px dashed var(--ba-line);
+  border-radius: var(--ba-radius);
+}
+.ch-ap__file--over {
+  border-color: var(--ba-accent);
+}
+.ch-ap__file > * {
+  margin: 0;
+}
+.ch-ap__file > * + * {
+  margin-top: 8px;
+}
+.ch-ap__file .ba-button {
+  display: inline-flex;
+  align-items: center;
+}
+.ch-ap__file bdi {
+  overflow-wrap: anywhere;
+}
 .ch-ap .ch-ap__fold .ba-disclosure {
   padding-inline: 0;
   font-size: 0.875rem;

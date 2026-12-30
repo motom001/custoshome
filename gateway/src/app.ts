@@ -1,10 +1,11 @@
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { suggestionsTool } from "./suggestions.ts";
 import {
   Accounts,
   ApiKeys,
   AuditLog,
-  RequestLog,
+  type RequestLog,
   McpTools,
   type Handler,
   OAuthServer,
@@ -46,6 +47,7 @@ import { createPackages, type LocalServices } from "./packages.ts";
 import { LOGO_SVG } from "./logo.ts";
 import { toolsWithOrigin, withProgram } from "./origin.ts";
 import { PlanApprovals, PlanConfirmations, Plans, planTools } from "./plans.ts";
+import { UPLOAD_BASE, UploadRequestLog, Uploads, uploadTool } from "./uploads.ts";
 import { NAME, VERSION } from "./version.ts";
 import { workbenchRoutes } from "./workbench.ts";
 
@@ -178,10 +180,18 @@ export function createGateway(options: {
       { name: "custoshome", title: { en: "CustosHome", de: "CustosHome" } },
       { name: "custoshome.gateway", title: { en: "Gateway", de: "Gateway" } },
       { name: "custoshome.plan", title: { en: "Plans", de: "Pläne" } },
+      { name: "custoshome.upload", title: { en: "Files", de: "Dateien" } },
     ],
   });
   // What the call log keeps besides the line of who called what (basis-app #338): set under Workbench → Calls.
-  const requests = new RequestLog(store, log, clock);
+  const requests = new UploadRequestLog(store, log, clock);
+  // Files an AI assistant hands over: an address of CustosHome, and the file waits here for the yes (#162).
+  const uploads = new Uploads({
+    log,
+    clock,
+    ...(data ? { dir: join(data.dir, "incoming") } : {}),
+  });
+  accounts.onAccessEnded(async (id) => uploads.endAccount(id));
   // CustosHome itself asks the person before an AI assistant changes something (#149): the call waits until they
   // answered in the browser, told by a notification on their devices. The assistant gets no code to confirm with.
   const push = new WebPush({ settings: store.settings, key, subject: issuer, clock });
@@ -190,6 +200,7 @@ export function createGateway(options: {
   const approvals = new PlanApprovals(
     { store, log, clock, push, url: `${new URL(issuer).origin}${APPROVALS_BASE}` },
     plans,
+    uploads,
   );
   accounts.onAccessEnded((id) => approvals.endAccount(id));
   accounts.onAccessEnded((id) => push.endAccount(id));
@@ -201,6 +212,7 @@ export function createGateway(options: {
     requests,
     approvals,
     plans,
+    uploads,
   });
 
   const tools = new McpTools(rights, [
@@ -236,6 +248,16 @@ export function createGateway(options: {
 
   confirmations.tools = tools;
   for (const tool of planTools(plans)) tools.add(tool);
+  tools.add(
+    uploadTool(uploads, {
+      issuer: new URL(issuer).origin,
+      approvalsUrl: approvals.url,
+      tools: () => tools,
+      connected: async (actor) =>
+        (await store.accounts.get(actor.account!.id))?.locked === false &&
+        (await store.oauth.getGrant(actor.viaId ?? "")) !== null,
+    }),
+  );
 
   // Each package brings the tools of one system; they join the list above while the server runs.
   const packages = createPackages({
@@ -245,6 +267,7 @@ export function createGateway(options: {
     ...(encryption ? { secrets: encryption.secrets(PACKAGE_SECRETS) } : {}),
     tools,
     rights,
+    uploads,
     blobs: options.blobs ?? memoryBlobs(),
     ...(options.local ? { local: options.local } : {}),
     ...(options.logger ? { logger: options.logger } : {}),
@@ -376,7 +399,8 @@ export function createGateway(options: {
     handler: (safekeeping?.whileSwapping ?? ((handler: Handler) => handler))(
       chain(
         ...(safekeeping ? [safekeeping.gate] : []),
-        webAccessGuard(webAccess, { open: [...OUTSIDE_PATHS, "/rest"] }),
+        webAccessGuard(webAccess, { open: [...OUTSIDE_PATHS, "/rest", UPLOAD_BASE] }),
+        uploads.handler,
         webApp,
         oauthRoutes(oauth),
         mcp,

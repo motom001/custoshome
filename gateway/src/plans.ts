@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   APPROVAL_MS,
   type Actor,
@@ -26,14 +25,19 @@ import {
   type Kind,
   KindReleases,
   SAME_MINUTES,
+  type WantedFile,
   type Waiting,
   forPage,
   kindIdOf,
   kindOf,
+  titleWithFile,
   titleWithKind,
   titleWithOrigin,
+  wantedFileOf,
 } from "./same-kind.ts";
 import { CHAT_INPUT, type Origin, oneLine, originOf, saidWith, withoutOrigin } from "./origin.ts";
+import { hashOf } from "./input-hash.ts";
+import { ADDRESS_TOOL, FILE_INPUT, type HeldFile, type Uploads } from "./uploads.ts";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/validators/ajv";
 
 /**
@@ -84,6 +88,10 @@ const ENDED = "plan.ended";
 /** The whole text of a plan that waits; the approvals of basis-app keep at most 4000 characters. */
 const SHOWN = "plan.shown";
 const KIND_SUFFIX = "~kind";
+/** An assistant can only name a file that is there. */
+const NO_FILE =
+  `There is no such file, or it was removed after its time. Send it to an address from ${ADDRESS_TOOL.replaceAll(".", "_")} ` +
+  `for this tool and name its id as "${FILE_INPUT}".`;
 /** What was handed in, so that the assistant can go on waiting without sending a long plan again. */
 const WAITING = "plan.waiting";
 
@@ -114,21 +122,6 @@ interface CheckedStep extends PlanStep {
 
 /** The plan cannot be handed in like this; the text tells the assistant why. */
 class PlanProblem extends Error {}
-
-const sorted = (value: unknown): unknown =>
-  Array.isArray(value)
-    ? value.map(sorted)
-    : value && typeof value === "object"
-      ? Object.fromEntries(
-          Object.entries(value)
-            .sort(([a], [b]) => (a < b ? -1 : 1))
-            .map(([k, v]) => [k, sorted(v)]),
-        )
-      : value;
-const hashOf = (input: unknown) =>
-  createHash("sha256")
-    .update(JSON.stringify(sorted(input ?? {})))
-    .digest("hex");
 
 const germanFor = (actor: Actor) => actor.account?.locale?.startsWith("de") === true;
 
@@ -340,12 +333,17 @@ export class PlanApprovals extends Approvals {
   /** Where a call says it comes from, by the object of its input (#160). */
   private readonly origins = new WeakMap<object, Origin>();
 
+  /** Calls that hand a file over, by the object of their input; null: the file is there. */
+  private readonly files = new WeakMap<object, WantedFile | null>();
+
+  private readonly uploads: Uploads | undefined;
   private readonly plans: Plans;
   private readonly byKind: KindReleases;
   private readonly audit: AuditLog;
 
-  constructor(options: ApprovalsOptions, plans: Plans) {
+  constructor(options: ApprovalsOptions, plans: Plans, uploads?: Uploads) {
     super(options);
+    this.uploads = uploads;
     this.plans = plans;
     this.byKind = new KindReleases(options.store, options.clock);
     this.audit = options.log;
@@ -353,6 +351,11 @@ export class PlanApprovals extends Approvals {
 
   hasKind(args: object, kind: Kind): void {
     this.kinds.set(args, kind);
+  }
+
+  /** A call that hands a file over: asked every time, and without a file only the person can add it (#162). */
+  handsOver(args: object, wants: WantedFile | null): void {
+    this.files.set(args, wants);
   }
 
   comesFrom(args: object, origin: Origin): void {
@@ -367,23 +370,29 @@ export class PlanApprovals extends Approvals {
     this.departing.add(args);
   }
 
-  /** While a plan is open, a release does not cover what departs from it. */
+  /** While a plan is open, a release does not cover what departs from it. It never covers handing over a file. */
   override async released(actor: Actor, tool: string, needs: readonly Right[]): Promise<boolean> {
+    if (this.uploads?.takes(tool)) return false;
     return !(await this.plans.open(actor)) && (await super.released(actor, tool, needs));
   }
 
   override async hold(given: Parameters<Approvals["hold"]>[0]): ReturnType<Approvals["hold"]> {
     const args = given.args as object;
     const origin = this.origins.get(args);
-    const input = origin
-      ? {
-          ...given,
-          ask: async () => {
-            const shown = await given.ask();
-            return { ...shown, title: titleWithOrigin(shown.title, origin) };
-          },
-        }
-      : given;
+    const wants = this.files.get(args);
+    const input =
+      origin || wants !== undefined
+        ? {
+            ...given,
+            ask: async () => {
+              const shown = await given.ask();
+              let { title } = shown;
+              if (origin) title = titleWithOrigin(title, origin);
+              if (wants !== undefined) title = titleWithFile(title, wants);
+              return { ...shown, title };
+            },
+          }
+        : given;
     if (this.planned.has(args))
       return {
         outcome: "allowed",
@@ -437,8 +446,22 @@ export class PlanApprovals extends Approvals {
     const out = [];
     for (const w of await super.waiting(actor)) {
       const code = w.tool === PROPOSE ? CODE.exec(w.preview)?.[1] : undefined;
-      if (w.tool !== PROPOSE) out.push(forPage(w));
-      else {
+      if (w.tool !== PROPOSE) {
+        const wants = wantedFileOf(w);
+        const file = wants && this.uploads?.addedTo(wants.call);
+        out.push({
+          ...forPage(w),
+          ...(wants
+            ? {
+                file: {
+                  maxBytes: wants.maxBytes,
+                  endings: wants.endings,
+                  ...(file ? { given: { name: file.name, bytes: file.bytes } } : {}),
+                },
+              }
+            : {}),
+        });
+      } else {
         const shown = code ? await this.plans.shown(actor, code) : null;
         // Nobody should allow what they cannot read.
         const lost = germanFor(actor)
@@ -451,13 +474,13 @@ export class PlanApprovals extends Approvals {
   }
 
   /**
-   * Whether this person answers one by one now: a plan waits or runs. A release for minutes would open more than the
-   * plan, so there is none meanwhile.
+   * Whether this person answers one by one now: a plan waits or runs, or a file waits. A release for minutes would open
+   * more than the plan, and would let a waiting file of the same system through with it, so there is none meanwhile.
    */
   async single(actor: Actor): Promise<boolean> {
     return (
       (await this.plans.ofPerson(actor.account!.id)).length > 0 ||
-      (await this.waiting(actor)).some((w) => w.tool === PROPOSE)
+      (await this.waiting(actor)).some((w) => w.tool === PROPOSE || w.always)
     );
   }
 
@@ -471,8 +494,15 @@ export class PlanApprovals extends Approvals {
       if (!input.allow || input.releaseMinutes !== undefined) throw new Refused("invalid");
       return this.allowKind(actor, id.slice(0, -KIND_SUFFIX.length));
     }
+    const wanted = (await super.waiting(actor)).find((w) => w.id === id);
+    const wants = wanted && wantedFileOf(wanted);
+    if (input.allow && wants !== undefined) {
+      // Each file is asked on its own, and one that is not there cannot be passed on.
+      if (input.releaseMinutes !== undefined) throw new Refused("invalid");
+      if (wants && !this.uploads?.addedTo(wants.call)) throw new Refused("invalid");
+    }
     if (input.allow) {
-      const asked = (await super.waiting(actor)).find((w) => w.id === id);
+      const asked = wanted;
       const code = asked?.tool === PROPOSE ? CODE.exec(asked.preview)?.[1] : undefined;
       if (asked?.tool === PROPOSE && !(code && (await this.plans.shown(actor, code))))
         throw new Refused("invalid");
@@ -480,7 +510,17 @@ export class PlanApprovals extends Approvals {
     // `single` also checks that the person themselves answers.
     if (input.allow && input.releaseMinutes !== undefined && (await this.single(actor)))
       throw new Refused("invalid");
-    return super.answer(actor, id, input);
+    await super.answer(actor, id, input);
+    if (!input.allow && wants) this.uploads?.remove(wants.call);
+  }
+
+  /** The person drops the file into a request that waits for one. */
+  async addFile(actor: Actor, id: string, name: string, request: Request): Promise<HeldFile> {
+    const asked = (await super.waiting(actor)).find((w) => w.id === id); // Only the person themselves.
+    if (!asked) throw new Refused("not-found");
+    const wants = wantedFileOf(asked);
+    if (!wants || !this.uploads) throw new Refused("invalid");
+    return this.uploads.add(wants.call, asked.tool, name, request, actor);
   }
 
   private async allowKind(actor: Actor, id: string): Promise<void> {
@@ -573,6 +613,7 @@ export class PlanConfirmations extends Confirmations {
   private readonly asks: PlanApprovals;
   private readonly plans: Plans;
   private readonly may: Rights;
+  private readonly uploads: Uploads | undefined;
   private readonly ajv = new AjvJsonSchemaValidator();
   /** Set once the list of tools exists; it needs the rights first. */
   tools: McpTools | undefined;
@@ -585,11 +626,13 @@ export class PlanConfirmations extends Confirmations {
     requests: RequestLog;
     approvals: PlanApprovals;
     plans: Plans;
+    uploads?: Uploads;
   }) {
     const { store, log, clock, rights, requests, approvals } = options;
     super(store, log, clock, rights, requests, approvals);
     this.asks = approvals;
     this.plans = options.plans;
+    this.uploads = options.uploads;
     this.may = rights;
   }
 
@@ -611,9 +654,32 @@ export class PlanConfirmations extends Confirmations {
       if (waits) return this.propose(call, waits, through);
     }
     if (PLAN_TOOLS.has(tool)) return super.run(call);
+    const takes = this.uploads?.takes(tool);
+    if (takes) {
+      if (args[FILE_INPUT] === undefined)
+        this.asks.handsOver(args, {
+          call: this.uploads!.callKey(actor, tool, args),
+          maxBytes: takes.maxBytes,
+          endings: takes.endings,
+        });
+      else {
+        // Before the person is asked, and before a step of a plan is used up.
+        if (!this.uploads!.file(actor, tool, args[FILE_INPUT])) {
+          await this.note(
+            actor,
+            tool,
+            "failed",
+            { ...input.summary, reason: "file" },
+            { kind: "write", input: args },
+          );
+          return { status: "done", result: { text: NO_FILE, failed: true } as R };
+        }
+        this.asks.handsOver(args, null);
+      }
+    }
     const plan = await this.plans.open(actor);
     if (!plan) {
-      if (input.kind === "write" && decision === "confirm") {
+      if (input.kind === "write" && decision === "confirm" && !takes) {
         const kind = source && kindOf(source, tool, args, await this.may.neededBy(tool, args));
         if (kind) this.asks.hasKind(args, kind);
       }
@@ -817,6 +883,8 @@ export class PlanConfirmations extends Confirmations {
         })) === "deny"
       )
         throw wrong("not allowed. An admin can give this right.");
+      if (given && this.uploads?.takes(tool) && !this.uploads.file(actor, tool, given[FILE_INPUT]))
+        throw wrong(NO_FILE);
       steps.push({
         tool,
         title: source.title,

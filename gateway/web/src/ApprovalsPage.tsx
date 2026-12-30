@@ -3,7 +3,16 @@
  * runs without asking for now, and the notifications of this device. A page of its own instead of the one of
  * `@basis-app/workbench`, because only CustosHome knows kinds of changes and plans; it talks to the same routes.
  */
-import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  type DragEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Button, Disclosure, Notice, SectionTitle, Tag } from "@basis-app/ui";
 import {
   type ActiveRelease,
@@ -21,6 +30,14 @@ interface Request extends WaitingApproval {
   readonly overview?: string;
   readonly sameKind?: { readonly id: string; readonly choices: readonly string[] };
   /** What the assistant says about itself; nobody checked it. */
+  /** This request waits for a file the person adds (#162); `given`: the one they added. */
+  readonly file?: {
+    readonly maxBytes: number;
+    readonly endings: readonly string[];
+    readonly given?: { readonly name: string; readonly bytes: number };
+  };
+  /** Asked every time: no release covers it. */
+  readonly always?: true;
   readonly origin?: { readonly chat?: string; readonly why?: string; readonly program?: string };
 }
 interface Release extends ActiveRelease {
@@ -84,6 +101,16 @@ const WORDS = {
     turnOn: "Switch on",
     turnOff: "Switch off",
     since: (date: string) => `since ${date}`,
+    fileMissing: (app: string) =>
+      `${app} could not send the file itself. Drop it here or choose it; then you can allow this.`,
+    fileChoose: "Choose a file",
+    fileOther: "Choose another file",
+    fileSending: "Uploading …",
+    fileKinds: (kinds: string, size: string) => `${kinds ? `${kinds}, at` : "At"} most ${size}`,
+    fileTooLarge: (size: string) => `This file is too large. At most ${size} is possible.`,
+    fileWrongKind: (kinds: string) => `This file does not fit. Only ${kinds} is possible.`,
+    fileFull: "Too many files are waiting already. Answer the other requests first.",
+    fileFailed: "The file did not arrive. Please try again.",
   },
   de: {
     lead: "Es passiert nichts, bis du es zulässt.",
@@ -120,6 +147,17 @@ const WORDS = {
     turnOn: "Einschalten",
     turnOff: "Ausschalten",
     since: (date: string) => `seit ${date}`,
+    fileMissing: (app: string) =>
+      `${app} konnte die Datei nicht selbst schicken. Zieh sie hier hinein oder wähl sie aus, dann kannst du zulassen.`,
+    fileChoose: "Datei auswählen",
+    fileOther: "Andere Datei auswählen",
+    fileSending: "Wird hochgeladen …",
+    fileKinds: (kinds: string, size: string) =>
+      `${kinds ? `${kinds}, höchstens` : "Höchstens"} ${size}`,
+    fileTooLarge: (size: string) => `Diese Datei ist zu groß. Möglich sind höchstens ${size}.`,
+    fileWrongKind: (kinds: string) => `Diese Datei passt nicht. Möglich ist nur ${kinds}.`,
+    fileFull: "Es warten schon zu viele Dateien. Beantworte zuerst die anderen Anfragen.",
+    fileFailed: "Die Datei ist nicht angekommen. Bitte versuch es noch einmal.",
   },
 };
 
@@ -148,6 +186,13 @@ const inWords = (choice: string, lang: Lang) =>
   (Object.hasOwn(CHOICES, choice) ? CHOICES[choice] : undefined)?.[lang] ??
   (/^[a-z]+(_[a-z]+)+$/u.test(choice) ? choice.replaceAll("_", " ") : choice);
 const DELETES = new Set(["delete", "remove", "DELETE"]);
+
+/** `1.2 MB`, `1,2 MB`. */
+const sizeInWords = (bytes: number, lang: Lang) => {
+  const mb = bytes / 1024 / 1024;
+  const n = new Intl.NumberFormat(lang, { maximumFractionDigits: mb >= 1 ? 1 : 0 });
+  return mb >= 1 ? `${n.format(mb)} MB` : `${n.format(Math.max(1, bytes / 1024))} KB`;
+};
 
 /** "Set up many entries at once (Delete, Areas)". */
 const kindInWords = (title: Title, choices: readonly string[], lang: Lang) =>
@@ -312,7 +357,7 @@ export function ApprovalsPage({
             app={nameOf(r.app)}
             now={now}
             busy={busy}
-            minutes={r.deletes ? [] : answer.releaseMinutes}
+            minutes={r.deletes || r.always ? [] : answer.releaseMinutes}
             sameMinutes={r.sameKind ? answer.sameMinutes : 0}
             others={
               answer.waiting.filter(
@@ -321,6 +366,17 @@ export function ApprovalsPage({
             }
             onReply={(key, how) => {
               reply(r, key, how);
+            }}
+            onFile={async (file) => {
+              const url = `${API}/${encodeURIComponent(r.id)}/file?name=${encodeURIComponent(file.name)}`;
+              const { status } = await fetch(url, {
+                method: "PUT",
+                credentials: "same-origin",
+                headers: { "content-type": "application/octet-stream" },
+                body: file,
+              });
+              await load();
+              return status;
             }}
           />
         ))}
@@ -400,6 +456,7 @@ function RequestCard({
   sameMinutes,
   others,
   onReply,
+  onFile,
 }: {
   readonly request: Request;
   readonly texts: Texts;
@@ -413,6 +470,8 @@ function RequestCard({
   /** Requests of the same kind that wait too. */
   readonly others: number;
   readonly onReply: (key: string, how: Reply) => void;
+  /** Sends the file for this request; the answer is the HTTP status. */
+  readonly onFile: (file: File) => Promise<number>;
 }) {
   const t = texts.t;
   const w = WORDS[lang];
@@ -422,16 +481,44 @@ function RequestCard({
   const [wider, setWider] = useState(false);
   const system = request.scopeTitle[lang];
   const choices = request.sameKind?.choices ?? [];
-  const { overview, preview, origin } = request;
+  const { overview, preview, origin, file } = request;
+  const [sending, setSending] = useState(false);
+  const [over, setOver] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const kinds = file?.endings.map((e) => `.${e}`).join(", ") ?? "";
+  const most = file ? sizeInWords(file.maxBytes, lang) : "";
+  const sendFile = async (chosen: File | undefined) => {
+    if (!file || !chosen || sending || busy !== null) return;
+    const fits =
+      file.endings.length === 0 ||
+      file.endings.some((e) => chosen.name.toLowerCase().endsWith(`.${e}`));
+    if (!fits || chosen.size > file.maxBytes) {
+      setProblem(fits ? w.fileTooLarge(most) : w.fileWrongKind(kinds));
+      return;
+    }
+    setProblem(null);
+    setSending(true);
+    try {
+      const status = await onFile(chosen);
+      if (status === 413) setProblem(w.fileTooLarge(most));
+      else if (status === 429) setProblem(w.fileFull);
+      else if (status !== 201) setProblem(w.fileFailed);
+    } catch {
+      setProblem(w.fileFailed);
+    } finally {
+      setSending(false);
+    }
+  };
   const long =
     overview === undefined &&
     (preview.length > LONG_TEXT || preview.split("\n").length > LONG_LINES);
   const answerButton = (how: Reply, label: string, more: Record<string, unknown> = {}) => (
     <Button
       key={String(how)}
-      {...more}
       busy={busy === `${request.id}:${String(how)}`}
       disabled={busy !== null}
+      {...more}
       onClick={() => {
         onReply(`${request.id}:${String(how)}`, how);
       }}
@@ -440,7 +527,26 @@ function RequestCard({
     </Button>
   );
   return (
-    <article id={request.id} className="ch-ap__card" aria-labelledby={`${id}-title`}>
+    <article
+      id={request.id}
+      className="ch-ap__card"
+      aria-labelledby={`${id}-title`}
+      {...(file && {
+        // The whole card takes the file, so that one dropped beside the field does not open in the browser.
+        onDragOver: (e: DragEvent) => {
+          e.preventDefault();
+          setOver(true);
+        },
+        onDragLeave: (e: DragEvent) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false);
+        },
+        onDrop: (e: DragEvent) => {
+          e.preventDefault();
+          setOver(false);
+          void sendFile(e.dataTransfer.files[0]);
+        },
+      })}
+    >
       <p className="ch-ap__where">
         <span>{w.where(app, system)}</span>
         <span>{t("workbench.approvals.left", { minutes: minutesLeft(request.until, now) })}</span>
@@ -500,6 +606,40 @@ function RequestCard({
           <p className="ch-ap__preview">{preview}</p>
         </Fold>
       )}
+      {file && (
+        <div className={`ch-ap__file${over ? " ch-ap__file--over" : ""}`}>
+          {file.given ? (
+            <p>
+              <strong>
+                <bdi>{file.given.name}</bdi>
+              </strong>{" "}
+              <span className="ch-ap__quiet">{sizeInWords(file.given.bytes, lang)}</span>
+            </p>
+          ) : (
+            <p>{w.fileMissing(app)}</p>
+          )}
+          <input
+            ref={picker}
+            type="file"
+            hidden
+            {...(kinds ? { accept: kinds } : {})}
+            onChange={(e) => {
+              void sendFile(e.currentTarget.files?.[0]);
+              e.currentTarget.value = "";
+            }}
+          />
+          <Button
+            small
+            busy={sending}
+            disabled={sending || busy !== null}
+            onClick={() => picker.current?.click()}
+          >
+            {sending ? w.fileSending : file.given ? w.fileOther : w.fileChoose}
+          </Button>
+          <p className="ch-ap__quiet">{w.fileKinds(kinds, most)}</p>
+          {problem && <Notice tone="bad">{problem}</Notice>}
+        </div>
+      )}
       <Fold
         label={t("workbench.approvals.input", { app })}
         open={open}
@@ -512,7 +652,10 @@ function RequestCard({
       </Fold>
       <div className="ch-ap__answers">
         {answerButton("deny", t("workbench.approvals.deny"))}
-        {answerButton("allow", t("workbench.approvals.allow"), { kind: "primary" })}
+        {answerButton("allow", t("workbench.approvals.allow"), {
+          kind: "primary",
+          ...(file && (sending || !file.given) ? { disabled: true } : {}),
+        })}
       </div>
       {sameMinutes > 0 && (
         <div className="ch-ap__same">

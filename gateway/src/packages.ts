@@ -26,6 +26,7 @@ import {
 } from "@basis-app/server";
 import { Discovery, finderTools } from "./discovery.ts";
 import { HOME_KIND, Home } from "./home.ts";
+import type { Uploads } from "./uploads.ts";
 import { Upstreams } from "./upstream.ts";
 import { NETWORK_RIGHT_TEXTS, NETWORK_RIGHTS, networkApi } from "./network/api.ts";
 import { listOf, ownRanges } from "./network/fence.ts";
@@ -161,6 +162,8 @@ export function createPackages(options: {
   blobs: Blobs;
   /** Services inside this container that packages reach without an address in their settings (#32). */
   local?: LocalServices;
+  /** Files AI assistants hand over to pass-through packages (#162). */
+  uploads?: Uploads;
   logger?: Logger;
   /** For tests: the fetch of the MCP client towards upstream servers. */
   fetch?: typeof fetch;
@@ -294,6 +297,7 @@ export function createPackages(options: {
     manager,
     tools: options.tools,
     logger,
+    ...(options.uploads ? { uploads: options.uploads } : {}),
     ...(options.fetch ? { fetch: options.fetch } : {}),
   });
   discovery = new Discovery({

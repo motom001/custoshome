@@ -61,6 +61,11 @@ What an AI assistant may change only after asking waits until you say yes yourse
 
 **Who asks.** Below the connection, which CustosHome checked, a request shows what the assistant says about itself: its chat or topic, why it wants this, and the program (user agent) the call came with. The assistant is asked for chat and reason, not forced; without them the request says "not given". Nobody checks these words, and they can be made up: take them as help to place a request, never as proof. A release always covers the whole connection, so all its chats.
 
+**Files.** An assistant can hand a file to a system, for example the ZIP of a page to DomusPagina. It gets an address of CustosHome that nobody can guess, good for 10 minutes and for several files. Nothing is passed on yet: the request shows the name and size of the file, and only after your yes CustosHome sends it to the system. Every file is asked on its own, a release for minutes does not cover it. CustosHome removes a file once it was passed on, at the latest after an hour or with a restart.
+
+- The environment of the chat must be allowed to reach the address of CustosHome, like any other address on the internet. If it is not, the assistant asks without a file, and you drop the file into the request yourself.
+- With **Web interface from the local network only** the path `/upload/` stays reachable from outside, as `/mcp` does; your reverse proxy must pass it on and allow files of this size (nginx: `client_max_body_size`).
+
 **Notifications.** Open **Approvals** on each device and switch them on there; "Send a test" shows whether they arrive. On an iPhone or iPad (iOS 16.4 or newer) first open CustosHome in Safari, choose **Share → Add to Home Screen**, open it from the new icon and sign in there. Tapping a notification opens the request.
 
 - CustosHome sends them, encrypted, through the push service of the browser maker (Apple, Google, Mozilla or Microsoft), so the container needs a way out to the internet. That service cannot read the text.

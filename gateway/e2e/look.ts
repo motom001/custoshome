@@ -15,6 +15,7 @@
  *   - an open page does not show a new approval in the menu and the tab title (#154),
  *   - the page "Approvals" (#149) is missing in the Workbench or on its own,
  *   - on a phone, something on it sticks out or overlaps, or "all of this kind" does not reach the server (#158),
+ *   - a request that waits for a file (#162) can be allowed without it,
  *   - an open page does not say that CustosHome is away, or that a newer version runs after it is back,
  *   - "My account" does not stand in the three columns (groups, items, the chosen item),
  *   - Enter in a field does not send its form (setup, password, sign-in).
@@ -251,6 +252,22 @@ async function approvalsOnPhone(from: Page) {
             origin: { program: "demo-client/1.0-".padEnd(120, "x") },
           },
           deletes("c", dark ? "Abstellraum" : "Storage room"),
+          ...[undefined, { name: "pantry.zip", bytes: 1_250_000 }].map((given, i) => ({
+            ...deletes(`file${String(i)}`, ""),
+            tool: "domuspagina.sites.upload_link",
+            title: { en: "DomusPagina: Hand over a file", de: "DomusPagina: Datei übergeben" },
+            scope: "domuspagina",
+            scopeTitle: { en: "DomusPagina", de: "DomusPagina" },
+            preview: dark
+              ? "Gibt eine Datei an DomusPagina weiter, die du selbst dazulegst.\nsite: pantry\nnote: Neue Übersicht"
+              : "Passes a file on to DomusPagina that you add yourself.\nsite: pantry\nnote: New overview",
+            input: JSON.stringify({ site: "pantry", note: "Demo" }, null, 2),
+            deletes: false,
+            sameKind: undefined,
+            always: true,
+            file: { maxBytes: 50 * 1024 * 1024, endings: ["zip"], ...(given ? { given } : {}) },
+            origin: { chat: dark ? "Vorratsliste" : "Pantry list", program: "Claude-User" },
+          })),
         ],
         releases: [
           {
@@ -349,6 +366,33 @@ async function approvalsOnPhone(from: Page) {
   await page.goto(`${BASE}/workbench/approvals`);
   await page.waitForSelector(".ch-ap__card", { timeout: 15_000 });
   await check(page, "approvals-waiting", { appBar: true });
+  // A file dropped anywhere on the card goes to the server.
+  const sent: string[] = [];
+  await page.route("**/api/approvals/*/file?*", (route) => {
+    sent.push(`${route.request().method()} ${new URL(route.request().url()).search}`);
+    return route.fulfill({ status: 201, json: {} });
+  });
+  await page.locator("#file0 h3").evaluate((el) => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File(["zip"], "neue Übersicht.zip"));
+    for (const type of ["dragover", "drop"])
+      el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+  });
+  await page
+    .waitForFunction(() => !document.querySelector(".ch-ap__file--over"))
+    .then(() => page.waitForTimeout(300));
+  if (sent.join() !== `PUT ?name=${encodeURIComponent("neue Übersicht.zip")}`)
+    problems.push(`approvals: a dropped file did not reach the server (${sent.join()})`);
+  for (const i of [0, 1]) {
+    const card = page.locator(`#file${String(i)}`);
+    await card.scrollIntoViewIfNeeded();
+    await card.screenshot({
+      path: join(OUT, `approvals-file-${String(i)}-${dark ? "dark" : "light"}.png`),
+    });
+    const allow = card.locator(".ch-ap__answers .ba-button").nth(1);
+    if ((await allow.isDisabled()) !== (i === 0))
+      problems.push("approvals: a request can be allowed without its file, or not with it");
+  }
   await page.locator(".ch-ap__same .ba-button").first().click();
   await page.waitForSelector(".ch-ap__said", { timeout: 5000 });
   if (!asked.some((url) => decodeURIComponent(url).endsWith("/a~kind")))

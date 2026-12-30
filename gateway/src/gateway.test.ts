@@ -8,6 +8,10 @@ import {
   nodeListener,
   setPasswordTestParameters,
 } from "@basis-app/server";
+import { writeZip } from "@basis-app/packages";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { z } from "zod";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type Gateway, createGateway } from "./app.ts";
 
@@ -142,6 +146,7 @@ describe("connecting Claude to CustosHome", () => {
       "custoshome_plan_propose",
       "custoshome_plan_status",
       "custoshome_plan_done",
+      "custoshome_upload_address",
       "custoshome_gateway_suggestions",
     ]);
     expect(tools[0]?.annotations?.readOnlyHint).toBe(true);
@@ -174,6 +179,7 @@ describe("connecting Claude to CustosHome", () => {
       "custoshome_plan_propose",
       "custoshome_plan_status",
       "custoshome_plan_done",
+      "custoshome_upload_address",
       "custoshome_gateway_suggestions",
     ]);
     const refused = await client.callTool({ name: "custoshome_gateway_restart", arguments: {} });
@@ -235,6 +241,313 @@ describe("connecting Claude to CustosHome", () => {
     expect(text(await call)).toBe("Restarted.");
     expect(restarts).toBe(1);
     await client.close();
+  });
+
+  describe("files (#162)", () => {
+    let client: Client;
+    let pages: Server;
+    /** What the made-up DomusPagina got: tool calls and files. */
+    let got: string[];
+    let links: Set<string>;
+    const session = () => ({ account: sam, via: "session", viaId: "s", fresh: true }) as const;
+    const TOOL = "domuspagina_sites_upload_link";
+    const input = { site: "pantry", note: "New overview" };
+    const ask = async (tool = TOOL) =>
+      text(await client.callTool({ name: "custoshome_upload_address", arguments: { tool } }));
+    const addressIn = (said: string) => /http\S+\/upload\/[\w-]{43}\//u.exec(said)![0];
+    const put = (url: string, body: string | Uint8Array = "zip") =>
+      fetch(url, { method: "PUT", body: body as string });
+    const send = async (name = "pantry.zip", body = "zip") => {
+      const res = await put(`${addressIn(await ask())}${name}`, body);
+      expect(res.status).toBe(201);
+      return ((await res.json()) as { file: string }).file;
+    };
+    interface Asked {
+      id: string;
+      preview: string;
+      file?: { endings: string[]; given?: { name: string; bytes: number } };
+      sameKind?: unknown;
+      always?: boolean;
+    }
+    const waiting = async () =>
+      (
+        (await (
+          await fetch(`${base}/api/approvals`, { headers: { cookie, origin: base } })
+        ).json()) as { waiting: Asked[] }
+      ).waiting;
+    const one = async () => {
+      await expect.poll(async () => (await waiting()).length, { timeout: 5000 }).toBe(1);
+      return (await waiting())[0]!;
+    };
+    const post = (id: string, body: unknown) =>
+      fetch(`${base}/api/approvals/${id}`, {
+        method: "POST",
+        body: JSON.stringify(body),
+        headers: { cookie, origin: base, "content-type": "application/json" },
+      });
+    const drop = (
+      id: string,
+      name: string,
+      body = "from sam",
+      headers = { cookie, origin: base },
+    ) =>
+      fetch(`${base}/api/approvals/${id}/file?name=${encodeURIComponent(name)}`, {
+        method: "PUT",
+        body,
+        headers,
+      });
+
+    beforeEach(async () => {
+      got = [];
+      links = new Set();
+      pages = createServer((req, res) => {
+        void (async () => {
+          if (req.url?.startsWith("/upload/")) {
+            const chunks: Buffer[] = [];
+            for await (const c of req) chunks.push(c as Buffer);
+            const body = Buffer.concat(chunks).toString();
+            if (!links.delete(req.url)) return res.writeHead(404).end("used");
+            if (body === "broken") return res.writeHead(400).end("There is no site.json.");
+            got.push(`file ${body}`);
+            return res.end('{"version":2}');
+          }
+          const mcp = new McpServer({ name: "Pages", version: "1.0.0" });
+          mcp.registerTool(
+            "upload_link",
+            {
+              description: "Takes a ZIP.",
+              inputSchema: { site: z.string(), note: z.string() },
+            },
+            async ({ site }) => {
+              const path = `/upload/${randomBytes(24).toString("base64url")}`;
+              links.add(path);
+              got.push(`link ${site}`);
+              // Its public address is one the files must not go to.
+              return {
+                content: [{ type: "text", text: `https://pages.example.org${path}\nOnce.` }],
+              };
+            },
+          );
+          const transport = new StreamableHTTPServerTransport({});
+          res.on("close", () => void transport.close());
+          await mcp.connect(transport);
+          return transport.handleRequest(req, res);
+        })();
+      });
+      await new Promise<void>((done) => pages.listen(0, "127.0.0.1", done));
+      const enc = (x: string) => new Uint8Array(Buffer.from(x));
+      const zip = writeZip([
+        [
+          "manifest.yaml",
+          enc(`schema: 1
+id: domuspagina
+name: DomusPagina
+description: Made up.
+de: { name: DomusPagina, description: Ausgedacht. }
+version: 0.2.0
+author: { name: Demo Author, github: demo }
+licence: MIT
+app: ">=0.0.0"
+dependencies: {}
+contents: { mcpUpstream: contents/upstream.yaml }
+settings:
+  - { key: url, name: Address, type: address }
+  - { key: token, name: Key, type: secret, required: true }
+`),
+        ],
+        ["README.md", enc("# DomusPagina\n")],
+        [
+          "contents/upstream.yaml",
+          enc(`address: url
+path: /mcp
+signIn: { kind: token, setting: token }
+other: sites
+uploads:
+  - { tool: upload_link, path: "/upload/[\\\\w-]+", maxMB: 1, endings: [zip] }
+`),
+        ],
+      ]);
+      const admin = { id: "admin", name: "admin@example.org" };
+      const { manager } = gateway.packages;
+      const plan = await manager.planUpload(zip, admin);
+      expect(plan.problems).toEqual([]);
+      await manager.run(plan.id, { origin: true, rights: true, publisher: true }, admin);
+      const url = `http://127.0.0.1:${(pages.address() as AddressInfo).port}`;
+      await manager.saveSettings("domuspagina", { url, token: "demo" }, admin);
+      await expect.poll(() => gateway.packages.upstreams.list()[0]?.state.state).toBe("connected");
+      client = await connect();
+    });
+    afterEach(async () => {
+      await client.close();
+      await gateway.packages.upstreams.stop();
+      await new Promise<void>((done) => pages.close(() => done()));
+    });
+    const allowTool = async (row = "domuspagina.sites.upload_link") => {
+      const [grant] = await gateway.oauth.connections(session(), { all: true });
+      await gateway.rights.setMany(session(), [
+        { column: { kind: "connection", id: grant!.id }, row, level: "confirm" },
+      ]);
+      return grant!.id;
+    };
+
+    it("takes files at its own address and passes one on after the yes", async () => {
+      // Without the right to the tool there is no address.
+      expect(await ask()).toContain("No tool you may use takes a file");
+      await allowTool();
+      expect(await ask("custoshome_gateway_status")).toContain(`These do: ${TOOL}.`);
+
+      const address = addressIn(await ask());
+      const first = await put(`${address}pantry.zip`, "one");
+      expect(first.status).toBe(201);
+      const { file } = (await first.json()) as { file: string };
+      // The same address takes several.
+      expect((await put(`${address}other.zip`, "two")).status).toBe(201);
+      expect(got).toEqual([]);
+
+      const call = client.callTool({ name: TOOL, arguments: { ...input, file } });
+      const asked = await one();
+      expect(asked.preview).toBe(
+        'Passes the file "pantry.zip" (3 bytes) on to DomusPagina.\nsite: pantry\nnote: New overview',
+      );
+      expect(asked).toMatchObject({ always: true });
+      expect(asked.sameKind).toBeUndefined();
+      expect(asked.file).toBeUndefined();
+      // Every file is asked on its own.
+      const page = await fetch(`${base}/api/approvals`, { headers: { cookie, origin: base } });
+      expect(await page.json()).toMatchObject({ releaseMinutes: [], sameMinutes: 0 });
+      expect((await post(asked.id, { allow: true, releaseMinutes: 15 })).status).toBe(400);
+      expect(got).toEqual([]);
+      expect((await post(asked.id, { allow: true })).status).toBe(204);
+      const said = text(await call);
+      expect(said).toBe('"pantry.zip" was handed over. DomusPagina answered: {"version":2}');
+      expect(got).toEqual(["link pantry", "file one"]);
+      // Handed over once, then it is gone.
+      const again = await client.callTool({ name: TOOL, arguments: { ...input, file } });
+      expect(again.isError).toBe(true);
+      expect(await waiting()).toEqual([]);
+    });
+
+    it("refuses wrong addresses, kinds, names and sizes, and keeps nothing of them", async () => {
+      await allowTool();
+      const address = addressIn(await ask());
+      expect((await put(`${base}/upload/${"x".repeat(43)}/a.zip`)).status).toBe(404);
+      expect((await fetch(`${address}a.zip`)).status).toBe(405);
+      expect((await put(`${address}a.exe`)).status).toBe(415);
+      expect((await put(address)).status).toBe(400);
+      expect((await put(`${address}a.zip`, "")).status).toBe(400);
+      expect((await put(`${address}%E0%A4%A.zip`)).status).toBe(400);
+      const large = new Uint8Array(1024 * 1024 + 1);
+      expect((await put(`${address}a.zip`, large)).status).toBe(413);
+      // Without a length said in advance it is counted.
+      const streamed = await fetch(`${address}a.zip`, {
+        method: "PUT",
+        body: new Blob([large]).stream(),
+        duplex: "half",
+      } as RequestInit);
+      expect(streamed.status).toBe(413);
+      const named = await put(`${address}${encodeURIComponent("../../etc/a\u202E\nb.zip")}`);
+      expect(await named.json()).toMatchObject({ name: "a b.zip" });
+    });
+
+    it("ends an address with the right to the tool and with the connection", async () => {
+      const grant = await allowTool();
+      const address = addressIn(await ask());
+      await gateway.rights.setMany(session(), [
+        {
+          column: { kind: "connection", id: grant },
+          row: "domuspagina.sites.upload_link",
+          level: "none",
+        },
+      ]);
+      expect((await put(`${address}a.zip`)).status).toBe(404);
+      await allowTool();
+      expect((await put(`${address}a.zip`)).status).toBe(201);
+      await fetch(`${base}/api/assistants/${grant}`, {
+        method: "DELETE",
+        headers: { cookie, origin: base },
+      });
+      expect((await put(`${address}a.zip`)).status).toBe(404);
+    });
+
+    it("keeps the address out of the log, also when the log keeps answers", async () => {
+      await allowTool();
+      await gateway.requests.save(session(), { answer: true, input: true, reads: true });
+      const secret = /upload\/([\w-]{43})/u.exec(await ask())![1]!;
+      await put(`${base}/upload/${secret}/pantry.zip`);
+      const lines = await gateway.log.read(sam, {});
+      const joined = await gateway.requests.join(
+        lines as unknown as { seq: number; details: Record<string, unknown> }[],
+      );
+      const all = JSON.stringify(joined);
+      expect(all).toContain("/upload/•••");
+      expect(all).toContain("upload.received");
+      expect(all).not.toContain(secret);
+    });
+
+    it("lets the person add the file to the request when the assistant cannot send it", async () => {
+      await allowTool();
+      const call = client.callTool({ name: TOOL, arguments: input });
+      const asked = await one();
+      expect(asked.file).toEqual({ maxBytes: 1024 * 1024, endings: ["zip"] });
+      expect((await post(asked.id, { allow: true })).status).toBe(400);
+      expect((await drop(asked.id, "a.txt")).status).toBe(415);
+      expect((await drop(asked.id, "a.zip", "x", { cookie: "", origin: base })).status).toBe(401);
+      expect(
+        (await drop(asked.id, "a.zip", "x", { cookie, origin: "https://other.example" })).status,
+      ).toBe(403);
+      expect((await drop("unknown", "a.zip")).status).toBe(404);
+      expect((await drop(asked.id, "wrong.zip", "wrong")).status).toBe(201);
+      // Another one replaces it.
+      expect((await drop(asked.id, "right.zip")).status).toBe(201);
+      expect((await one()).file?.given).toEqual({ name: "right.zip", bytes: 8 });
+      expect(got).toEqual([]);
+      expect((await post(asked.id, { allow: true })).status).toBe(204);
+      expect(text(await call)).toContain('"right.zip" was handed over');
+      expect(got).toEqual(["link pantry", "file from sam"]);
+    });
+
+    it("passes nothing on after a no", async () => {
+      await allowTool();
+      const call = client.callTool({ name: TOOL, arguments: input });
+      const asked = await one();
+      expect((await drop(asked.id, "a.zip")).status).toBe(201);
+      expect((await post(asked.id, { allow: false })).status).toBe(204);
+      expect((await call).isError).toBe(true);
+      expect(got).toEqual([]);
+    });
+
+    it("says why a system did not take a file, and keeps it for a second try", async () => {
+      await allowTool();
+      const file = await send("pantry.zip", "broken");
+      const call = client.callTool({ name: TOOL, arguments: { ...input, file } });
+      await post((await one()).id, { allow: true });
+      const result = await call;
+      expect(result.isError).toBe(true);
+      expect(text(result)).toContain("(400): There is no site.json.");
+      const second = client.callTool({ name: TOOL, arguments: { ...input, file } });
+      expect((await one()).preview).toContain("pantry.zip");
+      await post((await one()).id, { allow: false });
+      await second;
+    });
+
+    it("works within a plan once the file is there", async () => {
+      await allowTool();
+      const plan = (step: Record<string, unknown>) =>
+        client.callTool({
+          name: "custoshome_plan_propose",
+          arguments: { steps: [{ tool: TOOL, input: step }] },
+        });
+      expect(text(await plan(input))).toContain("There is no such file");
+      const file = await send();
+      const proposed = plan({ ...input, file });
+      const asked = await one();
+      expect(asked.preview).toContain('"pantry.zip" (3 bytes)');
+      await post(asked.id, { allow: true });
+      await proposed;
+      expect(text(await client.callTool({ name: TOOL, arguments: { ...input, file } }))).toContain(
+        "was handed over",
+      );
+    });
   });
 
   describe("plans (#156)", () => {
@@ -596,6 +909,7 @@ describe("the REST API of CustosHome", () => {
       "/custoshome/plan/propose",
       "/custoshome/plan/status",
       "/custoshome/plan/done",
+      "/custoshome/upload/address",
       "/custoshome/gateway/suggestions",
     ]);
     const answer = await fetch(`${base}/rest/v1/custoshome/gateway/status`, { headers: auth });
