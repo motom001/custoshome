@@ -10,7 +10,13 @@ import { z } from "zod";
 import { type Gateway, createGateway } from "./app.ts";
 
 /** The tools of CustosHome itself, before any package. */
-const GATEWAY_TOOLS = ["custoshome.gateway.status", "custoshome.gateway.suggestions"];
+const GATEWAY_TOOLS = [
+  "custoshome.gateway.status",
+  "custoshome.plan.propose",
+  "custoshome.plan.status",
+  "custoshome.plan.done",
+  "custoshome.gateway.suggestions",
+];
 import { checkUpstream, localName, signInFrom, snake } from "./upstream.ts";
 
 const TOKEN = "demo-token-for-tests";
@@ -138,6 +144,9 @@ describe("passing an MCP server through (Home Assistant)", () => {
     expect([...tools.keys()].sort()).toEqual([
       "custoshome.gateway.status",
       "custoshome.gateway.suggestions",
+      "custoshome.plan.done",
+      "custoshome.plan.propose",
+      "custoshome.plan.status",
       "home_assistant.config.get_area_settings",
       "home_assistant.homeassistant.get_live_context",
       "home_assistant.intent.hass_turn_on",
