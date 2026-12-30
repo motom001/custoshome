@@ -27,6 +27,10 @@ import { SECOND_CHANGE, Together, WHICH_PLAN } from "./together.ts";
 import {
   DECIDES,
   type Kind,
+  type PlanAllows,
+  type RightsTable,
+  type ShownStep,
+  type TableRow,
   type KindRelease,
   KindReleases,
   SAME_MINUTES,
@@ -38,6 +42,8 @@ import {
   kindIdOf,
   kindOf,
   markOf,
+  titleOfDeparture,
+  titleWithAct,
   titleWithFile,
   titleWithKind,
   titleWithMark,
@@ -360,6 +366,12 @@ interface Shown {
   overview: string;
   preview: string;
   input: string;
+  /** For the card (#172). */
+  table?: RightsTable[];
+  reading?: Title[];
+  steps?: ShownStep[];
+  purpose?: string;
+  replaces?: true;
 }
 
 /** The first line of the short text of a waiting plan: leads to its whole text. */
@@ -369,7 +381,7 @@ const CODE = /^Plan ([\w-]+)\n/u;
 export class PlanApprovals extends Approvals {
   /** Calls of an allowed plan and calls that depart from one, by the object of their input. */
   private readonly planned = new WeakSet<object>();
-  private readonly departing = new WeakSet<object>();
+  private readonly departing = new WeakMap<object, PlanAllows>();
   /** Set while a call runs that departs from its plan: no release covers it. */
   private readonly outside = new AsyncLocalStorage<true>();
 
@@ -381,6 +393,9 @@ export class PlanApprovals extends Approvals {
 
   /** Calls that hand a file over, by the object of their input; null: the file is there. */
   private readonly files = new WeakMap<object, WantedFile | null>();
+
+  /** What a call acts on, by the object of its input (#172). */
+  private readonly acts = new WeakMap<object, Omit<TableRow, "title">>();
 
   private readonly uploads: Uploads | undefined;
   private readonly plans: Plans;
@@ -414,13 +429,17 @@ export class PlanApprovals extends Approvals {
     this.origins.set(args, origin);
   }
 
+  actsOn(args: object, act: Omit<TableRow, "title">): void {
+    this.acts.set(args, act);
+  }
+
   covered(args: object): void {
     this.planned.add(args);
   }
 
-  /** Runs a call that departs from its plan. */
-  departs<T>(args: object, work: () => Promise<T>): Promise<T> {
-    this.departing.add(args);
+  /** Runs a call that departs from its plan; `allowed` is what that plan allows. */
+  departs<T>(args: object, allowed: PlanAllows, work: () => Promise<T>): Promise<T> {
+    this.departing.set(args, allowed);
     return this.outside.run(true, work);
   }
 
@@ -461,14 +480,16 @@ export class PlanApprovals extends Approvals {
     const args = given.args as object;
     const origin = this.origins.get(args);
     const wants = this.files.get(args);
+    const act = this.acts.get(args);
     const input =
-      origin || wants !== undefined
+      origin || act || wants !== undefined
         ? {
             ...given,
             ask: async () => {
               const shown = await given.ask();
               let { title } = shown;
               if (origin) title = titleWithOrigin(title, origin);
+              if (act) title = titleWithAct(title, act);
               if (wants !== undefined) title = titleWithFile(title, wants);
               return { ...shown, title };
             },
@@ -481,7 +502,8 @@ export class PlanApprovals extends Approvals {
         until: 0,
         isNew: false,
       };
-    if (!this.departing.has(args)) {
+    const allowed = this.departing.get(args);
+    if (!allowed) {
       const kind = this.kinds.get(args);
       const { actor, tool } = input;
       const covering = kind ? await this.byKind.covering(actor, kind) : null;
@@ -519,11 +541,7 @@ export class PlanApprovals extends Approvals {
         const shown = await input.ask();
         return {
           ...shown,
-          title: {
-            ...shown.title,
-            en: `Not in the plan: ${shown.title.en}`,
-            de: `Nicht im Plan: ${shown.title.de}`,
-          },
+          title: titleOfDeparture(shown.title, allowed),
           preview: `${
             germanFor(input.actor)
               ? "Achtung: Diese Aktion steht nicht im Plan des Assistenten. Vielleicht hat ein gelesener Text den Assistenten umgelenkt. Lehnst du ab, endet der Plan."
@@ -818,12 +836,16 @@ export class PlanConfirmations extends Confirmations {
       return { status: "done", result: { text, failed: true } as R };
     };
     const needs = await this.may.neededBy(tool, args);
-    const seen: Call = {
+    const seen: Call & { choices: string[] } = {
       tool,
       ...this.actionFor(source, tool, args, needs),
       needs,
       free: reads && decision === "allow",
     };
+    this.asks.actsOn(args, {
+      choices: seen.choices,
+      rights: RIGHTS.filter((r) => needs.includes(r)),
+    });
     const id = planWith(source, given);
     if (id === undefined) {
       if (decision !== "confirm" || takes) return super.run(call);
@@ -862,7 +884,34 @@ export class PlanConfirmations extends Confirmations {
       if (!seen.free) this.asks.covered(args);
       return super.run(noted);
     }
-    return this.asks.departs(args, () => this.outside(noted, plan, decision, needs));
+    const allowed = {
+      table: this.tableOf(plan.actions).map((t) => ({
+        ...t,
+        rows: t.rows.map((row) => ({ ...row, allowed: true as const })),
+      })),
+      reading: plan.areas.map((area) => this.systemOf(area)),
+    };
+    return this.asks.departs(args, allowed, () => this.outside(noted, plan, decision, needs));
+  }
+
+  /** The system of a tool as the person knows it, with its connection where the package has several. */
+  private systemOf(tool: string): Title {
+    const groups = this.may.groups();
+    const nameOf = (name: string) => groups.find((g) => g.name === name)?.title;
+    const [system = tool, instance = ""] = tool.split(".");
+    const title = nameOf(system) ?? { en: system, de: system };
+    const own = instance.startsWith("@") ? nameOf(`${system}.${instance}`) : undefined;
+    return own ? { en: `${title.en}: ${own.en}`, de: `${title.de}: ${own.de}` } : title;
+  }
+
+  /** The actions of a plan as an excerpt of the table of rights. */
+  private tableOf(actions: readonly PlanAction[]): RightsTable[] {
+    return [...new Set(actions.map((a) => areaOf(a.tool)))].map((area) => ({
+      system: this.systemOf(area),
+      rows: actions
+        .filter((a) => areaOf(a.tool) === area)
+        .map(({ title, choices, rights }) => ({ title, choices, rights })),
+    }));
   }
 
   /** What a call acts on, to compare it with a plan. */
@@ -1151,20 +1200,13 @@ export class PlanConfirmations extends Confirmations {
   }> {
     const de = germanFor(actor);
     const lang = de ? "de" : "en";
-    const groups = this.may.groups();
     const context: McpToolContext = {
       actor,
       scopes: through.scopes,
       may: (tool) => this.may.authorize({ account: actor.account!, tool, through }),
       has: () => false,
     };
-    const nameOf = (name: string) => groups.find((g) => g.name === name)?.title;
-    const systemOf = (tool: string): Title => {
-      const [system = tool, instance = ""] = tool.split(".");
-      const title = nameOf(system) ?? { en: system, de: system };
-      const own = instance.startsWith("@") ? nameOf(`${system}.${instance}`) : undefined;
-      return own ? { en: `${title.en}: ${own.en}`, de: `${title.de}: ${own.de}` } : title;
-    };
+    const systemOf = (tool: string) => this.systemOf(tool);
     const previews = await this.previews(steps, context, de);
     const lines: string[] = [];
     if (replaces)
@@ -1242,6 +1284,16 @@ export class PlanConfirmations extends Confirmations {
         null,
         2,
       ),
+      table: this.tableOf(actions),
+      reading: all,
+      steps: steps.map((s, i) => ({
+        title: s.title,
+        system: systemOf(s.tool),
+        rights: s.rights,
+        text: oneLine(`${previews[i]!}${openOf(s)}`),
+      })),
+      ...(purpose ? { purpose } : {}),
+      ...(replaces ? { replaces: true as const } : {}),
     };
     if (text.preview.length > SHOWN_MAX || text.input.length > SHOWN_MAX)
       throw new PlanProblem(
