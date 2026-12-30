@@ -62,6 +62,7 @@ import {
 } from "./origin.ts";
 import { hashOf } from "./input-hash.ts";
 import { type Covering, type PlannedCall, ReleaseRuns } from "./release-runs.ts";
+import { type AccessLock, AccessLocks } from "./access-locks.ts";
 import { type How, type PastRequest, RequestHistory } from "./request-history.ts";
 import { ADDRESS_TOOL, FILE_INPUT, type HeldFile, type Uploads } from "./uploads.ts";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/validators/ajv";
@@ -428,6 +429,7 @@ export class PlanApprovals extends Approvals {
   /** What became of the requests (#173). */
   private readonly past: RequestHistory;
   private readonly kept: Store;
+  private readonly locks: AccessLocks;
   private readonly audit: AuditLog;
   together: Together | undefined;
 
@@ -440,6 +442,7 @@ export class PlanApprovals extends Approvals {
     this.runs = new ReleaseRuns(options.store, options.clock);
     this.past = new RequestHistory(options.store, options.clock);
     this.kept = options.store;
+    this.locks = new AccessLocks(options.store, options.clock);
     this.audit = options.log;
   }
 
@@ -659,6 +662,69 @@ export class PlanApprovals extends Approvals {
     return out;
   }
 
+  /** Whether the person stopped the assistant that calls. */
+  async locked(actor: Actor): Promise<boolean> {
+    return this.locks.locked(actor.account!.id, actor.viaId ?? "");
+  }
+
+  async lockedAccess(actor: Actor): Promise<AccessLock[]> {
+    await super.releases(actor); // Only the person themselves.
+    return (await this.locks.list(actor.account!.id)).map((l) => l.lock);
+  }
+
+  /** Stops the assistant an answered request came from: every chat, plan, release and waiting request of it. */
+  async lockAccess(actor: Actor, requestId: string): Promise<void> {
+    await super.releases(actor); // Only the person themselves.
+    const accountId = actor.account!.id;
+    const from = await this.past.connectionOf(accountId, requestId);
+    if (!from || !(await this.kept.oauth.getGrant(from.connection))) throw new Refused("not-found");
+    const { connection, app } = from;
+    // First the lock: nothing new gets in while the rest ends.
+    await this.locks.lock(accountId, connection, app);
+    const own = `${accountId}:${connection}:`;
+    for (const { key, plan } of await this.plans.ofPerson(accountId))
+      if (key.startsWith(own)) await this.plans.remove(actor, key, plan, "locked");
+    for (const { key } of await this.byKind.list(accountId))
+      if (key.startsWith(own)) await this.byKind.end(key);
+    await this.state.delete(SYSTEM_RELEASE, own, { prefix: true });
+    for (const asked of await super.waiting(actor)) {
+      if (markOf(asked)?.connection !== connection) continue;
+      const shown = await this.shownOf(actor, asked);
+      try {
+        await super.answer(actor, asked.id, { allow: false });
+      } catch (error) {
+        // Answered elsewhere or over in the meantime.
+        if (!(error instanceof Refused)) throw error;
+        continue;
+      }
+      const wants = wantedFileOf(asked);
+      if (wants) this.uploads?.remove(wants.call);
+      await this.keep(actor, asked, shown, false, { locked: true });
+    }
+    await this.noteLock(actor, "access.lock", connection, app);
+  }
+
+  async unlockAccess(actor: Actor, id: string): Promise<void> {
+    await super.releases(actor); // Only the person themselves.
+    const accountId = actor.account!.id;
+    const found = (await this.locks.list(accountId)).find((l) => l.lock.id === id);
+    if (!found) throw new Refused("not-found");
+    await this.locks.unlock(accountId, found.connection);
+    await this.noteLock(actor, "access.unlock", found.connection, found.lock.app);
+  }
+
+  private async noteLock(actor: Actor, action: string, target: string, app: string | null) {
+    await this.audit.record({
+      actor: actor.account!.id,
+      via: actor.via,
+      viaId: actor.viaId,
+      action,
+      target,
+      result: "ok",
+      details: { app },
+    });
+  }
+
   /** Notes an answer for the list of what is done; the answer counts also when that fails. */
   private async keep(
     actor: Actor,
@@ -869,6 +935,7 @@ export class PlanApprovals extends Approvals {
     await this.together?.endAccount(accountId);
     await this.runs.endAccount(accountId);
     await this.past.endAccount(accountId);
+    await this.locks.endAccount(accountId);
     await super.endAccount(accountId);
   }
 }
@@ -910,6 +977,19 @@ export class PlanConfirmations extends Confirmations {
     const { actor, tool, through } = input;
     if (actor.via !== "connection" || !actor.account || !through) return super.run(input);
     const given = (input.args ?? {}) as Record<string, unknown>;
+    if (await this.asks.locked(actor)) {
+      await this.note(
+        actor,
+        tool,
+        "failed",
+        { ...input.summary, reason: "locked" },
+        { kind: input.kind ?? "read", input: given },
+      );
+      const text =
+        "Nothing has happened: the person locked your access, for all your chats. Do not try again by yourself. Tell them " +
+        `that they can unlock it at ${this.asks.url}.`;
+      return { status: "done", result: { text, failed: true } as R };
+    }
     // What the assistant says about itself is no input: the plan, the person's answer and the log go without it.
     const source = this.sourceOf(tool);
     const args = withoutOrigin(source, given);

@@ -4,7 +4,15 @@
  * `@basis-app/workbench`, because only CustosHome knows kinds of changes and plans; it talks to the same routes.
  */
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { Button, Notice, SectionTitle, TabPanel, Tabs, Tag } from "@basis-app/ui";
+import {
+  Button,
+  Notice,
+  SectionTitle,
+  TabPanel,
+  Tabs,
+  Tag,
+  maintenanceChanged,
+} from "@basis-app/ui";
 import {
   PageHead,
   type PushAnswer,
@@ -14,6 +22,7 @@ import {
   deviceName,
 } from "@basis-app/workbench";
 import { Fold } from "./Fold.tsx";
+import { AfterDeny, type Denied, Stopped } from "./AfterDeny.tsx";
 import { DoneCard, DoneList, RunList } from "./Done.tsx";
 import { RequestCard } from "./RequestCard.tsx";
 import { RequestList } from "./RequestList.tsx";
@@ -166,6 +175,7 @@ export function ApprovalsPage({
     };
   }, [send, tab]);
   const showTab = (to: "current" | "done") => {
+    setDenied(null);
     setTab(to);
     setOpened(false);
     setSaid(null);
@@ -176,16 +186,29 @@ export function ApprovalsPage({
     if (!next) return;
     setVanished(false);
     setSaid(null);
+    setDenied(null);
     setChosen({ id: next.id, at: to, byItself: false });
   };
 
-  const act = async (key: string, url: string, method: string, body: unknown, done: Said) => {
+  // After a no the page asks whether that is enough (#174).
+  const [denied, setDenied] = useState<Denied | null>(null);
+
+  const act = async (
+    key: string,
+    url: string,
+    method: string,
+    body: unknown,
+    done: Said | null,
+  ): Promise<boolean> => {
     setBusy(key);
     setSaid(null);
     try {
       const response = await send(url, method, body);
-      if (response.ok) setSaid(done);
-      else {
+      if (response.ok) {
+        setSaid(done);
+        return true;
+      }
+      {
         const problem = (await response.json().catch(() => null)) as { error?: string } | null;
         setSaid({ tone: "bad", text: problem?.error ?? t("workbench.approvals.failed") });
       }
@@ -195,25 +218,30 @@ export function ApprovalsPage({
       await load();
       setBusy(null);
     }
+    return false;
   };
-  const showsOne = opened && (tab === "current" ? request !== undefined : true);
+  const showsOne = opened && (tab === "current" ? request !== undefined || denied !== null : true);
   const nameOf = (app: string | null) => app ?? t("workbench.approvals.assistant");
   const time = (at: number) =>
     new Intl.DateTimeFormat(texts.language, { hour: "2-digit", minute: "2-digit" }).format(at);
   const reply = (r: Request, key: string, how: Reply) => {
     const what = headline(r, lang);
     answered.current.add(r.id);
-    void act(
+    const sent = act(
       key,
       `${API}/${encodeURIComponent(how === "kind" ? `${r.id}~kind` : r.id)}`,
       "POST",
       { allow: how !== "deny", ...(typeof how === "number" ? { releaseMinutes: how } : {}) },
       how === "deny"
-        ? { tone: "info", text: w.refused(what) }
+        ? null
         : how === "kind"
           ? { tone: "good", text: w.sameSaid(answer?.sameMinutes ?? 0) }
           : { tone: "good", text: w.done(what) },
     );
+    if (how === "deny")
+      void sent.then((ok) => {
+        if (ok) setDenied({ id: r.id, what, app: nameOf(r.app) });
+      });
   };
   const releaseInWords = (r: Release) =>
     r.sameKind
@@ -239,6 +267,31 @@ export function ApprovalsPage({
         <div className="ch-ap__said">
           <Notice tone={said.tone}>{said.text}</Notice>
         </div>
+      )}
+      {answer && (
+        <Stopped
+          locks={answer.locks ?? []}
+          stopped={answer.maintenance?.on ?? false}
+          mayEnd={answer.maintenance?.may ?? false}
+          lang={lang}
+          nameOf={nameOf}
+          busy={busy}
+          onUnlock={(which) =>
+            void act(which, `${API}/locks/${encodeURIComponent(which)}`, "DELETE", undefined, {
+              tone: "good",
+              text: w.unlocked,
+            })
+          }
+          onEnd={() =>
+            void act(
+              "end",
+              "/api/maintenance/off",
+              "POST",
+              {},
+              { tone: "good", text: w.stopEnded },
+            ).then(maintenanceChanged)
+          }
+        />
       )}
 
       <section
@@ -306,7 +359,42 @@ export function ApprovalsPage({
             </>
           )}
           {tab === "done" && done && opened && !past && <p className="ch-ap__quiet">{w.gone}</p>}
-          {tab === "current" && request && vanished && (
+          {tab === "current" && denied && (
+            <AfterDeny
+              denied={denied}
+              lang={lang}
+              others={waiting.length}
+              mayStopAll={(answer?.maintenance?.may && !answer.maintenance.on) ?? false}
+              busy={busy}
+              onDone={() => {
+                setDenied(null);
+              }}
+              onLock={() =>
+                void act(
+                  "lock",
+                  `${API}/${encodeURIComponent(denied.id)}/lock`,
+                  "POST",
+                  {},
+                  {
+                    tone: "info",
+                    text: w.locked(denied.app),
+                  },
+                ).then((ok) => {
+                  if (ok) setDenied(null);
+                })
+              }
+              onStopAll={() =>
+                void act("stop", "/api/maintenance/on", "POST", { lockNow: true }, null).then(
+                  (ok) => {
+                    if (!ok) return;
+                    setDenied(null);
+                    maintenanceChanged();
+                  },
+                )
+              }
+            />
+          )}
+          {tab === "current" && !denied && request && vanished && (
             <Notice tone="info">
               {w.vanished}{" "}
               <Button
@@ -319,7 +407,7 @@ export function ApprovalsPage({
               </Button>
             </Notice>
           )}
-          {tab === "current" && answer && request && (
+          {tab === "current" && !denied && answer && request && (
             <Pager
               at={at}
               count={waiting.length}
@@ -328,7 +416,7 @@ export function ApprovalsPage({
               onTurn={turn}
             />
           )}
-          {tab === "current" && answer && request && (
+          {tab === "current" && !denied && answer && request && (
             <RequestCard
               key={request.id}
               request={request}

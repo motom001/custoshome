@@ -232,6 +232,9 @@ body {
 .ch-ap > :not(.ch-ap__split) {
   max-width: 45rem;
 }
+.ch-ap > .ch-ap__stopped {
+  margin-block: 12px;
+}
 .ch-ap > section > * + * {
   margin-top: 10px;
 }
@@ -845,6 +848,43 @@ body {
 }
 .ch-ap__latest > li > .ch-ap__quiet {
   flex: none;
+}
+.ch-ap__stopped > * + * {
+  margin-top: 10px;
+}
+.ch-ap__alarm > .ba-button {
+  display: inline-flex;
+  margin-top: 8px;
+}
+.ch-ap__alarm--bad {
+  color: var(--ba-bad);
+  background: var(--ba-bad-soft);
+  border-color: var(--ba-bad);
+}
+.ch-ap__option {
+  display: block;
+  width: 100%;
+  padding: 12px 14px;
+  color: var(--ba-ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  background: var(--ba-surface);
+  border: 1px solid var(--ba-warn);
+  border-radius: var(--ba-radius);
+}
+.ch-ap__option--bad {
+  border-color: var(--ba-bad);
+}
+.ch-ap__option:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.ch-ap__option:hover:not(:disabled) {
+  background: var(--ba-ground);
+}
+.ch-ap__option > * {
+  display: block;
 }
 .ch-ap__small {
   font-size: 0.8125rem;

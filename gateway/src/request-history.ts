@@ -23,8 +23,9 @@ const DEVICE_MAX = 300;
 
 const PAST = "approval.past";
 
-/** Which release the yes gave, or that the request was allowed along with another one. */
-export type How = { minutes: number; kind?: true; release: string } | { along: true };
+/** Which release the yes gave, that it was allowed along with another one, or that locking the access denied it. */
+export type How =
+  { minutes: number; kind?: true; release: string } | { along: true } | { locked: true };
 
 export interface PastRequest extends Pick<
   Waiting,
@@ -164,6 +165,16 @@ export class RequestHistory {
     );
   }
 
+  /** The connection an answered request came from. */
+  async connectionOf(
+    accountId: string,
+    id: string,
+  ): Promise<{ connection: string; app: string | null } | null> {
+    const entry = await this.store.short.get(PAST, `${accountId}:${id}`);
+    const past = entry && (entry.value as Stored);
+    return past?.connection ? { connection: past.connection, app: past.app } : null;
+  }
+
   /** The marks of the waiting requests, by the id of each. */
   async hints(
     accountId: string,
@@ -172,7 +183,10 @@ export class RequestHistory {
     const out = new Map<string, Hint>();
     if (waiting.length === 0) return out;
     const since = this.clock() - LOOK_BACK_MS;
-    const past = (await this.over(accountId)).filter((p) => (p.at ?? p.until) >= since);
+    const past = (await this.over(accountId)).filter(
+      // What locking the access denied says nothing about its chat.
+      (p) => (p.at ?? p.until) >= since && !(p.how && "locked" in p.how),
+    );
     for (const { asked, shown } of waiting) {
       const mine = past.filter((p) => p.connection === (markOf(asked)?.connection ?? ""));
       const chat = chatOf(shown);

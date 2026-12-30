@@ -1065,6 +1065,32 @@ uploads:
       expect(ran).toEqual(["light hall", "light door"]);
     });
 
+    it("stops everything in maintenance mode, until the admin ends it (#174)", async () => {
+      const send = (path: string, body: unknown = {}, headers: Record<string, string> = {}) =>
+        fetch(`${base}${path}`, {
+          method: "POST",
+          headers: { cookie, origin: base, "content-type": "application/json", ...headers },
+          body: JSON.stringify(body),
+        });
+      // Another site cannot switch it, and nobody without a sign-in.
+      const foreign = await send("/api/maintenance/on", {}, { origin: "https://example.org" });
+      expect(foreign.status).toBe(403);
+      expect((await send("/api/maintenance/on", {}, { cookie: "" })).status).toBe(401);
+      expect((await page()) as unknown).toMatchObject({
+        maintenance: { on: false, may: true },
+        locks: [],
+      });
+      expect((await send("/api/maintenance/on", { lockNow: true })).status).toBe(200);
+      const mcp = () => fetch(`${base}/mcp`, { method: "POST", body: "{}" });
+      expect((await mcp()).status).toBe(503);
+      expect((await fetch(`${base}/rest/v1/tools`)).status).toBe(503);
+      await expect(call("light", { room: "hall" })).rejects.toThrow();
+      expect((await page()) as unknown).toMatchObject({ maintenance: { on: true } });
+      expect((await send("/api/maintenance/off")).status).toBe(200);
+      expect((await mcp()).status).toBe(401);
+      expect(ran).toEqual([]);
+    });
+
     it("starts a plan that only reads at once, but asks for a change of a running plan", async () => {
       const first = await plan([{ tool: "demo_letters" }]);
       expect(text(first)).toContain("runs now");
