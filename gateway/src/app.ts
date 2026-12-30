@@ -46,6 +46,7 @@ import { APPROVALS_BASE, WORKBENCH_BASE } from "./areas.ts";
 import { createPackages, type LocalServices } from "./packages.ts";
 import { LOGO_SVG } from "./logo.ts";
 import { toolsWithOrigin, withProgram } from "./origin.ts";
+import { createMaintenance } from "./maintenance.ts";
 import { PlanApprovals, PlanConfirmations, Plans, planTools } from "./plans.ts";
 import { withInstructions } from "./together.ts";
 import { UPLOAD_BASE, UploadRequestLog, Uploads, uploadTool } from "./uploads.ts";
@@ -293,7 +294,10 @@ export function createGateway(options: {
   // "Web interface from the local network only" (basis-app #301): the admin switches it on the users page; AI
   // assistants keep reaching /mcp and OAuth from outside.
   const webAccess = new WebAccess(store.settings, log);
+  // Stops every AI assistant and every key at once (#174).
+  const maintenance = createMaintenance({ store, log, clock, sessions });
   const workbench = workbenchRoutes({
+    maintenance,
     store,
     log,
     clock,
@@ -402,6 +406,7 @@ export function createGateway(options: {
     handler: (safekeeping?.whileSwapping ?? ((handler: Handler) => handler))(
       chain(
         ...(safekeeping ? [safekeeping.gate] : []),
+        maintenance.gate,
         webAccessGuard(webAccess, { open: [...OUTSIDE_PATHS, "/rest", UPLOAD_BASE] }),
         uploads.handler,
         webApp,

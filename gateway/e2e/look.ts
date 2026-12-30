@@ -291,6 +291,7 @@ async function approvalsOnPhone(from: Page) {
       system: { en: "Homey", de: "Homey" },
     },
   ];
+  let locks: { id: string; app: string; since: number }[] = [];
   const card = (id: string) => page.locator(`[id="${id}"].ch-ap__card`);
   /** Turns the pages to a request. */
   const turnTo = async (id: string) => {
@@ -471,6 +472,8 @@ async function approvalsOnPhone(from: Page) {
         ],
         releaseMinutes: [15, 60],
         sameMinutes: 15,
+        locks,
+        maintenance: { on: false, may: true },
         localOnly: false,
       },
     }),
@@ -712,6 +715,33 @@ async function approvalsOnPhone(from: Page) {
     if ((await allow.isDisabled()) !== (i === 0))
       problems.push("approvals: a request can be allowed without its file, or not with it");
   }
+  // After a no the page asks whether that is enough (#174).
+  await page.route("**/api/approvals/*/lock", (route) => {
+    asked.push(route.request().url());
+    locks = [{ id: "l1", app: "Claude", since: now }];
+    return route.fulfill({ status: 204 });
+  });
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE}/approvals#a`);
+  await page.reload();
+  await card("a").waitFor({ timeout: 15_000 });
+  const deny = async () => {
+    await page.locator(".ch-ap__answers--main .ba-button").first().click();
+    await page.waitForSelector(".ch-ap__option", { timeout: 5000 });
+  };
+  await deny();
+  await check(page, "approvals-denied", { appBar: true });
+  await page.locator(".ch-ap__option--bad").click();
+  await check(page, "approvals-stop-all", { appBar: true });
+  await page.locator(".ch-ap__answers--main .ba-button").first().click();
+  await page.locator(".ch-ap__option--warn").click();
+  await page.waitForSelector(".ch-ap__stopped", { timeout: 5000 });
+  await check(page, "approvals-locked", { appBar: true });
+  if (!asked.some((url) => url.endsWith("/a/lock")))
+    problems.push("approvals: locking the access did not reach the server");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`${BASE}/workbench/approvals`);
+  await page.waitForSelector(".ch-ap__card", { timeout: 15_000 });
   await turnTo("a");
   await card("a").locator(".ch-ap__folds .ba-disclosure").nth(1).click();
   await page.locator(".ch-ap__same .ba-button").first().click();
@@ -837,9 +867,12 @@ try {
     for (const [name, path] of [
       ["approvals", "/workbench/approvals"],
       ["approvals-alone", "/approvals"],
+      ["maintenance", "/workbench/maintenance-mode"],
     ] as const) {
       await p.goto(BASE + path);
-      await p.waitForSelector(".ch-ap", { timeout: 15_000 });
+      await p.waitForSelector(name === "maintenance" ? ".ba-maintenance section" : ".ch-ap", {
+        timeout: 15_000,
+      });
       await check(p, name, { appBar: true });
     }
     await approvalsOnPhone(p);
@@ -946,6 +979,28 @@ try {
     if (await p.locator(".ba-connection-bar").count())
       problems.push("new version: the bar still shows after reloading the page");
   }
+
+  // Maintenance mode as it is (#174), last, since it ends every other session: the bar on every page, and the way back under Approvals.
+  await dark.goto(`${BASE}/approvals`);
+  const status = await dark.evaluate(
+    async () =>
+      (
+        await fetch("/api/maintenance/on", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ lockNow: true }),
+        })
+      ).status,
+  );
+  await dark.reload();
+  await dark
+    .waitForSelector(".ba-maintenance-bar", { timeout: 10_000 })
+    .catch(() => problems.push(`maintenance: no page shows that it is on (${String(status)})`));
+  await check(dark, "approvals-maintenance", { appBar: true });
+  await dark.locator(".ch-ap__alarm--bad .ba-button").click();
+  await dark
+    .waitForSelector(".ba-maintenance-bar", { state: "detached", timeout: 10_000 })
+    .catch(() => problems.push("maintenance: it does not end under Approvals"));
 } catch (e) {
   problems.push(`The walk stopped: ${e instanceof Error ? e.message : String(e)}`);
 } finally {

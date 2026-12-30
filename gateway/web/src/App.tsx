@@ -12,6 +12,9 @@ import {
   CONNECTION_BAR_TEXTS_DE,
   CONNECTION_BAR_TEXTS_EN,
   ConnectionBar,
+  MAINTENANCE_BAR_TEXTS_DE,
+  MAINTENANCE_BAR_TEXTS_EN,
+  MaintenanceBar,
   type Reachability,
 } from "@basis-app/ui";
 import {
@@ -24,6 +27,7 @@ import {
   AiAssistantPage,
   useAiAssistants,
   useApiKeys,
+  MaintenancePage,
   BackupPage,
   BrandMark,
   ConnectionList,
@@ -167,6 +171,7 @@ interface Me {
   id: string;
   name: string;
   email: string;
+  readonly admin: boolean;
 }
 
 /** The person signed in, for the account menu of the AppBar. */
@@ -469,6 +474,8 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
             />
           ),
         };
+      case "maintenance-mode":
+        return { page: <MaintenancePage texts={texts} narrow={narrow} /> };
       case "backup":
         return {
           page: (
@@ -505,6 +512,17 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
         appName={t("custoshome.name")}
         texts={language === "de" ? CONNECTION_BAR_TEXTS_DE : CONNECTION_BAR_TEXTS_EN}
       />
+      {me && (
+        <MaintenanceBar
+          admin={me.admin}
+          href={`${WORKBENCH_BASE}/maintenance-mode`}
+          reachability={reachability}
+          texts={language === "de" ? MAINTENANCE_BAR_TEXTS_DE : MAINTENANCE_BAR_TEXTS_EN}
+          onSignedOut={() => {
+            window.location.assign("/signin");
+          }}
+        />
+      )}
       <AppBar
         brand={
           <BrandMark

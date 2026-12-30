@@ -122,10 +122,16 @@ describe("the Workbench of CustosHome", () => {
     expect(page).toContain(`<meta name="custoshome-version" content="${VERSION}">`);
     const status = await fetch(`${base}/api/status`, { headers: { cookie } });
     expect(status.headers.get("cache-control")).toBe("no-store");
-    expect(await status.json()).toEqual({ state: "running", version: VERSION });
+    expect(await status.json()).toMatchObject({
+      state: "running",
+      version: VERSION,
+      maintenance: "off",
+    });
     const ended = await fetch(`${base}/api/status`);
     expect(ended.status).toBe(200);
-    expect(await ended.json()).toEqual({ state: "running" });
+    const said: unknown = await ended.json();
+    expect(said).toMatchObject({ state: "running", maintenance: "off" });
+    expect(said).not.toHaveProperty("version");
   });
 
   it("gives the admin packages and the rights matrix with the gateway's tool", async () => {

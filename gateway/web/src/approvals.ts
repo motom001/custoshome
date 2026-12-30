@@ -61,7 +61,7 @@ export interface Past extends Named {
   readonly at?: number;
   /** The user agent it was answered with. */
   readonly device?: string;
-  readonly how?: { readonly minutes?: number; readonly along?: true };
+  readonly how?: { readonly minutes?: number; readonly along?: true; readonly locked?: true };
   readonly plan?: string;
   readonly runs?: Runs;
   /** The plan or the release still goes on. */
@@ -116,6 +116,15 @@ export interface Answer extends Omit<ApprovalsAnswer, "waiting" | "releases"> {
   readonly releases: readonly Release[];
   /** How long everything of one kind may be allowed; 0: not now, a plan waits or runs. */
   readonly sameMinutes: number;
+  /** Assistants this person stopped (#174). */
+  readonly locks?: readonly AccessLock[];
+  /** Maintenance mode, and whether this person may switch it. */
+  readonly maintenance?: { readonly on: boolean; readonly may: boolean };
+}
+export interface AccessLock {
+  readonly id: string;
+  readonly app: string | null;
+  readonly since: number;
 }
 export type Title = { readonly en: string; readonly de: string };
 export type Lang = "en" | "de";
@@ -166,7 +175,6 @@ export const WORDS = {
     notEvery: "Stop asking every time …",
     allowDelete: "Allow deleting",
     done: (what: string) => `Allowed: ${what}`,
-    refused: (what: string) => `Denied: ${what}`,
     origin: (app: string) => `What ${app} says about itself, not checked`,
     chat: "Chat",
     why: "Why",
@@ -212,6 +220,40 @@ export const WORDS = {
     nobody: "Nobody answered",
     forMinutes: (n: number) => `for ${n} min`,
     along: "along with another request",
+    withLock: "by locking the access",
+    enough: "Is that enough, or stop more?",
+    deniedMeans: "This action will not run.",
+    onlyThis: "Done, only this request",
+    onlyThisNext: (n: number) =>
+      n === 1 ? "Only this one, on to the next" : `Only this one, on to the next ${n}`,
+    mayAskAgain: (app: string) =>
+      `Otherwise ${app} may go on asking, also for the same thing again.`,
+    lock: (app: string) => `Lock the access of ${app}`,
+    lockAll: "Stops all your chats, not only this one.",
+    lockHelp:
+      "Its plans, releases and waiting requests end too. You can unlock it later without connecting it again.",
+    locked: (app: string) => `${app} is locked. What has run already stays as it is.`,
+    isLocked: (app: string) => `${app} is locked`,
+    isLockedHelp: (since: string) => `Since ${since}, for all its chats. No call gets through.`,
+    unlock: "Unlock",
+    unlocked: "Unlocked. The assistant may call again.",
+    stopAll: "Switch on maintenance mode",
+    stopAllHelp: "Every AI assistant and API key stands still, everyone else is signed out.",
+    stopAsk: "Stop everything?",
+    stopWhat: [
+      "No AI assistant and no API key gets through any more.",
+      "Everyone else is signed out.",
+      "You stay signed in on this device.",
+      "A call that is already running still finishes.",
+    ],
+    stopLasts:
+      "It stays on until you end it, also after a restart. The systems of your home go on as usual.",
+    stopNow: "Stop everything",
+    back: "Back",
+    allStopped: "Maintenance mode is on",
+    allStoppedHelp: "No AI assistant and no API key gets through. Only admins can sign in.",
+    endStop: "End maintenance",
+    stopEnded: "Maintenance has ended. AI assistants and API keys get through again.",
     today: "Today",
     yesterday: "Yesterday",
     onDevice: (device: string) => `on ${device}`,
@@ -297,7 +339,6 @@ export const WORDS = {
     notEvery: "Nicht jedes Mal fragen …",
     allowDelete: "Löschen zulassen",
     done: (what: string) => `Zugelassen: ${what}`,
-    refused: (what: string) => `Abgelehnt: ${what}`,
     origin: (app: string) => `Eigene Angaben von ${app}, nicht geprüft`,
     chat: "Chat",
     why: "Warum",
@@ -343,6 +384,42 @@ export const WORDS = {
     nobody: "Niemand hat geantwortet",
     forMinutes: (n: number) => `für ${n} Min.`,
     along: "mit einer anderen Anfrage",
+    withLock: "mit der Sperre",
+    enough: "Reicht das, oder mehr stoppen?",
+    deniedMeans: "Diese Aktion wird nicht ausgeführt.",
+    onlyThis: "Fertig, nur diese Anfrage",
+    onlyThisNext: (n: number) =>
+      n === 1 ? "Nur diese, weiter zur nächsten" : `Nur diese, weiter zu den nächsten ${n}`,
+    mayAskAgain: (app: string) =>
+      `Sonst darf ${app} weiter fragen, auch noch einmal nach derselben Sache.`,
+    lock: (app: string) => `Zugang von ${app} sperren`,
+    lockAll: "Trifft alle deine Chats, nicht nur diesen.",
+    lockHelp:
+      "Auch Pläne, Freigaben und wartende Anfragen enden. Später wieder freigeben geht, ohne neu zu verbinden.",
+    locked: (app: string) => `${app} ist gesperrt. Was schon ausgeführt wurde, bleibt bestehen.`,
+    isLocked: (app: string) => `${app} ist gesperrt`,
+    isLockedHelp: (since: string) => `Seit ${since}, für alle Chats. Kein Aufruf kommt durch.`,
+    unlock: "Wieder freigeben",
+    unlocked: "Wieder freigegeben. Der Assistent darf wieder zugreifen.",
+    stopAll: "Wartungsmodus einschalten",
+    stopAllHelp:
+      "Alle KI-Assistenten und API-Schlüssel stehen still, alle anderen werden abgemeldet.",
+    stopAsk: "Alles anhalten?",
+    stopWhat: [
+      "Kein KI-Assistent und kein API-Schlüssel kommt mehr durch.",
+      "Alle anderen Personen werden abgemeldet.",
+      "Du bleibst auf diesem Gerät angemeldet.",
+      "Ein Aufruf, der schon läuft, wird noch fertig.",
+    ],
+    stopLasts:
+      "Er bleibt an, bis du ihn beendest, auch nach einem Neustart. Die Systeme in deinem Zuhause laufen normal weiter.",
+    stopNow: "Alles anhalten",
+    back: "Zurück",
+    allStopped: "Der Wartungsmodus ist an",
+    allStoppedHelp:
+      "Kein KI-Assistent und kein API-Schlüssel kommt durch. Nur Admins können sich anmelden.",
+    endStop: "Wartung beenden",
+    stopEnded: "Die Wartung ist beendet. KI-Assistenten und API-Schlüssel kommen wieder durch.",
     today: "Heute",
     yesterday: "Gestern",
     onDevice: (device: string) => `über ${device}`,

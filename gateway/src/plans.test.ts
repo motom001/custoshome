@@ -480,6 +480,47 @@ describe("what is done (#173)", () => {
     expect((await ask("rename", "i", "Garden")).hint).toMatchObject({ why: "first" });
   });
 
+  it("locks an assistant with everything it has, and lets it go on later (#174)", async () => {
+    const { approvals, session, call, ask, answer, store } = await setUpDone();
+    store.oauth.getGrant = async (id) =>
+      ({ id }) as Awaited<ReturnType<typeof store.oauth.getGrant>>;
+    const proposed = await call(PROPOSE, {
+      chat: "Garden",
+      steps: [{ tool: "demo_change", input: { action: "delete", name: "a" } }],
+    });
+    const plan = idIn(proposed);
+    await answer((await approvals.waiting(session))[0]!.id, true);
+    await call("custoshome.plan.status", { plan });
+    const no = await ask("rename", "b", "Other");
+    const other = await ask("rename", "c", "Garden");
+    await answer(no.id, false);
+    await expect(approvals.lockAccess(session, "unknown")).rejects.toThrow();
+    await approvals.lockAccess(session, no.id);
+    expect(await approvals.waiting(session)).toEqual([]);
+    expect(await approvals.releases(session)).toEqual([]);
+    const locks = await approvals.lockedAccess(session);
+    expect(locks).toMatchObject([{ app: "Claude" }]);
+    expect(JSON.stringify(locks)).not.toContain('"claude"');
+    for (const input of [
+      { action: "rename", name: "d" },
+      { action: "delete", name: "a", plan },
+    ])
+      expect(JSON.stringify(await call("demo.change", input))).toContain("locked your access");
+    expect(JSON.stringify(await call("custoshome.plan.status", {}))).toContain(
+      "locked your access",
+    );
+    expect(await approvals.done(session)).toContainEqual(
+      expect.objectContaining({ id: other.id, outcome: "denied", how: { locked: true } }),
+    );
+    await approvals.unlockAccess(session, locks[0]!.id);
+    expect(await approvals.lockedAccess(session)).toEqual([]);
+    // The plan stays over; the no of the lock does not mark its chat.
+    expect(
+      JSON.stringify(await call("demo.change", { action: "delete", name: "a", plan })),
+    ).toContain("No such plan is open");
+    expect((await ask("rename", "e", "Garden")).hint).toMatchObject({ denied: 0 });
+  });
+
   it("lists what ran in a plan, and marks what was not one of its steps", async () => {
     const { approvals, session, call, answer } = await setUpDone();
     const step = (name: string) => ({ action: "delete", name });
