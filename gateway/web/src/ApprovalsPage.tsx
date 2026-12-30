@@ -40,9 +40,25 @@ interface Request extends WaitingApproval {
   readonly always?: true;
   readonly origin?: { readonly chat?: string; readonly why?: string; readonly program?: string };
 }
+/** A change that ran through a release (#164). */
+interface Run {
+  readonly id: string;
+  readonly at: number;
+  readonly title: Title;
+  readonly choices: readonly string[];
+  readonly input: string;
+  readonly answer: string;
+  readonly failed: boolean;
+}
 interface Release extends ActiveRelease {
   readonly scope: string;
   readonly sameKind?: { readonly title: Title; readonly choices: readonly string[] };
+  /** A plan has none; `latest` holds the newest ones. */
+  readonly runs?: {
+    readonly count: number;
+    readonly failed: number;
+    readonly latest: readonly Run[];
+  };
 }
 interface Answer extends Omit<ApprovalsAnswer, "waiting" | "releases"> {
   readonly waiting: readonly Request[];
@@ -95,6 +111,11 @@ const WORDS = {
     until: (time: string) => `until ${time}`,
     anyChange: "Any change except deleting",
     plan: (text: string) => `Plan: ${text}`,
+    ran: (n: number, failed: number) =>
+      `${n === 1 ? "1 change" : `${n} changes`} without asking${failed ? `, ${failed} failed` : ""}`,
+    ranNone: "Nothing has run without asking yet.",
+    ranNewest: (n: number) => `The newest ${n} are listed here.`,
+    failed: "Failed",
     thisDevice: "This device",
     on: "On",
     off: "Off",
@@ -141,6 +162,11 @@ const WORDS = {
     until: (time: string) => `bis ${time}`,
     anyChange: "Jede Änderung außer Löschen",
     plan: (text: string) => `Plan: ${text}`,
+    ran: (n: number, failed: number) =>
+      `${n === 1 ? "1 Änderung" : `${n} Änderungen`} ohne Rückfrage${failed ? `, ${failed} fehlgeschlagen` : ""}`,
+    ranNone: "Bisher ist nichts ohne Rückfrage durchgelaufen.",
+    ranNewest: (n: number) => `Hier stehen die neuesten ${n}.`,
+    failed: "Fehlgeschlagen",
     thisDevice: "Dieses Gerät",
     on: "An",
     off: "Aus",
@@ -395,6 +421,7 @@ export function ApprovalsPage({
                   ...(r.scope === "custoshome.plan" ? [] : [r.scopeTitle[lang]]),
                   w.until(time(r.until)),
                 ].join(" · ")}
+                below={r.runs && <Runs release={r} runs={r.runs} lang={lang} time={time} />}
               >
                 <Button
                   small
@@ -428,10 +455,13 @@ type Reply = "allow" | "deny" | "kind" | number;
 function Row({
   name,
   about,
+  below,
   children,
 }: {
   readonly name: ReactNode;
   readonly about?: string;
+  /** Under the row, over its whole width. */
+  readonly below?: ReactNode;
   readonly children?: ReactNode;
 }) {
   return (
@@ -441,7 +471,65 @@ function Row({
         {about && <span className="ch-ap__quiet">{about}</span>}
       </span>
       {children}
+      {below}
     </li>
+  );
+}
+
+/** How often a release let something through, and what. */
+function Runs({
+  release,
+  runs,
+  lang,
+  time,
+}: {
+  readonly release: Release;
+  readonly runs: NonNullable<Release["runs"]>;
+  readonly lang: Lang;
+  readonly time: (at: number) => string;
+}) {
+  const w = WORDS[lang];
+  const [open, setOpen] = useState(false);
+  if (runs.count === 0) return <p className="ch-ap__runs ch-ap__quiet">{w.ranNone}</p>;
+  return (
+    <div className="ch-ap__runs">
+      <Fold
+        label={w.ran(runs.count, runs.failed)}
+        open={open}
+        onToggle={() => {
+          setOpen(!open);
+        }}
+      >
+        <ul>
+          {runs.latest.map((run) => {
+            // A release of one kind says in its name already what it is.
+            const what = release.sameKind ? "" : kindInWords(run.title, run.choices, lang);
+            return (
+              <li key={run.id}>
+                <time dateTime={new Date(run.at).toISOString()}>{time(run.at)}</time>
+                <div>
+                  {run.failed && <Tag tone="bad">{w.failed}</Tag>}
+                  {what && <p>{what}</p>}
+                  {run.answer && (
+                    <p>
+                      <bdi>{run.answer}</bdi>
+                    </p>
+                  )}
+                  {run.input && (
+                    <p className="ch-ap__quiet">
+                      <bdi>{run.input}</bdi>
+                    </p>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+        {runs.count > runs.latest.length && (
+          <p className="ch-ap__quiet">{w.ranNewest(runs.latest.length)}</p>
+        )}
+      </Fold>
+    </div>
   );
 }
 

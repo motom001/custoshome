@@ -406,6 +406,38 @@ body {
 .ch-ap__rows .ba-button {
   flex: none;
 }
+.ch-ap__rows > li:has(> .ch-ap__runs) {
+  flex-wrap: wrap;
+}
+.ch-ap__rows > li:has(> .ch-ap__runs) > .ch-ap__row-text {
+  flex: 1 1 0;
+}
+.ch-ap__runs {
+  flex: 0 0 100%;
+  min-width: 0;
+}
+.ch-ap__runs ul {
+  max-height: 50vh;
+  padding: 0;
+  margin: 0;
+  overflow: auto;
+  list-style: none;
+}
+.ch-ap__runs li {
+  display: flex;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--ba-line);
+}
+.ch-ap__runs time {
+  flex: none;
+  color: var(--ba-muted);
+  font-variant-numeric: tabular-nums;
+}
+.ch-ap__runs li > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 @media (pointer: coarse) {
   .ch-ap .ba-button:not(.ba-button--link) {
     min-height: 44px;

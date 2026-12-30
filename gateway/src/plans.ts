@@ -2,6 +2,7 @@ import {
   APPROVAL_MS,
   type Actor,
   Approvals,
+  type ApprovalRequest,
   type ApprovalsOptions,
   type AuditLog,
   Confirmations,
@@ -23,6 +24,7 @@ import {
 } from "@basis-app/server";
 import {
   type Kind,
+  type KindRelease,
   KindReleases,
   SAME_MINUTES,
   type WantedFile,
@@ -30,13 +32,16 @@ import {
   forPage,
   kindIdOf,
   kindOf,
+  markOf,
   titleWithFile,
   titleWithKind,
+  titleWithMark,
   titleWithOrigin,
   wantedFileOf,
 } from "./same-kind.ts";
 import { CHAT_INPUT, type Origin, oneLine, originOf, saidWith, withoutOrigin } from "./origin.ts";
 import { hashOf } from "./input-hash.ts";
+import { type Covering, ReleaseRuns } from "./release-runs.ts";
 import { ADDRESS_TOOL, FILE_INPUT, type HeldFile, type Uploads } from "./uploads.ts";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/validators/ajv";
 
@@ -88,6 +93,8 @@ const ENDED = "plan.ended";
 /** The whole text of a plan that waits; the approvals of basis-app keep at most 4000 characters. */
 const SHOWN = "plan.shown";
 const KIND_SUFFIX = "~kind";
+/** Where `@basis-app/server` keeps the releases of a whole system. */
+const SYSTEM_RELEASE = "approval.release";
 /** An assistant can only name a file that is there. */
 const NO_FILE =
   `There is no such file, or it was removed after its time. Send it to an address from ${ADDRESS_TOOL.replaceAll(".", "_")} ` +
@@ -339,6 +346,9 @@ export class PlanApprovals extends Approvals {
   private readonly uploads: Uploads | undefined;
   private readonly plans: Plans;
   private readonly byKind: KindReleases;
+  private readonly state: Store["short"];
+  /** What ran through the releases (#164). */
+  readonly runs: ReleaseRuns;
   private readonly audit: AuditLog;
 
   constructor(options: ApprovalsOptions, plans: Plans, uploads?: Uploads) {
@@ -346,6 +356,8 @@ export class PlanApprovals extends Approvals {
     this.uploads = uploads;
     this.plans = plans;
     this.byKind = new KindReleases(options.store, options.clock);
+    this.state = options.store.short;
+    this.runs = new ReleaseRuns(options.store, options.clock);
     this.audit = options.log;
   }
 
@@ -373,7 +385,19 @@ export class PlanApprovals extends Approvals {
   /** While a plan is open, a release does not cover what departs from it. It never covers handing over a file. */
   override async released(actor: Actor, tool: string, needs: readonly Right[]): Promise<boolean> {
     if (this.uploads?.takes(tool)) return false;
-    return !(await this.plans.open(actor)) && (await super.released(actor, tool, needs));
+    if ((await this.plans.open(actor)) || !(await super.released(actor, tool, needs))) return false;
+    this.runs.through(await this.systemRelease(actor, tool));
+    return true;
+  }
+
+  private async systemRelease(actor: Actor, tool: string): Promise<Covering | null> {
+    const [system, instance] = tool.split(".");
+    const scope = instance?.startsWith("@") ? `${system}.${instance}` : system;
+    const entry = await this.state.get(
+      SYSTEM_RELEASE,
+      `${actor.account!.id}:${actor.viaId ?? ""}:${scope}`,
+    );
+    return entry && { id: (entry.value as Release).id, until: entry.until ?? 0 };
   }
 
   override async hold(given: Parameters<Approvals["hold"]>[0]): ReturnType<Approvals["hold"]> {
@@ -402,8 +426,11 @@ export class PlanApprovals extends Approvals {
       };
     if (!this.departing.has(args)) {
       const kind = this.kinds.get(args);
-      if (!kind) return super.hold(input);
-      if (!(await this.plans.open(input.actor)) && (await this.byKind.covers(input.actor, kind)))
+      const { actor, tool } = input;
+      const covering =
+        kind && !(await this.plans.open(actor)) ? await this.byKind.covering(actor, kind) : null;
+      if (covering) {
+        this.runs.through(covering);
         return {
           outcome: "allowed",
           preview: germanFor(input.actor)
@@ -412,13 +439,23 @@ export class PlanApprovals extends Approvals {
           until: 0,
           isNew: false,
         };
-      return super.hold({
+      }
+      const call = hashOf([actor.viaId, tool, args]);
+      const held = await super.hold({
         ...input,
         ask: async () => {
           const shown = await input.ask();
-          return { ...shown, title: titleWithKind(shown.title, input.actor, kind) };
+          const title = titleWithMark(shown.title, { connection: actor.viaId ?? "", call });
+          return { ...shown, title: kind ? titleWithKind(title, actor, kind) : title };
         },
       });
+      // Allowed along with another request: it ran through the release, not by a yes of its own.
+      if (held.outcome === "allowed" && (await this.runs.wasAlong(actor.account!.id, call)))
+        this.runs.through(
+          (kind && (await this.byKind.covering(actor, kind))) ??
+            (await this.systemRelease(actor, tool)),
+        );
+      return held;
     }
     return super.hold({
       ...input,
@@ -510,8 +547,23 @@ export class PlanApprovals extends Approvals {
     // `single` also checks that the person themselves answers.
     if (input.allow && input.releaseMinutes !== undefined && (await this.single(actor)))
       throw new Refused("invalid");
+    if (input.allow && input.releaseMinutes !== undefined && wanted)
+      for (const other of await super.waiting(actor))
+        if (
+          other.id !== id &&
+          !other.deletes &&
+          other.scope === wanted.scope &&
+          markOf(other)?.connection === markOf(wanted)?.connection
+        )
+          await this.along(actor, other);
     await super.answer(actor, id, input);
     if (!input.allow && wants) this.uploads?.remove(wants.call);
+  }
+
+  /** Marked before the answer: a held call acts on it at once. */
+  private async along(actor: Actor, request: ApprovalRequest): Promise<void> {
+    const mark = markOf(request);
+    if (mark) await this.runs.allowAlong(actor.account!.id, mark.call);
   }
 
   /** The person drops the file into a request that waits for one. */
@@ -545,16 +597,23 @@ export class PlanApprovals extends Approvals {
       },
     });
     for (const other of open)
-      if (other !== asked && kindIdOf(other) === kind)
+      if (other !== asked && kindIdOf(other) === kind) {
+        await this.along(actor, other);
         await super.answer(actor, other.id, { allow: true }).catch((error: unknown) => {
           // Answered elsewhere or over in the meantime.
           if (!(error instanceof Refused)) throw error;
         });
+      }
   }
 
   /** A running plan stands beside the releases, where the person can end it. */
-  override async releases(actor: Actor): Promise<Release[]> {
-    const releases = await super.releases(actor);
+  override async releases(actor: Actor): Promise<KindRelease[]> {
+    const releases: KindRelease[] = [
+      ...(await super.releases(actor)), // Only the person themselves.
+    ];
+    releases.unshift(...(await this.byKind.list(actor.account!.id)).map((k) => k.release));
+    for (const release of releases)
+      release.runs = await this.runs.of(actor.account!.id, release.id);
     const plans = await this.plans.ofPerson(actor.account!.id);
     return [
       ...plans
@@ -573,7 +632,6 @@ export class PlanApprovals extends Approvals {
             until,
           };
         }),
-      ...(await this.byKind.list(actor.account!.id)).map((k) => k.release),
       ...releases,
     ];
   }
@@ -585,6 +643,7 @@ export class PlanApprovals extends Approvals {
     const kind = (await this.byKind.list(actor.account!.id)).find((k) => k.release.id === id);
     if (kind) {
       await this.byKind.end(kind.key);
+      await this.runs.end(actor.account!.id, id);
       await this.audit.record({
         actor: actor.account!.id,
         via: actor.via,
@@ -596,12 +655,14 @@ export class PlanApprovals extends Approvals {
       });
       return;
     }
-    return super.endRelease(actor, id);
+    await super.endRelease(actor, id);
+    await this.runs.end(actor.account!.id, id);
   }
 
   override async endAccount(accountId: string): Promise<void> {
     await this.plans.endAccount(accountId);
     await this.byKind.endAccount(accountId);
+    await this.runs.endAccount(accountId);
     await super.endAccount(accountId);
   }
 }
@@ -679,11 +740,18 @@ export class PlanConfirmations extends Confirmations {
     }
     const plan = await this.plans.open(actor);
     if (!plan) {
-      if (input.kind === "write" && decision === "confirm" && !takes) {
-        const kind = source && kindOf(source, tool, args, await this.may.neededBy(tool, args));
-        if (kind) this.asks.hasKind(args, kind);
-      }
-      return super.run(call);
+      if (input.kind !== "write" || decision !== "confirm" || takes) return super.run(call);
+      const kind =
+        (source && kindOf(source, tool, args, await this.may.neededBy(tool, args))) ?? null;
+      if (kind) this.asks.hasKind(args, kind);
+      const title = this.may.info(tool)?.title ?? { en: tool, de: tool };
+      const { runs } = this.asks;
+      const run: typeof input.run = (trace) =>
+        runs.noted({ actor, title, kind, args }, () => input.run(trace), {
+          result: input.logged?.result,
+          failed: input.failed,
+        });
+      return runs.during(() => super.run({ ...call, run }));
     }
 
     const reads = input.kind !== "write";
