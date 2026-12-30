@@ -9,6 +9,7 @@ import {
   newId,
 } from "@basis-app/server";
 import type { Origin } from "./origin.ts";
+import type { Hint } from "./request-history.ts";
 import type { Covering, RunsOfRelease } from "./release-runs.ts";
 
 /**
@@ -47,6 +48,9 @@ export interface CallMark {
  * A title that carries the kind and the origin through the stored request of `@basis-app/server`, which keeps it as it
  * is.
  */
+/** The tool that hands in a plan. */
+export const PROPOSE_TOOL = "custoshome.plan.propose";
+
 interface KindTitle extends Title {
   kind?: Kind & { connection: string };
   origin?: Origin;
@@ -129,6 +133,8 @@ export interface Waiting extends ApprovalRequest {
   /** Of a plan, as the assistant puts it; never checked. */
   purpose?: string;
   steps?: ShownStep[];
+  /** What happened in the same chat before (#173). */
+  hint?: Hint;
   /** Of a plan that takes the place of the running one. */
   replaces?: true;
 }
@@ -235,7 +241,8 @@ export class KindReleases {
     return entry && { id: (entry.value as KindRelease).id, until: entry.until ?? 0 };
   }
 
-  async start(accountId: string, request: ApprovalRequest): Promise<void> {
+  /** Returns the id of the release. */
+  async start(accountId: string, request: ApprovalRequest): Promise<string> {
     const { kind, en, de } = request.title as KindTitle;
     const now = this.clock();
     const release: Omit<KindRelease, "until"> = {
@@ -252,6 +259,7 @@ export class KindReleases {
       release,
       now + SAME_MINUTES * 60_000,
     );
+    return release.id;
   }
 
   async list(accountId: string): Promise<{ key: string; release: KindRelease }[]> {

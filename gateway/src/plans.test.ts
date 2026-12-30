@@ -15,9 +15,8 @@ import { PROPOSE, PlanApprovals, PlanConfirmations, Plans, planTools } from "./p
 const idIn = (said: unknown) => /plan_[\w-]{10,}/u.exec(JSON.stringify(said))![0];
 
 /** What takes longer than a test over HTTP should: an answer after the assistant stopped waiting. Made-up data only. */
-async function setUp(holdMs: number) {
-  const store = memoryStore();
-  const clock = Date.now;
+async function setUp(holdMs: number, clock: () => number = Date.now) {
+  const store = memoryStore({ clock });
   const log = new AuditLog(store, clock);
   const rights = new Rights(store, log, clock, {
     connectionDefault: "read",
@@ -221,7 +220,10 @@ describe("everything of one kind (#158)", () => {
     expect(await after).toMatchObject({ status: "denied" });
     expect(ran).toHaveLength(72);
     expect(await store.short.list("same-kind.release", "sam:")).toEqual([]);
-    expect(await store.short.list("release.run")).toEqual([]);
+    // What ran stays on the list of what is done (#173).
+    const past = (await approvals.done(session)).find((p) => p.id === asked.id);
+    expect(past).toMatchObject({ how: { minutes: 15, kind: true }, runs: { count: 71 } });
+    expect(past).not.toHaveProperty("open");
   });
 
   it("shows what ran through the release of a whole system (#164)", async () => {
@@ -380,5 +382,125 @@ describe("reading that is asked (#168)", () => {
       "No such plan is open",
     );
     expect(await approvals.waiting(session)).toEqual([]);
+  });
+});
+
+describe("what is done (#173)", () => {
+  const DAY = 24 * 60 * 60_000;
+  const setUpDone = async () => {
+    let ahead = 0;
+    const all = await setUp(20, () => Date.now() + ahead);
+    const { tools, rights, session, approvals, store } = all;
+    tools.add({
+      name: "demo.change",
+      title: { en: "Entries", de: "Einträge" },
+      description: "Made up.",
+      kind: "write",
+      rights: { by: "action", values: { rename: ["U"], delete: ["D"] } },
+      inputSchema: {
+        type: "object",
+        properties: {
+          action: { type: "string", enum: ["rename", "delete"] },
+          name: { type: "string" },
+        },
+        required: ["action", "name"],
+      },
+      preview: async (i) => `${String(i.action)} ${String(i.name)}`,
+      run: async () => "Done.",
+    });
+    await rights.setMany(session, [
+      { column: { kind: "connection", id: "claude" }, row: "demo.change", level: "confirm" },
+    ]);
+    store.sessions.get = async () =>
+      ({ userAgent: "Made-up browser" }) as Awaited<ReturnType<typeof store.sessions.get>>;
+    /** Asks until the request waits, whatever the assistant is told about plans. */
+    const ask = async (action: string, name: string, chat?: string) => {
+      const input = { action, name, ...(chat ? { origin: { chat } } : {}) };
+      for (let i = 0; i < 2; i++) {
+        await all.call("demo.change", input);
+        const found = (await approvals.waiting(session)).find((w) => w.input.includes(`"${name}"`));
+        if (found) return found;
+      }
+      throw new Error("It does not wait");
+    };
+    const answer = (id: string, allow: boolean) => approvals.answer(session, id, { allow });
+    const later = (ms: number) => {
+      ahead += ms;
+    };
+    return { ...all, ask, answer, later };
+  };
+
+  it("lists answers with their device, and what has run out", async () => {
+    const { approvals, session, ask, answer, later } = await setUpDone();
+    const yes = await ask("rename", "a", "Garden");
+    await answer(yes.id, true);
+    later(1000);
+    const no = await ask("delete", "b", "Garden");
+    await answer(no.id, false);
+    later(1000);
+    const late = await ask("rename", "c");
+    expect(await approvals.done(session)).toHaveLength(2);
+    later(11 * 60_000);
+    const done = await approvals.done(session);
+    expect(done).toMatchObject([
+      { id: late.id, outcome: "expired" },
+      { id: no.id, outcome: "denied", device: "Made-up browser", chat: "Garden", deletes: true },
+      { id: yes.id, outcome: "allowed", device: "Made-up browser", chat: "Garden" },
+    ]);
+    expect(JSON.stringify(done)).not.toContain("claude");
+    // Only the person themselves, and only for some days.
+    await expect(approvals.done({ ...session, via: "connection" } as Actor)).rejects.toThrow();
+    later(4 * DAY);
+    expect(await approvals.done(session)).toEqual([]);
+  });
+
+  it("marks a request by what happened in its chat within a day", async () => {
+    const { ask, answer, later } = await setUpDone();
+    expect((await ask("rename", "a")).hint).toMatchObject({ why: "no-chat" });
+    for (const [name, why] of [
+      ["b", "first"],
+      ["c", "some"],
+      ["d", "some"],
+      ["e", "known"],
+    ] as const) {
+      const asked = await ask("rename", name, "Garden");
+      expect(asked.hint).toMatchObject({ why });
+      await answer(asked.id, true);
+    }
+    // What deletes gets no green light, however well known the chat is.
+    const deletes = await ask("delete", "f", "Garden");
+    expect(deletes.hint).toMatchObject({ why: "some", allowed: 4, denied: 0 });
+    await answer(deletes.id, false);
+    const after = (await ask("rename", "g", "Garden")).hint!;
+    expect(after).toMatchObject({ why: "denied", allowed: 4, denied: 1 });
+    expect(after.latest[0]).toMatchObject({ id: deletes.id, outcome: "denied" });
+    // The same action from a chat with another name.
+    expect((await ask("delete", "h", "Other")).hint).toMatchObject({ why: "same-denied" });
+    later(DAY + 15 * 60_000);
+    expect((await ask("rename", "i", "Garden")).hint).toMatchObject({ why: "first" });
+  });
+
+  it("lists what ran in a plan, and marks what was not one of its steps", async () => {
+    const { approvals, session, call, answer } = await setUpDone();
+    const step = (name: string) => ({ action: "delete", name });
+    const first = await call(PROPOSE, {
+      purpose: "Tidy up",
+      chat: "Garden",
+      steps: [{ tool: "demo_change", input: step("a") }],
+    });
+    const plan = idIn(first);
+    const [asked] = await approvals.waiting(session);
+    await answer(asked!.id, true);
+    await call("custoshome.plan.status", { plan });
+    for (const name of ["a", "b"]) await call("demo.change", { ...step(name), plan });
+    const [running] = await approvals.done(session);
+    expect(running).toMatchObject({ purpose: "Tidy up", chat: "Garden", open: true });
+    await call("custoshome.plan.done", { plan });
+    const [done] = await approvals.done(session);
+    expect(done).not.toHaveProperty("open");
+    expect(done!.runs).toMatchObject({ count: 2, failed: 0 });
+    const runs = done!.runs!.latest.map((r) => [r.input, r.rights, r.extra]);
+    expect(runs).toContainEqual(["action: delete · name: a", ["D"], undefined]);
+    expect(runs).toContainEqual(["action: delete · name: b", ["D"], true]);
   });
 });

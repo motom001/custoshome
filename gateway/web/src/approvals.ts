@@ -1,5 +1,10 @@
 /** What the page "Approvals" and its cards share: what the server sends, the words, and choices in words. */
-import type { ActiveRelease, ApprovalsAnswer, WaitingApproval } from "@basis-app/workbench";
+import {
+  type ActiveRelease,
+  type ApprovalsAnswer,
+  type WaitingApproval,
+  deviceName,
+} from "@basis-app/workbench";
 
 export interface Request extends WaitingApproval {
   readonly overview?: string;
@@ -23,8 +28,44 @@ export interface Request extends WaitingApproval {
   /** Of a plan, as the assistant puts it. */
   readonly purpose?: string;
   readonly steps?: readonly Step[];
+  /** What happened in the same chat within a day (#173). */
+  readonly hint?: Hint;
   /** What the assistant says about itself; nobody checked it. */
   readonly origin?: { readonly chat?: string; readonly why?: string; readonly program?: string };
+}
+type Outcome = "allowed" | "denied" | "expired";
+export interface Hint {
+  readonly why: "denied" | "same-denied" | "no-chat" | "first" | "known" | "some";
+  readonly allowed: number;
+  readonly denied: number;
+  /** Newest first. */
+  readonly latest: readonly (Named & {
+    readonly id: string;
+    readonly outcome: Outcome;
+    readonly at?: number;
+  })[];
+}
+/** What a headline is made from. */
+export type Named = Pick<Request, "tool" | "title" | "preview" | "purpose">;
+/** A request that was answered or has run out (#173). */
+export interface Past extends Named {
+  readonly id: string;
+  readonly app: string | null;
+  readonly scopeTitle: Title;
+  readonly chat?: string;
+  readonly table?: readonly RightsTable[];
+  readonly departs?: true;
+  readonly deletes: boolean;
+  readonly until: number;
+  readonly outcome: Outcome;
+  readonly at?: number;
+  /** The user agent it was answered with. */
+  readonly device?: string;
+  readonly how?: { readonly minutes?: number; readonly along?: true };
+  readonly plan?: string;
+  readonly runs?: Runs;
+  /** The plan or the release still goes on. */
+  readonly open?: true;
 }
 export type Right = "C" | "R" | "U" | "D" | "X";
 export interface RightsRow {
@@ -44,7 +85,7 @@ interface Step {
   readonly rights: readonly Right[];
   readonly text: string;
 }
-/** A change that ran through a release (#164). */
+/** A change that ran through a release (#164), or any call of a plan (#173). */
 export interface Run {
   readonly id: string;
   readonly at: number;
@@ -53,18 +94,22 @@ export interface Run {
   readonly input: string;
   readonly answer: string;
   readonly failed: boolean;
+  readonly rights?: readonly Right[];
+  /** Allowed by the plan, but not one of its steps. */
+  readonly extra?: true;
+}
+export interface Runs {
+  readonly count: number;
+  readonly failed: number;
+  /** The newest ones, newest first. */
+  readonly latest: readonly Run[];
 }
 export interface Release extends ActiveRelease {
   readonly scope: string;
   readonly sameKind?: { readonly title: Title; readonly choices: readonly string[] };
   /** Of a plan: the chat, as the assistant names it. */
   readonly chat?: string;
-  /** A plan has none; `latest` holds the newest ones. */
-  readonly runs?: {
-    readonly count: number;
-    readonly failed: number;
-    readonly latest: readonly Run[];
-  };
+  readonly runs?: Runs;
 }
 export interface Answer extends Omit<ApprovalsAnswer, "waiting" | "releases"> {
   readonly waiting: readonly Request[];
@@ -147,6 +192,56 @@ export const WORDS = {
     plan: (text: string) => `Plan: ${text}`,
     ran: (n: number, failed: number) =>
       `${n === 1 ? "1 change" : `${n} changes`} without asking${failed ? `, ${failed} failed` : ""}`,
+    calls: (n: number, failed: number) =>
+      `${n === 1 ? "1 call" : `${n} calls`} in this plan${failed ? `, ${failed} failed` : ""}`,
+    lists: "Requests",
+    current: "Current",
+    doneTab: "Done",
+    doneNone: "Nothing yet. Answered requests stay here for three days.",
+    doneFailed: "The answered requests cannot be loaded right now.",
+    doneKept: "Requests stay here for three days.",
+    doneNoMatch: "No request matches.",
+    doneAlready: "This request is done already.",
+    showDone: "Show under “Done”",
+    toList: "All requests",
+    chats: "Chat",
+    allChats: "All chats",
+    outcomes: "Outcome",
+    allOutcomes: "All outcomes",
+    outcome: { allowed: "Allowed", denied: "Denied", expired: "Ran out" },
+    nobody: "Nobody answered",
+    forMinutes: (n: number) => `for ${n} min`,
+    along: "along with another request",
+    today: "Today",
+    yesterday: "Yesterday",
+    onDevice: (device: string) => `on ${device}`,
+    planOpen: "The plan is still running.",
+    planOver: "The plan is over.",
+    releaseOpen: "The release is still running.",
+    did: (app: string) => `What ${app} did`,
+    didNothing: (app: string) => `${app} has done nothing with it.`,
+    extra: "not one of the steps, but allowed",
+    noChatGroup: "No chat named",
+    hint: {
+      denied: "Denied in this chat before",
+      "same-denied": "You denied this action before",
+      "no-chat": "No chat named",
+      first: "First request in 24 hours",
+      known: "Known chat",
+      some: "This chat so far",
+    },
+    hintTag: {
+      denied: "Denied before",
+      "same-denied": "Denied before",
+      first: "First request",
+      known: "Known",
+    },
+    hintCount: (allowed: number, denied: number) =>
+      `In the last 24 hours: ${allowed} allowed, ${denied} denied.`,
+    hintNoChat: (app: string) => `${app} did not say which chat this comes from.`,
+    hintElsewhere: "You denied the same action within the last 24 hours, in another chat.",
+    hintUnchecked: (app: string) =>
+      `Matched by the chat name ${app} gives. It is not checked: another chat could give the same one.`,
     ranNone: "Nothing has run without asking yet.",
     ranNewest: (n: number) => `The newest ${n} are listed here.`,
     failed: "Failed",
@@ -228,6 +323,57 @@ export const WORDS = {
     plan: (text: string) => `Plan: ${text}`,
     ran: (n: number, failed: number) =>
       `${n === 1 ? "1 Änderung" : `${n} Änderungen`} ohne Rückfrage${failed ? `, ${failed} fehlgeschlagen` : ""}`,
+    calls: (n: number, failed: number) =>
+      `${n === 1 ? "1 Aufruf" : `${n} Aufrufe`} in diesem Plan${failed ? `, ${failed} fehlgeschlagen` : ""}`,
+    lists: "Anfragen",
+    current: "Aktuell",
+    doneTab: "Erledigt",
+    doneNone: "Noch nichts. Beantwortete Anfragen bleiben hier drei Tage stehen.",
+    doneFailed: "Die erledigten Anfragen lassen sich gerade nicht laden.",
+    doneKept: "Anfragen bleiben hier drei Tage stehen.",
+    doneNoMatch: "Keine Anfrage passt dazu.",
+    doneAlready: "Diese Anfrage ist schon erledigt.",
+    showDone: "Unter „Erledigt“ ansehen",
+    toList: "Alle Anfragen",
+    chats: "Chat",
+    allChats: "Alle Chats",
+    outcomes: "Ergebnis",
+    allOutcomes: "Alle Ergebnisse",
+    outcome: { allowed: "Zugelassen", denied: "Abgelehnt", expired: "Abgelaufen" },
+    nobody: "Niemand hat geantwortet",
+    forMinutes: (n: number) => `für ${n} Min.`,
+    along: "mit einer anderen Anfrage",
+    today: "Heute",
+    yesterday: "Gestern",
+    onDevice: (device: string) => `über ${device}`,
+    planOpen: "Der Plan läuft noch.",
+    planOver: "Der Plan ist beendet.",
+    releaseOpen: "Die Freigabe läuft noch.",
+    did: (app: string) => `Was ${app} getan hat`,
+    didNothing: (app: string) => `${app} hat damit nichts getan.`,
+    extra: "stand nicht in den Schritten, aber erlaubt",
+    noChatGroup: "Kein Chat genannt",
+    hint: {
+      denied: "In diesem Chat schon abgelehnt",
+      "same-denied": "Diese Aktion hast du schon abgelehnt",
+      "no-chat": "Kein Chat genannt",
+      first: "Erste Anfrage in 24 Stunden",
+      known: "Bekannter Chat",
+      some: "Bisher in diesem Chat",
+    },
+    hintTag: {
+      denied: "Schon abgelehnt",
+      "same-denied": "Schon abgelehnt",
+      first: "Erste Anfrage",
+      known: "Bekannt",
+    },
+    hintCount: (allowed: number, denied: number) =>
+      `In den letzten 24 Stunden: ${allowed} zugelassen, ${denied} abgelehnt.`,
+    hintNoChat: (app: string) => `${app} hat nicht gesagt, aus welchem Chat das kommt.`,
+    hintElsewhere:
+      "Dieselbe Aktion hast du in den letzten 24 Stunden in einem anderen Chat abgelehnt.",
+    hintUnchecked: (app: string) =>
+      `Zugeordnet nach dem Chatnamen, den ${app} angibt. Geprüft ist er nicht: Ein anderer Chat könnte denselben nennen.`,
     ranNone: "Bisher ist nichts ohne Rückfrage durchgelaufen.",
     ranNewest: (n: number) => `Hier stehen die neuesten ${n}.`,
     failed: "Fehlgeschlagen",
@@ -301,9 +447,53 @@ export const rowInWords = ({ title, choices }: RightsRow, lang: Lang) =>
 
 const HEADLINE_MAX = 90;
 /** What a call does, where one short line says it. */
-export const inOneLine = (r: Request) =>
+export const inOneLine = (r: Named) =>
   r.tool !== PLAN && r.preview && r.preview.length <= HEADLINE_MAX && !r.preview.includes("\n")
     ? r.preview
     : undefined;
 /** The headline of a request: the purpose of a plan, what a call does, otherwise the name of its tool. */
-export const headline = (r: Request, lang: Lang) => r.purpose ?? inOneLine(r) ?? r.title[lang];
+export const headline = (r: Named, lang: Lang) => r.purpose ?? inOneLine(r) ?? r.title[lang];
+
+export const HINT_TONE = {
+  denied: "bad",
+  "same-denied": "warn",
+  "no-chat": "warn",
+  first: "warn",
+  known: "good",
+  some: undefined,
+} as const satisfies Record<Hint["why"], "bad" | "warn" | "good" | undefined>;
+export const OUTCOME_TONE = { allowed: "good", denied: "bad", expired: "warn" } as const;
+
+export const RIGHTS = ["C", "R", "U", "D", "X"] as const;
+/** Every right a request asks for, without what its plan has already. */
+export const rightsOf = (r: Pick<Request, "table">) => {
+  const all = new Set(
+    (r.table ?? []).flatMap((t) => t.rows.flatMap((x) => (x.allowed ? [] : x.rights))),
+  );
+  return RIGHTS.filter((right) => all.has(right));
+};
+export const systemsOf = (r: Pick<Request, "table" | "scopeTitle">, lang: Lang) =>
+  r.table?.length ? r.table.map((t) => t.system[lang]).join(", ") : r.scopeTitle[lang];
+
+/** "iPhone, Safari". */
+export function deviceInWords(userAgent: string): string {
+  const { browser, system } = deviceName(userAgent);
+  const own = /iPhone|iPad/u.exec(userAgent)?.[0] ?? system;
+  return [own, browser].filter(Boolean).join(", ");
+}
+
+/** In groups, in the order the first of each came. */
+export function grouped<T>(all: readonly T[], nameOf: (one: T) => string): [string, T[]][] {
+  const out = new Map<string, T[]>();
+  for (const one of all) {
+    const name = nameOf(one);
+    const group = out.get(name);
+    if (group) group.push(one);
+    else out.set(name, [one]);
+  }
+  return [...out];
+}
+export const chatOf = (r: Request) => r.origin?.chat ?? "";
+/** Requests of one chat stand together. */
+export const byChat = (waiting: readonly Request[]) =>
+  grouped(waiting, chatOf).flatMap(([, requests]) => requests);

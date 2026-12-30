@@ -8,7 +8,7 @@ export function Fold({
   onToggle,
   children,
 }: {
-  readonly label: string;
+  readonly label: ReactNode;
   readonly open: boolean;
   readonly onToggle: () => void;
   readonly children: ReactNode;
