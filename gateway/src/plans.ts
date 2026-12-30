@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import {
   APPROVAL_MS,
   type Actor,
-  type ApprovalRequest,
   Approvals,
   type ApprovalsOptions,
   type AuditLog,
