@@ -14,6 +14,7 @@
  *   - a restore in the Workbench does not bring the data back after CustosHome started again,
  *   - an open page does not show a new approval in the menu and the tab title (#154),
  *   - the page "Approvals" (#149) is missing in the Workbench or on its own,
+ *   - on a phone, something on it sticks out or overlaps, or "all of this kind" does not reach the server (#158),
  *   - an open page does not say that CustosHome is away, or that a newer version runs after it is back,
  *   - "My account" does not stand in the three columns (groups, items, the chosen item),
  *   - Enter in a field does not send its form (setup, password, sign-in).
@@ -181,6 +182,171 @@ async function approvalsFollow(page: Page) {
   await page.unroute("**/api/approvals");
 }
 
+/** Approvals on a phone (#158): short cards, nothing sticks out, and a release by kind reaches the server. */
+async function approvalsOnPhone(from: Page) {
+  const dark = await from.evaluate(() => matchMedia("(prefers-color-scheme: dark)").matches);
+  const context = await from
+    .context()
+    .browser()!
+    .newContext({
+      storageState: await from.context().storageState(),
+      viewport: { width: 375, height: 812 },
+      deviceScaleFactor: 2,
+      hasTouch: true,
+      isMobile: true,
+      locale: dark ? "de-DE" : "en-GB",
+      colorScheme: dark ? "dark" : "light",
+    });
+  // This browser has notifications on; headless Chromium itself has none.
+  await context.addInitScript(() => {
+    Object.defineProperty(Notification, "permission", { get: () => "granted" });
+    navigator.serviceWorker.getRegistration = async () =>
+      ({
+        pushManager: { getSubscription: async () => ({ endpoint: "https://push.example.org/1" }) },
+      }) as unknown as ServiceWorkerRegistration;
+  });
+  const page = await context.newPage();
+  const now = Date.now();
+  const entries = { en: "Set up many entries at once", de: "Viele Einträge auf einmal einrichten" };
+  const system = { en: "Home Assistant", de: "Home Assistant" };
+  const deletes = (id: string, room: string) => ({
+    id,
+    app: "Claude",
+    tool: "home_assistant.setup.change",
+    title: entries,
+    scope: "home_assistant",
+    scopeTitle: system,
+    preview: dark ? `Löscht den Bereich „${room}“.` : `Deletes the area “${room}”.`,
+    input: JSON.stringify({ action: "delete", what: "area", items: [{ id: room }] }, null, 2),
+    deletes: true,
+    askedAt: now,
+    until: now + 9 * 60_000,
+    sameKind: { id: "k", choices: ["delete", "area"] },
+  });
+  await page.route("**/api/approvals", (route) =>
+    route.fulfill({
+      json: {
+        waiting: [
+          deletes("a", dark ? "Gästezimmer" : "Guest room"),
+          {
+            ...deletes("b", ""),
+            tool: "docker.containers.restart",
+            title: { en: "Restart a container", de: "Container neu starten" },
+            scope: "docker",
+            scopeTitle: { en: "Docker", de: "Docker" },
+            preview: Array.from(
+              { length: 14 },
+              (_, i) => `demo-container-${String(i)}: restart`,
+            ).join("\n"),
+            deletes: false,
+            sameKind: { id: "r", choices: [] },
+          },
+          deletes("c", dark ? "Abstellraum" : "Storage room"),
+        ],
+        releases: [
+          {
+            id: "kind_1",
+            app: "Claude",
+            scope: "home_assistant",
+            scopeTitle: system,
+            since: now,
+            until: now + 12 * 60_000,
+            sameKind: { title: entries, choices: ["create", "area"] },
+          },
+          {
+            id: "r2",
+            app: "Claude",
+            scope: "docker",
+            scopeTitle: { en: "Docker", de: "Docker" },
+            since: now,
+            until: now + 50 * 60_000,
+          },
+        ],
+        releaseMinutes: [15, 60],
+        sameMinutes: 15,
+        localOnly: false,
+      },
+    }),
+  );
+  const device = (id: string, userAgent: string) => ({ id, userAgent, createdAt: now });
+  await page.route("**/api/push", (route) =>
+    route.fulfill({
+      json: {
+        publicKey: "",
+        devices: [
+          // The SHA-256 of the address above: this device.
+          device("Vy7T27PJN_Q0To7s3-1qEiyH0c-NA-byEYEpZq8_9Tk", ""),
+          device(
+            "other",
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0.0.0 Safari/537.36",
+          ),
+        ],
+      },
+    }),
+  );
+  const asked: string[] = [];
+  await page.route("**/api/approvals/*", (route) => {
+    asked.push(route.request().url());
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto(`${BASE}/approvals`);
+  await page.waitForSelector(".ch-ap__card", { timeout: 15_000 });
+  await page.waitForSelector(".ch-ap__rows", { timeout: 15_000 });
+  for (const width of [375, 320]) {
+    await page.setViewportSize({ width, height: 812 });
+    const wrong = await page.evaluate(() => {
+      const out: string[] = [];
+      const name = (el: Element) => (el.textContent ?? "").trim().slice(0, 40);
+      const boxes = [...document.querySelectorAll(".ch-ap .ba-button, .ch-ap .ba-tag")].filter(
+        (el) => (el as HTMLElement).offsetParent !== null,
+      );
+      for (const el of boxes) {
+        const box = el.getBoundingClientRect();
+        const text = document.createRange();
+        text.selectNodeContents(el);
+        const inner = text.getBoundingClientRect();
+        if (
+          inner.right > box.right + 1 ||
+          inner.left < box.left - 1 ||
+          inner.bottom > box.bottom + 1
+        )
+          out.push(`the label "${name(el)}" sticks out`);
+        if (box.height > 72) out.push(`"${name(el)}" is ${String(Math.round(box.height))} px high`);
+        for (const other of boxes) {
+          if (other === el || el.contains(other) || other.contains(el)) continue;
+          const o = other.getBoundingClientRect();
+          if (
+            o.left < box.right - 1 &&
+            box.left < o.right - 1 &&
+            o.top < box.bottom - 1 &&
+            box.top < o.bottom - 1
+          )
+            out.push(`"${name(el)}" overlaps "${name(other)}"`);
+        }
+      }
+      if (document.documentElement.scrollWidth > innerWidth)
+        out.push("the page is wider than the screen");
+      return out;
+    });
+    for (const w of wrong) problems.push(`approvals on a phone, ${String(width)} px: ${w}`);
+  }
+  await page.setViewportSize({ width: 375, height: 812 });
+  await check(page, "approvals-phone", { appBar: true });
+  await page.locator(".ch-alone").evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await page.screenshot({ path: join(OUT, `approvals-phone-end-${dark ? "dark" : "light"}.png`) });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`${BASE}/workbench/approvals`);
+  await page.waitForSelector(".ch-ap__card", { timeout: 15_000 });
+  await check(page, "approvals-waiting", { appBar: true });
+  await page.locator(".ch-ap__same .ba-button").first().click();
+  await page.waitForSelector(".ch-ap__said", { timeout: 5000 });
+  if (!asked.some((url) => decodeURIComponent(url).endsWith("/a~kind")))
+    problems.push("approvals: allowing everything of one kind did not reach the server");
+  await context.close();
+}
+
 /** A made-up package with one setting, so that it connects to something. */
 function demoPackage(id: string): Buffer {
   const manifest = `schema: 1
@@ -299,9 +465,10 @@ try {
       ["approvals-alone", "/approvals"],
     ] as const) {
       await p.goto(BASE + path);
-      await p.waitForSelector(".ba-approvals", { timeout: 15_000 });
+      await p.waitForSelector(".ch-ap", { timeout: 15_000 });
       await check(p, name, { appBar: true });
     }
+    await approvalsOnPhone(p);
     await approvalsFollow(p);
     await p.goto(`${BASE}/account`);
     await p.waitForSelector(".ba-acc .ba-entry", { timeout: 15_000 });

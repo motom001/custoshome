@@ -23,6 +23,16 @@ import {
   maskSecrets,
   newId,
 } from "@basis-app/server";
+import {
+  type Kind,
+  KindReleases,
+  SAME_MINUTES,
+  type Waiting,
+  forPage,
+  kindIdOf,
+  kindOf,
+  titleWithKind,
+} from "./same-kind.ts";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/validators/ajv";
 
 /**
@@ -72,6 +82,7 @@ const STEP = "plan.step";
 const ENDED = "plan.ended";
 /** The whole text of a plan that waits; the approvals of basis-app keep at most 4000 characters. */
 const SHOWN = "plan.shown";
+const KIND_SUFFIX = "~kind";
 /** What was handed in, so that the assistant can go on waiting without sending a long plan again. */
 const WAITING = "plan.waiting";
 
@@ -310,6 +321,8 @@ const plainPlan = ({ id, app, since, steps }: Plan): Plan => ({ id, app, since, 
 
 /** What the person reads before they answer. */
 interface Shown {
+  /** What counts, for a long plan: the page shows this first and every step on a tap. */
+  overview?: string;
   preview: string;
   input: string;
 }
@@ -323,11 +336,22 @@ export class PlanApprovals extends Approvals {
   private readonly planned = new WeakSet<object>();
   private readonly departing = new WeakSet<object>();
 
+  /** The kind of a call that is asked one by one, by the object of its input (#158). */
+  private readonly kinds = new WeakMap<object, Kind>();
+
   private readonly plans: Plans;
+  private readonly byKind: KindReleases;
+  private readonly audit: AuditLog;
 
   constructor(options: ApprovalsOptions, plans: Plans) {
     super(options);
     this.plans = plans;
+    this.byKind = new KindReleases(options.store, options.clock);
+    this.audit = options.log;
+  }
+
+  hasKind(args: object, kind: Kind): void {
+    this.kinds.set(args, kind);
   }
 
   covered(args: object): void {
@@ -352,7 +376,26 @@ export class PlanApprovals extends Approvals {
         until: 0,
         isNew: false,
       };
-    if (!this.departing.has(args)) return super.hold(input);
+    if (!this.departing.has(args)) {
+      const kind = this.kinds.get(args);
+      if (!kind) return super.hold(input);
+      if (!(await this.plans.open(input.actor)) && (await this.byKind.covers(input.actor, kind)))
+        return {
+          outcome: "allowed",
+          preview: germanFor(input.actor)
+            ? `Für ${SAME_MINUTES} Minuten zugelassen: alles dieser Art`
+            : `Allowed for ${SAME_MINUTES} minutes: everything of this kind`,
+          until: 0,
+          isNew: false,
+        };
+      return super.hold({
+        ...input,
+        ask: async () => {
+          const shown = await input.ask();
+          return { ...shown, title: titleWithKind(shown.title, input.actor, kind) };
+        },
+      });
+    }
     return super.hold({
       ...input,
       ask: async () => {
@@ -374,11 +417,11 @@ export class PlanApprovals extends Approvals {
   }
 
   /** A waiting plan with every step, however long. */
-  override async waiting(actor: Actor): Promise<ApprovalRequest[]> {
+  override async waiting(actor: Actor): Promise<Waiting[]> {
     const out = [];
     for (const w of await super.waiting(actor)) {
       const code = w.tool === PROPOSE ? CODE.exec(w.preview)?.[1] : undefined;
-      if (w.tool !== PROPOSE) out.push(w);
+      if (w.tool !== PROPOSE) out.push(forPage(w));
       else {
         const shown = code ? await this.plans.shown(actor, code) : null;
         // Nobody should allow what they cannot read.
@@ -402,11 +445,16 @@ export class PlanApprovals extends Approvals {
     );
   }
 
+  /** `<id>~kind` allows this request and everything of its kind for `SAME_MINUTES` (#158). */
   override async answer(
     actor: Actor,
     id: string,
     input: { allow: boolean; releaseMinutes?: number },
   ): Promise<void> {
+    if (id.endsWith(KIND_SUFFIX)) {
+      if (!input.allow || input.releaseMinutes !== undefined) throw new Refused("invalid");
+      return this.allowKind(actor, id.slice(0, -KIND_SUFFIX.length));
+    }
     if (input.allow) {
       const asked = (await super.waiting(actor)).find((w) => w.id === id);
       const code = asked?.tool === PROPOSE ? CODE.exec(asked.preview)?.[1] : undefined;
@@ -417,6 +465,35 @@ export class PlanApprovals extends Approvals {
     if (input.allow && input.releaseMinutes !== undefined && (await this.single(actor)))
       throw new Refused("invalid");
     return super.answer(actor, id, input);
+  }
+
+  private async allowKind(actor: Actor, id: string): Promise<void> {
+    const open = await super.waiting(actor); // Only the person themselves.
+    const asked = open.find((w) => w.id === id);
+    if (!asked) throw new Refused("not-found");
+    const kind = kindIdOf(asked);
+    if (!kind || (await this.single(actor))) throw new Refused("invalid");
+    await super.answer(actor, id, { allow: true });
+    await this.byKind.start(actor.account!.id, asked);
+    await this.audit.record({
+      actor: actor.account!.id,
+      via: actor.via,
+      viaId: actor.viaId,
+      action: "approval.release",
+      target: asked.tool,
+      result: "ok",
+      details: {
+        app: asked.app,
+        minutes: SAME_MINUTES,
+        kind: forPage(asked).sameKind!.choices.join(", "),
+      },
+    });
+    for (const other of open)
+      if (other !== asked && kindIdOf(other) === kind)
+        await super.answer(actor, other.id, { allow: true }).catch((error: unknown) => {
+          // Answered elsewhere or over in the meantime.
+          if (!(error instanceof Refused)) throw error;
+        });
   }
 
   /** A running plan stands beside the releases, where the person can end it. */
@@ -440,6 +517,7 @@ export class PlanApprovals extends Approvals {
             until,
           };
         }),
+      ...(await this.byKind.list(actor.account!.id)).map((k) => k.release),
       ...releases,
     ];
   }
@@ -448,11 +526,26 @@ export class PlanApprovals extends Approvals {
     await super.releases(actor); // Only the person themselves.
     const found = (await this.plans.ofPerson(actor.account!.id)).find((p) => p.plan.id === id);
     if (found) return this.plans.remove(actor, found.key, found.plan, "person");
+    const kind = (await this.byKind.list(actor.account!.id)).find((k) => k.release.id === id);
+    if (kind) {
+      await this.byKind.end(kind.key);
+      await this.audit.record({
+        actor: actor.account!.id,
+        via: actor.via,
+        viaId: actor.viaId,
+        action: "approval.release-end",
+        target: kind.release.scope,
+        result: "ok",
+        details: { app: kind.release.app, kind: kind.release.sameKind!.choices.join(", ") },
+      });
+      return;
+    }
     return super.endRelease(actor, id);
   }
 
   override async endAccount(accountId: string): Promise<void> {
     await this.plans.endAccount(accountId);
+    await this.byKind.endAccount(accountId);
     await super.endAccount(accountId);
   }
 }
@@ -498,7 +591,14 @@ export class PlanConfirmations extends Confirmations {
     }
     if (PLAN_TOOLS.has(tool)) return super.run(call);
     const plan = await this.plans.open(actor);
-    if (!plan) return super.run(call);
+    if (!plan) {
+      if (input.kind === "write" && decision === "confirm") {
+        const source = this.sourceOf(tool);
+        const kind = source && kindOf(source, tool, args, await this.may.neededBy(tool, args));
+        if (kind) this.asks.hasKind(args, kind);
+      }
+      return super.run(call);
+    }
 
     const reads = input.kind !== "write";
     const step = await this.plans.take(actor, plan, tool, args, reads);
@@ -572,6 +672,12 @@ export class PlanConfirmations extends Confirmations {
     if (result.status === "denied" && result.reason === "person")
       await this.plans.end(actor, plan, "denied");
     return result;
+  }
+
+  /** The tool of a rights path, which names the connection of a package that has several: `wallbox.@garage.set`. */
+  private sourceOf(path: string): McpTool | undefined {
+    const [system, instance, ...rest] = path.split(".");
+    return this.tools?.get(instance?.startsWith("@") ? [system, ...rest].join(".") : path);
   }
 
   private async propose<P, R>(
@@ -796,24 +902,30 @@ export class PlanConfirmations extends Confirmations {
     for (const s of [...steps].sort((a, b) => rank(a) - rank(b)))
       counts.set(nameOfStep(s), (counts.get(nameOfStep(s)) ?? 0) + 1);
     const overview = [...counts].map(([name, n]) => oneLine(`${n} × ${name}`));
-    if (steps.length >= OVERVIEW_FROM)
+    const why = purpose
+      ? [
+          "",
+          `${de ? "Zweck, wie der Assistent ihn angibt" : "Purpose, as the assistant puts it"}: ${purpose}`,
+        ]
+      : [];
+    let first: string | undefined;
+    if (steps.length >= OVERVIEW_FROM) {
+      first = [...lines, ...overview, ...why].join("\n");
       lines.push(
         de ? "Überblick" : "Overview",
         ...overview,
         "",
         de ? "Alle Schritte der Reihe nach" : "All steps in order",
       );
+    }
     for (const [i, step] of steps.entries()) {
       // The head of the request names the system; each step names it only where there are several.
       const name = all.length > 1 ? nameOfStep(step) : `${markOf(step)}: ${step.title[lang]}`;
       lines.push(oneLine(`${i + 1}. ${name}: ${previews[i]!}`));
     }
-    if (purpose)
-      lines.push(
-        "",
-        `${de ? "Zweck, wie der Assistent ihn angibt" : "Purpose, as the assistant puts it"}: ${purpose}`,
-      );
+    lines.push(...why);
     const text: Shown = {
+      ...(first === undefined ? {} : { overview: first }),
       preview: lines.join("\n"),
       input: JSON.stringify(
         maskSecrets({

@@ -1,0 +1,174 @@
+import { createHash } from "node:crypto";
+import {
+  type Actor,
+  type ApprovalRequest,
+  type McpTool,
+  type Release,
+  type Right,
+  type Store,
+  newId,
+} from "@basis-app/server";
+
+/**
+ * "Allow everything of this kind for 15 minutes" (#158): on a request, the person lets the assistant repeat this one
+ * kind of change without asking, also when it deletes.
+ *
+ * Same kind = same connection of the assistant, same tool, same connection of the package and the same choices in the
+ * input: every input with fixed values (`action: delete`, `what: area`), the input its rights go by, and what names a
+ * target in a tool for any endpoint. Free text such as the name of an entry may differ.
+ */
+export const SAME_MINUTES = 15;
+
+const RELEASE = "same-kind.release";
+/** Free text that says what a call does, not to which entry: a different one is a different kind of change. */
+const DECIDES = ["path", "call", "service", "soap_action", "type", "endpoint"];
+const VALUE_MAX = 200;
+
+type Title = { en: string; de: string };
+
+export interface Kind {
+  /** Tool and choices, hashed. */
+  key: string;
+  /** The choices as the person sees them, for example `delete`, `area`. */
+  choices: string[];
+}
+
+/** A title that carries the kind through the stored request of `@basis-app/server`, which keeps it as it is. */
+interface KindTitle extends Title {
+  kind?: Kind & { connection: string };
+}
+
+/** What the page gets beside a request it can release by kind. */
+export interface SameKind {
+  /** Equal for requests one release covers. */
+  id: string;
+  choices: string[];
+}
+
+export interface Waiting extends ApprovalRequest {
+  /** Of a long plan; `preview` has every step. */
+  overview?: string;
+  sameKind?: SameKind;
+}
+
+export interface KindRelease extends Release {
+  /** The tool and its choices; a release of a whole system or a plan has none. */
+  sameKind?: { title: Title; choices: string[] };
+}
+
+/** `/api/areas/12` and `/api/areas/13` are the same kind: a part with a digit is an id. Anything unusual stays. */
+const withoutIds = (path: string) =>
+  path
+    .split("/")
+    .map((part) => (/^[\w-]*\d[\w-]*$/u.test(part) ? "…" : part))
+    .join("/");
+
+/** The kind of a call; null when it has none the person could judge by reading it. */
+export function kindOf(
+  source: McpTool,
+  tool: string,
+  args: Record<string, unknown>,
+  needs: readonly Right[],
+): Kind | null {
+  const properties = (source.inputSchema?.properties ?? {}) as Record<string, { enum?: unknown }>;
+  const by =
+    source.rights && !Array.isArray(source.rights) ? (source.rights as { by: string }).by : null;
+  const choices: [string, string][] = [];
+  for (const [name, value] of Object.entries(args)) {
+    if (name === "instance" || value === undefined) continue;
+    const decides =
+      name === by ||
+      DECIDES.includes(name) ||
+      Array.isArray(properties[name]?.enum) ||
+      // `force` and the like change what deleting means.
+      typeof value === "boolean";
+    if (!decides) continue;
+    if (typeof value === "object") return null;
+    const text = name === "path" ? withoutIds(String(value)) : String(value);
+    if (text.length > VALUE_MAX || /[\p{C}\n]/u.test(text)) return null;
+    choices.push([name, text]);
+  }
+  choices.sort(([a], [b]) => (a < b ? -1 : 1));
+  const first = (name: string) => (name === by || name === "action" || name === "method" ? 0 : 1);
+  return {
+    key: createHash("sha256")
+      .update(JSON.stringify([tool, [...needs].sort(), choices]))
+      .digest("base64url"),
+    choices: [...choices]
+      .sort(([a], [b]) => first(a) - first(b))
+      .map(([name, value]) =>
+        value === "true" ? name : value === "false" ? `${name}: false` : value,
+      ),
+  };
+}
+
+/** The releases by kind, in the short-lived state of the store: they survive a restart and end by themselves. */
+export class KindReleases {
+  private readonly store: Store;
+  private readonly clock: () => number;
+
+  constructor(store: Store, clock: () => number) {
+    this.store = store;
+    this.clock = clock;
+  }
+
+  async covers(actor: Actor, kind: Kind): Promise<boolean> {
+    const key = `${actor.account!.id}:${actor.viaId ?? ""}:${kind.key}`;
+    return (await this.store.short.get(RELEASE, key)) !== null;
+  }
+
+  async start(accountId: string, request: ApprovalRequest): Promise<void> {
+    const { kind, ...title } = request.title as KindTitle;
+    const now = this.clock();
+    const release: Omit<KindRelease, "until"> = {
+      id: `kind_${newId()}`,
+      app: request.app,
+      scope: request.scope,
+      scopeTitle: request.scopeTitle,
+      since: now,
+      sameKind: { title, choices: kind!.choices },
+    };
+    await this.store.short.set(
+      RELEASE,
+      `${accountId}:${kind!.connection}:${kind!.key}`,
+      release,
+      now + SAME_MINUTES * 60_000,
+    );
+  }
+
+  async list(accountId: string): Promise<{ key: string; release: KindRelease }[]> {
+    return (await this.store.short.list(RELEASE, `${accountId}:`)).map((e) => ({
+      key: e.key,
+      release: { ...(e.value as Omit<KindRelease, "until">), until: e.until ?? 0 },
+    }));
+  }
+
+  async end(key: string): Promise<void> {
+    await this.store.short.delete(RELEASE, key);
+  }
+
+  async endAccount(accountId: string): Promise<void> {
+    await this.store.short.delete(RELEASE, `${accountId}:`, { prefix: true });
+  }
+}
+
+export const titleWithKind = (title: Title, actor: Actor, kind: Kind): Title => {
+  const out: KindTitle = { ...title, kind: { ...kind, connection: actor.viaId ?? "" } };
+  return out;
+};
+
+/** Equal for two requests one release covers; undefined for one that has no kind. */
+export const kindIdOf = (request: ApprovalRequest): string | undefined => {
+  const kind = (request.title as KindTitle).kind;
+  return kind && createHash("sha256").update(`${kind.connection}:${kind.key}`).digest("base64url");
+};
+
+/** The request as the page gets it: the kind beside the title, the connection not at all. */
+export function forPage(request: ApprovalRequest): Waiting {
+  const { kind, en, de } = request.title as KindTitle;
+  return {
+    ...request,
+    title: { en, de },
+    ...(kind ? { sameKind: { id: kindIdOf(request)!, choices: kind.choices } } : {}),
+  };
+}
