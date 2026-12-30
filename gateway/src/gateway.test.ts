@@ -742,6 +742,113 @@ uploads:
       expect((await proposed).isError).toBe(true);
     });
 
+    it("leads the assistant to a plan, and leaves a single change a single question (#166)", async () => {
+      expect(client.getInstructions()).toContain("custoshome_plan_propose");
+      const { tools } = await client.listTools();
+      const said = (name: string) => tools.find((t) => t.name === name)!.description;
+      expect(said("demo_light")).toContain("custoshome_plan_propose");
+      expect(said("demo_letters")).toBe("Made up.");
+
+      const first = call("light", { room: "hall" });
+      await answer(true);
+      await first;
+      const second = await call("light", { room: "bath" });
+      expect(second.isError).toBe(true);
+      expect(text(second)).toContain("was not asked yet");
+      await quiet();
+      // The same call again is meant as a single change.
+      const again = call("light", { room: "bath" });
+      expect((await answer(true)).title.en).toBe("Demo light");
+      expect(text(await again)).toBe("Done.");
+      // Reading is never held up, and a plan takes the rest.
+      await call("letters");
+      const proposed = plan([light("shed"), light("door")]);
+      await answer(true);
+      await proposed;
+      await call("light", { room: "shed" });
+      await call("light", { room: "door" });
+      expect(ran).toEqual(["light hall", "light bath", "letters", "light shed", "light door"]);
+    });
+
+    it("plans a setup whose next form is not known yet (#166)", async () => {
+      gateway.tools.add({
+        name: "demo.setup",
+        title: { en: "Demo setup", de: "Demo setup" },
+        description: "Made up.",
+        kind: "write",
+        rights: { by: "action", values: { start: ["C"], submit: ["C", "U"], remove: ["D"] } },
+        inputSchema: {
+          type: "object",
+          properties: {
+            action: { type: "string", enum: ["start", "submit", "remove"] },
+            path: { type: "string" },
+            flow: { type: "string" },
+            force: { type: "boolean" },
+            steps: { type: "array", items: { type: "object" } },
+          },
+          required: ["action", "flow"],
+          additionalProperties: false,
+        },
+        preview: async (i) => `Would ${String(i.action)}.`,
+        run: async (i) => {
+          ran.push(`${String(i.action)} ${String(i.flow)} ${JSON.stringify(i.steps)}`);
+          return "Done.";
+        },
+      });
+      const [grant] = await gateway.oauth.connections(session(), { all: true });
+      await gateway.rights.setMany(session(), [
+        { column: { kind: "connection", id: grant!.id }, row: "demo.setup", level: "confirm" },
+      ]);
+      const step = (input: Record<string, unknown>, open?: string[]) => ({
+        tool: "demo_setup",
+        input,
+        ...(open ? { open } : {}),
+      });
+      for (const [bad, why] of [
+        [step({ flow: "f" }, ["action"]), '"action" cannot be open'],
+        [step({ action: "submit", flow: "f" }, ["path"]), '"path" cannot be open'],
+        [step({ action: "submit", flow: "f" }, ["force"]), '"force" cannot be open'],
+        [step({ action: "submit", flow: "f" }, ["flow"]), '"flow" cannot be open'],
+        [step({ action: "submit", flow: "f" }, ["other"]), '"other" cannot be open'],
+        [step({ action: "remove" }, ["flow"]), "can delete"],
+        [step({ action: "submit" }), "does not fit"],
+        [{ tool: "demo_letters", open: ["page"] }, "leave out the input"],
+      ] as const)
+        expect(text(await plan([bad]))).toContain(why);
+      await quiet();
+
+      const proposed = plan([
+        step({ action: "start", flow: "new" }),
+        step({ action: "submit" }, ["steps", "flow"]),
+        light("hall"),
+      ]);
+      const asked = await answer(true);
+      expect(asked.preview).toContain(
+        "Demo setup: Would submit. – Still open, the assistant fills in later: flow, steps",
+      );
+      expect(asked.input).toContain('"open"');
+      await proposed;
+      const submit = { action: "submit", flow: "f7", steps: [{ host: "192.0.2.7" }] };
+      const setup = (args: Record<string, unknown>) => call("setup", args);
+      await setup({ action: "start", flow: "new" });
+      // Only what was named may be filled in.
+      const more = setup({ ...submit, path: "/other" });
+      expect((await answer(true)).title.en).toBe("Not in the plan: Demo setup");
+      await more;
+      await setup(submit);
+      await call("light", { room: "hall" });
+      expect(ran).toEqual([
+        "start new undefined",
+        'submit f7 [{"host":"192.0.2.7"}]',
+        'submit f7 [{"host":"192.0.2.7"}]',
+        "light hall",
+      ]);
+      // It runs once too.
+      const twice = setup(submit);
+      await answer(false);
+      expect((await twice).isError).toBe(true);
+    });
+
     it("shows which chat asks and why, and runs the same without it (#160)", async () => {
       const tools = (await client.listTools()).tools;
       const inputs = (name: string) =>
@@ -763,6 +870,8 @@ uploads:
       await answer(true);
       expect(text(await said)).toBe("Done.");
 
+      // The second change is pointed to a plan first (#166); sent again, it is asked.
+      await call("light", { room: "bath" });
       const silent = call("light", { room: "bath" });
       expect(await answer(true)).not.toHaveProperty("origin.chat");
       await silent;

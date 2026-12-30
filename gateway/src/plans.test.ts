@@ -9,6 +9,7 @@ import {
   memoryStore,
 } from "@basis-app/server";
 import { describe, expect, it } from "vitest";
+import { SECOND_CHANGE } from "./together.ts";
 import { PROPOSE, PlanApprovals, PlanConfirmations, Plans, planTools } from "./plans.ts";
 
 /** What takes longer than a test over HTTP should: an answer after the assistant stopped waiting. Made-up data only. */
@@ -159,7 +160,13 @@ describe("everything of one kind (#158)", () => {
         level: "confirm" as const,
       })),
     );
-    const change = (action: string, name: string) => all.call("demo.change", { action, name });
+    /** An assistant that is pointed to a plan and insists on this one change. */
+    const change = async (action: string, name: string) => {
+      const said = await all.call("demo.change", { action, name });
+      return JSON.stringify(said).includes(SECOND_CHANGE)
+        ? all.call("demo.change", { action, name })
+        : said;
+    };
     const waiting = async (n: number) => {
       await expect.poll(async () => (await approvals.waiting(session)).length).toBe(n);
       return approvals.waiting(session);
