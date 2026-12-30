@@ -361,6 +361,15 @@ export function workbenchRoutes(options: {
       path !== "/api/account/second-factor/requirement";
     const own = accountApi && mine ? await accountApi(request) : undefined;
     if (own) return own;
+    // What was answered or has run out (#173); who may not ask gets the refusal of the approvals below.
+    if (path === "/api/approvals/done" && request.method === "GET") {
+      const actor = await actorOf(request);
+      if (actor?.account && actor.via === "session" && !actor.signedInBy)
+        return Response.json(
+          { done: await options.approvals.done(actor) },
+          { headers: { "cache-control": "no-store" } },
+        );
+    }
     // The person drops a file into a request that waits for one (#162).
     const [, waiting] = /^\/api\/approvals\/([^/]+)\/file$/u.exec(path) ?? [];
     if (waiting && request.method === "PUT") {

@@ -225,6 +225,21 @@ async function approvalsOnPhone(from: Page) {
     until: now + 9 * 60_000,
     sameKind: { id: "k", choices: ["delete", "area"] },
     table: [{ system, rows: [{ title: entries, choices: ["area"], rights: ["D"] }] }],
+    hint: {
+      why: "denied",
+      allowed: 4,
+      denied: 1,
+      latest: [
+        {
+          id: "h1",
+          tool: "home_assistant.setup.change",
+          title: entries,
+          preview: dark ? "Löscht den Bereich „Flur“." : "Deletes the area “Hall”.",
+          outcome: "denied",
+          at: now - 80 * 60_000,
+        },
+      ],
+    },
     origin: {
       chat: dark ? "Wohnung umräumen" : "Rearrange the flat",
       why: dark
@@ -349,6 +364,19 @@ async function approvalsOnPhone(from: Page) {
             ).join("\n"),
             deletes: false,
             sameKind: { id: "r", choices: [] },
+            table: [
+              {
+                system: { en: "Docker", de: "Docker" },
+                rows: [
+                  {
+                    title: { en: "Restart a container", de: "Container neu starten" },
+                    choices: [],
+                    rights: ["X"],
+                  },
+                ],
+              },
+            ],
+            hint: { why: "no-chat", allowed: 0, denied: 0, latest: [] },
             // Only the program: this assistant said nothing about itself. As long as it may get.
             origin: { program: "demo-client/1.0-".padEnd(120, "x") },
           },
@@ -365,9 +393,25 @@ async function approvalsOnPhone(from: Page) {
             input: JSON.stringify({ site: "pantry", note: "Demo" }, null, 2),
             deletes: false,
             sameKind: undefined,
+            table: [
+              {
+                system: { en: "DomusPagina", de: "DomusPagina" },
+                rows: [
+                  {
+                    title: { en: "Hand over a file", de: "Datei übergeben" },
+                    choices: [],
+                    rights: ["U"],
+                  },
+                ],
+              },
+            ],
             always: true,
             file: { maxBytes: 50 * 1024 * 1024, endings: ["zip"], ...(given ? { given } : {}) },
-            origin: { chat: dark ? "Vorratsliste" : "Pantry list", program: "Claude-User" },
+            hint: { why: i ? "known" : "first", allowed: i ? 4 : 0, denied: 0, latest: [] },
+            origin: {
+              chat: (dark ? ["Vorratsliste", "Garten"] : ["Pantry list", "Garden"])[i],
+              program: "Claude-User",
+            },
           })),
         ],
         releases: [
@@ -452,7 +496,105 @@ async function approvalsOnPhone(from: Page) {
     asked.push(route.request().url());
     return route.fulfill({ status: 204 });
   });
+  const iPhone =
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Mobile/15E148 Safari/604.1";
+  const windows = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0.0.0 Safari/537.36";
+  const flat = dark ? "Wohnung umräumen" : "Rearrange the flat";
+  const past = (id: string, minutesAgo: number, more: Record<string, unknown>) => {
+    const {
+      input: _input,
+      askedAt: _askedAt,
+      sameKind: _kind,
+      origin: _origin,
+      hint: _hint,
+      ...base
+    } = deletes(id, "");
+    return { ...base, chat: flat, outcome: "allowed", at: now - minutesAgo * 60_000, ...more };
+  };
+  const ran = (i: number, right: string, room: string, more = {}) => ({
+    id: `ran${String(i)}`,
+    at: now - (30 + i) * 60_000,
+    title: entries,
+    choices: [right === "U" ? "device" : "area"],
+    rights: [right],
+    input: `items: [{"name":"${room}"}]`,
+    answer: "",
+    failed: false,
+    ...more,
+  });
+  await page.route("**/api/approvals/done", (route) =>
+    route.fulfill({
+      json: {
+        done: [
+          past("d1", 29, {
+            tool: "custoshome.plan.propose",
+            title: { en: "Plan with 3 steps", de: "Plan mit 3 Schritten" },
+            purpose: dark ? "Flur aufräumen" : "Tidy up the hall",
+            device: iPhone,
+            plan: "plan_0",
+            table: [
+              {
+                system,
+                rows: [
+                  { title: entries, choices: ["area"], rights: ["D"] },
+                  { title: entries, choices: ["device"], rights: ["U"] },
+                ],
+              },
+            ],
+            runs: {
+              count: 3,
+              failed: 0,
+              latest: [
+                ran(0, "D", dark ? "Abstellraum alt" : "Old storage", { extra: true }),
+                ran(1, "D", dark ? "Flur alt" : "Old hall"),
+                ran(2, "U", dark ? "Flurlampe" : "Hall lamp"),
+              ],
+            },
+          }),
+          past("d2", 80, {
+            preview: dark ? "Löscht den Bereich „Flur“." : "Deletes the area “Hall”.",
+            outcome: "denied",
+            device: windows,
+          }),
+          past("d3", 100, {
+            deletes: false,
+            preview: dark ? "Legt den Bereich „Diele“ an." : "Creates the area “Entrance”.",
+            device: iPhone,
+            how: { minutes: 15, kind: true },
+            runs: { count: 0, failed: 0, latest: [] },
+          }),
+          past("d4", 60 * 26, {
+            tool: "docker.containers.restart",
+            preview: "demo-photos: restart",
+            deletes: false,
+            outcome: "expired",
+            at: undefined,
+            until: now - 26 * 60 * 60_000,
+            chat: undefined,
+          }),
+        ],
+      },
+    }),
+  );
+  const theme = dark ? "dark" : "light";
+  // Several wait: the list by chat comes first, then one request after the other (#173).
   await page.goto(`${BASE}/approvals`);
+  await page.waitForSelector(".ch-ap__item", { timeout: 15_000 });
+  await check(page, "approvals-list", { appBar: true });
+  await page.locator(".ch-ap [role=tab]").nth(1).click();
+  await page.waitForSelector(".ch-ap__item--done", { timeout: 5000 });
+  await check(page, "approvals-done", { appBar: true });
+  await page.locator(".ch-ap__item--done").first().click();
+  await page.waitForSelector(".ch-ap__did", { timeout: 5000 });
+  await check(page, "approvals-done-plan", { appBar: true });
+  // The notification of a request that was answered elsewhere leads to it.
+  await page.goto(`${BASE}/approvals#d2`);
+  await page.reload();
+  await page
+    .waitForSelector(".ch-ap__card--done", { timeout: 5000 })
+    .catch(() => problems.push("approvals: a notification does not lead to an answered request"));
+  await page.goto(`${BASE}/approvals#plan`);
+  await page.reload();
   await page.waitForSelector(".ch-ap__card", { timeout: 15_000 });
   await page.waitForSelector(".ch-ap__rows", { timeout: 15_000 });
   await page.locator(".ch-ap__runs .ba-disclosure").click();
@@ -517,7 +659,7 @@ async function approvalsOnPhone(from: Page) {
     );
   });
   if (!fits) problems.push("approvals on a phone: a waiting plan does not fit the screen (#172)");
-  await card("plan").locator(".ch-ap__folds .ba-disclosure").first().click();
+  await card("plan").locator(".ch-ap__folds .ba-disclosure").nth(1).click();
   await card("plan").screenshot({
     path: join(OUT, `approvals-plan-steps-${dark ? "dark" : "light"}.png`),
   });
@@ -531,6 +673,13 @@ async function approvalsOnPhone(from: Page) {
   await page.goto(`${BASE}/workbench/approvals`);
   await page.waitForSelector(".ch-ap__card", { timeout: 15_000 });
   await check(page, "approvals-waiting", { appBar: true });
+  await page.setViewportSize({ width: 1500, height: 900 });
+  await page.screenshot({ path: join(OUT, `approvals-wide-${theme}.png`) });
+  await page.locator(".ch-ap [role=tab]").nth(1).click();
+  await page.waitForSelector(".ch-ap__did", { timeout: 5000 });
+  await page.screenshot({ path: join(OUT, `approvals-wide-done-${theme}.png`) });
+  await page.locator(".ch-ap [role=tab]").first().click();
+  await page.setViewportSize({ width: 1280, height: 900 });
   await page.locator(".ch-ap__runs .ba-disclosure").click();
   await page
     .locator(".ch-ap > section:has(.ch-ap__runs)")
@@ -564,7 +713,7 @@ async function approvalsOnPhone(from: Page) {
       problems.push("approvals: a request can be allowed without its file, or not with it");
   }
   await turnTo("a");
-  await card("a").locator(".ch-ap__folds .ba-disclosure").first().click();
+  await card("a").locator(".ch-ap__folds .ba-disclosure").nth(1).click();
   await page.locator(".ch-ap__same .ba-button").first().click();
   await page.waitForSelector(".ch-ap__said", { timeout: 5000 });
   if (!asked.some((url) => decodeURIComponent(url).endsWith("/a~kind")))

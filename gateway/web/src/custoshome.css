@@ -222,11 +222,15 @@ body {
 
 /* "Approvals" (#158): short cards, made for a phone in one hand. */
 .ch-ap {
-  max-width: 45rem;
+  max-width: 74rem;
+  container: approvals / inline-size;
   padding-bottom: var(--ba-space-6, 32px);
 }
 .ch-ap > section {
   margin-top: 28px;
+}
+.ch-ap > :not(.ch-ap__split) {
+  max-width: 45rem;
 }
 .ch-ap > section > * + * {
   margin-top: 10px;
@@ -252,13 +256,13 @@ body {
   border: 1px solid var(--ba-line);
   border-radius: var(--ba-radius);
 }
-.ch-ap__card > * {
+.ch-ap__body > * {
   margin: 0;
 }
-.ch-ap__card > * + * {
+:is(.ch-ap__body, .ch-ap__card) > * + * {
   margin-top: 12px;
 }
-.ch-ap__card > h3 {
+.ch-ap__body > h3 {
   margin-top: 4px;
   overflow-wrap: anywhere;
   font-size: 1.375rem;
@@ -612,27 +616,238 @@ body {
   flex: 0 0 100%;
   min-width: 0;
 }
-.ch-ap__runs ul {
+.ch-ap__ran {
   max-height: 50vh;
   padding: 0;
   margin: 0;
   overflow: auto;
   list-style: none;
 }
-.ch-ap__runs li {
+.ch-ap__ran li {
   display: flex;
   gap: 12px;
   padding: 8px 0;
   border-top: 1px solid var(--ba-line);
 }
-.ch-ap__runs time {
+.ch-ap__ran time {
   flex: none;
   color: var(--ba-muted);
   font-variant-numeric: tabular-nums;
 }
-.ch-ap__runs li > div {
+.ch-ap__ran p {
+  margin: 0;
+}
+.ch-ap__ran li > div {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+/* "Current" and "Done" (#173): on a phone the list or one request … */
+.ch-ap__list {
+  margin-top: 12px;
+}
+.ch-ap__split--one > .ch-ap__list,
+.ch-ap__split:not(.ch-ap__split--one) > .ch-ap__one {
+  display: none;
+}
+.ch-ap__one > * {
+  margin-bottom: 0;
+}
+.ch-ap__one > * + * {
+  margin-top: 8px;
+}
+.ch-ap__split > .ba-tabrow > * {
+  flex: 1;
+  justify-content: center;
+}
+/* … elsewhere both beside each other, and what unfolds beside the request. */
+@container approvals (width >= 50rem) {
+  .ch-ap__split {
+    display: grid;
+    grid-template-rows: auto 1fr;
+    grid-template-columns: minmax(16rem, 21rem) minmax(0, 1fr);
+    column-gap: 20px;
+  }
+  .ch-ap__split:not(:has(> .ch-ap__one > *)) {
+    grid-template-columns: minmax(0, 45rem);
+  }
+  .ch-ap__split > :is(.ch-ap__list, .ch-ap__one) {
+    display: block !important;
+  }
+  .ch-ap__split > .ch-ap__one {
+    grid-row: 1 / 3;
+    grid-column: 2;
+    margin-top: 0;
+  }
+  .ch-ap__split:not(:has(> .ch-ap__one > *)) > .ch-ap__one {
+    display: none !important;
+  }
+}
+@container approvals (width >= 66rem) {
+  .ch-ap__card:has(> .ch-ap__folds) {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+  .ch-ap__card:has(> .ch-ap__folds) > * {
+    margin-top: 0;
+  }
+  .ch-ap__card > .ch-ap__answers--main {
+    grid-column: 1 / -1;
+  }
+}
+.ch-ap__groups {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.ch-ap__groups > li {
+  overflow: hidden;
+  background: var(--ba-surface);
+  border: 1px solid var(--ba-line);
+  border-radius: var(--ba-radius);
+}
+.ch-ap__groups > li + li {
+  margin-top: 12px;
+}
+.ch-ap__group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.ch-ap__item {
+  display: block;
+  width: 100%;
+  padding: 10px 14px;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  border-top: 1px solid var(--ba-line);
+}
+.ch-ap__item:hover {
+  background: var(--ba-ground);
+}
+.ch-ap__item:focus-visible {
+  outline: 2px solid var(--ba-accent);
+  outline-offset: -2px;
+}
+.ch-ap__item--done {
+  display: flex;
+  gap: 10px;
+}
+.ch-ap__item--done > span:last-child {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.ch-ap__item-head,
+.ch-ap__item-more {
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+}
+.ch-ap__item-head > .ch-ap__quiet {
+  flex: none;
+}
+.ch-ap__item-more {
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 4px;
+}
+@container approvals (width >= 50rem) {
+  .ch-ap__item[aria-current="true"] {
+    background: var(--ba-accent-soft);
+  }
+}
+.ch-ap__filters {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.ch-ap__filters > select {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 10px;
+  color: var(--ba-ink);
+  font: inherit;
+  font-size: 0.875rem;
+  background: var(--ba-surface);
+  border: 1px solid var(--ba-line-strong);
+  border-radius: var(--ba-radius);
+}
+@media (pointer: coarse) {
+  /* Below 16px, iPhones zoom in on a tap. */
+  .ch-ap__filters > select {
+    min-height: 44px;
+    font-size: 1rem;
+  }
+}
+.ch-ap__groups + .ch-ap__quiet {
+  margin-top: 10px;
+}
+.ch-ap__tone--good {
+  color: var(--ba-good);
+}
+.ch-ap__tone--bad {
+  color: var(--ba-bad);
+}
+.ch-ap__tone--warn {
+  color: var(--ba-warn);
+}
+.ch-ap__folds :is(.ch-ap__tone--good, .ch-ap__tone--bad, .ch-ap__tone--warn) {
+  font-weight: 600;
+}
+.ch-ap__sign {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+}
+.ch-ap__result {
+  display: flex;
+  gap: 10px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--ba-line);
+}
+.ch-ap__result p {
+  margin: 0;
+}
+.ch-ap__did > h4 {
+  margin: 0;
+}
+.ch-ap__latest {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.ch-ap__latest > li {
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+  padding: 4px 0;
+  overflow-wrap: anywhere;
+}
+.ch-ap__latest > li > .ch-ap__quiet {
+  flex: none;
+}
+.ch-ap__small {
+  font-size: 0.8125rem;
 }
 @media (pointer: coarse) {
   .ch-ap .ba-button:not(.ba-button--link) {

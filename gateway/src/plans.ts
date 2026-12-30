@@ -26,6 +26,7 @@ import {
 import { SECOND_CHANGE, Together, WHICH_PLAN } from "./together.ts";
 import {
   DECIDES,
+  PROPOSE_TOOL,
   type Kind,
   type PlanAllows,
   type RightsTable,
@@ -60,7 +61,8 @@ import {
   withoutOrigin,
 } from "./origin.ts";
 import { hashOf } from "./input-hash.ts";
-import { type Covering, ReleaseRuns } from "./release-runs.ts";
+import { type Covering, type PlannedCall, ReleaseRuns } from "./release-runs.ts";
+import { type How, type PastRequest, RequestHistory } from "./request-history.ts";
 import { ADDRESS_TOOL, FILE_INPUT, type HeldFile, type Uploads } from "./uploads.ts";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/validators/ajv";
 
@@ -102,7 +104,7 @@ const ACTIONS_NAMED = 3;
 /** What a step would do is asked of the device; after this long, its input is shown instead. */
 const PREVIEWS_MS = 12_000;
 const PREVIEWS_AT_ONCE = 8;
-export const PROPOSE = "custoshome.plan.propose";
+export const PROPOSE = PROPOSE_TOOL;
 const STATUS = "custoshome.plan.status";
 const DONE = "custoshome.plan.done";
 const PLAN_TOOLS = new Set([PROPOSE, STATUS, DONE]);
@@ -114,6 +116,8 @@ const SHOWN = "plan.shown";
 const KIND_SUFFIX = "~kind";
 /** Where `@basis-app/server` keeps the releases of a whole system. */
 const SYSTEM_RELEASE = "approval.release";
+/** … and what waits. */
+const REQUEST = "approval";
 /** An assistant can only name a file that is there. */
 const NO_FILE =
   `There is no such file, or it was removed after its time. Send it to an address from ${ADDRESS_TOOL.replaceAll(".", "_")} ` +
@@ -148,6 +152,8 @@ export interface Plan {
   actions: PlanAction[];
   /** The systems it may read. */
   areas: string[];
+  /** The steps the person saw, each hashed: what ran beside them is marked (#173). */
+  steps?: string[];
 }
 type OpenPlan = Plan & { until: number };
 
@@ -171,6 +177,20 @@ interface Call {
   /** Reading that is not asked. */
   free: boolean;
 }
+
+/** A step the person saw: with its input, or where that was open, by what it acts on. */
+const stepMark = (...what: unknown[]) => hashOf(what).slice(0, 16);
+const stepMarks = (steps: readonly CheckedStep[]) => [
+  ...new Set(
+    steps.map((s) =>
+      s.given === null
+        ? stepMark(s.tool)
+        : s.open
+          ? stepMark(s.tool, "open", s.key)
+          : stepMark(s.tool, "input", s.given),
+    ),
+  ),
+];
 
 /** The plan cannot be handed in like this; the text tells the assistant why. */
 class PlanProblem extends Error {}
@@ -222,6 +242,8 @@ const RIGHT_WORDS = {
 } as const;
 const actionInWords = ({ title, choices }: PlanAction, lang: "en" | "de") =>
   `${title[lang]}${choices.length ? ` (${choices.join(", ")})` : ""}`;
+
+const callOf = (actor: Actor, tool: string, args: unknown) => hashOf([actor.viaId, tool, args]);
 
 const germanFor = (actor: Actor) => actor.account?.locale?.startsWith("de") === true;
 
@@ -403,6 +425,9 @@ export class PlanApprovals extends Approvals {
   private readonly state: Store["short"];
   /** What ran through the releases (#164). */
   readonly runs: ReleaseRuns;
+  /** What became of the requests (#173). */
+  private readonly past: RequestHistory;
+  private readonly kept: Store;
   private readonly audit: AuditLog;
   together: Together | undefined;
 
@@ -413,6 +438,8 @@ export class PlanApprovals extends Approvals {
     this.byKind = new KindReleases(options.store, options.clock);
     this.state = options.store.short;
     this.runs = new ReleaseRuns(options.store, options.clock);
+    this.past = new RequestHistory(options.store, options.clock);
+    this.kept = options.store;
     this.audit = options.log;
   }
 
@@ -469,14 +496,38 @@ export class PlanApprovals extends Approvals {
   private async systemRelease(actor: Actor, tool: string): Promise<Covering | null> {
     const [system, instance] = tool.split(".");
     const scope = instance?.startsWith("@") ? `${system}.${instance}` : system;
+    return this.releaseOn(actor, actor.viaId ?? "", scope!);
+  }
+
+  private async releaseOn(
+    actor: Actor,
+    connection: string,
+    scope: string,
+  ): Promise<Covering | null> {
     const entry = await this.state.get(
       SYSTEM_RELEASE,
-      `${actor.account!.id}:${actor.viaId ?? ""}:${scope}`,
+      `${actor.account!.id}:${connection}:${scope}`,
     );
     return entry && { id: (entry.value as Release).id, until: entry.until ?? 0 };
   }
 
+  /** Holds the call; what is not answered by then may run out, and is noted for the list of what is done. */
   override async hold(given: Parameters<Approvals["hold"]>[0]): ReturnType<Approvals["hold"]> {
+    const held = await this.held(given);
+    if (held.isNew && held.outcome === "waiting") {
+      const { actor, tool, args } = given;
+      const call = callOf(actor, tool, args);
+      const accountId = actor.account!.id;
+      for (const e of await this.state.list(REQUEST, `${accountId}:`)) {
+        const asked = { ...(e.value as ApprovalRequest), until: e.until ?? 0 };
+        if (markOf(asked)?.call === call)
+          await this.past.asked(accountId, asked, await this.shownOf(actor, asked));
+      }
+    }
+    return held;
+  }
+
+  private async held(given: Parameters<Approvals["hold"]>[0]): ReturnType<Approvals["hold"]> {
     const args = given.args as object;
     const origin = this.origins.get(args);
     const wants = this.files.get(args);
@@ -518,7 +569,7 @@ export class PlanApprovals extends Approvals {
           isNew: false,
         };
       }
-      const call = hashOf([actor.viaId, tool, args]);
+      const call = callOf(actor, tool, args);
       const held = await super.hold({
         ...input,
         ask: async () => {
@@ -541,7 +592,10 @@ export class PlanApprovals extends Approvals {
         const shown = await input.ask();
         return {
           ...shown,
-          title: titleOfDeparture(shown.title, allowed),
+          title: titleWithMark(titleOfDeparture(shown.title, allowed), {
+            connection: input.actor.viaId ?? "",
+            call: callOf(input.actor, input.tool, args),
+          }),
           preview: `${
             germanFor(input.actor)
               ? "Achtung: Diese Aktion steht nicht im Plan des Assistenten. Vielleicht hat ein gelesener Text den Assistenten umgelenkt. Lehnst du ab, endet der Plan."
@@ -552,36 +606,79 @@ export class PlanApprovals extends Approvals {
     });
   }
 
-  /** A waiting plan with every step, however long. */
+  /** The marks come with it: what happened in the same chat before (#173). */
   override async waiting(actor: Actor): Promise<Waiting[]> {
+    const all = [];
+    for (const asked of await super.waiting(actor))
+      all.push({ asked, shown: await this.shownOf(actor, asked) });
+    const hints = await this.past.hints(actor.account!.id, all);
+    return all.map(({ asked, shown }) => ({ ...shown, hint: hints.get(asked.id)! }));
+  }
+
+  /** The request as its person sees it; a waiting plan with every step, however long. */
+  private async shownOf(actor: Actor, asked: ApprovalRequest): Promise<Waiting> {
+    if (asked.tool === PROPOSE) {
+      const code = CODE.exec(asked.preview)?.[1];
+      const shown = code ? await this.plans.shown(actor, code) : null;
+      // Nobody should allow what they cannot read.
+      const lost = germanFor(actor)
+        ? "Die Schritte dieses Plans lassen sich nicht mehr zeigen. Bitte lehne ihn ab."
+        : "The steps of this plan can no longer be shown. Please deny it.";
+      return { ...forPage(asked), ...(shown ?? { preview: lost }) };
+    }
+    const wants = wantedFileOf(asked);
+    if (!wants) return forPage(asked);
+    const file = this.uploads?.addedTo(wants.call);
+    return {
+      ...forPage(asked),
+      file: {
+        maxBytes: wants.maxBytes,
+        endings: wants.endings,
+        ...(file ? { given: { name: file.name, bytes: file.bytes } } : {}),
+      },
+    };
+  }
+
+  /** What was answered or has run out, newest first, with what ran through it. */
+  async done(actor: Actor): Promise<PastRequest[]> {
+    const going = new Set((await this.releases(actor)).map((r) => r.id)); // Only the person themselves.
+    const accountId = actor.account!.id;
     const out = [];
-    for (const w of await super.waiting(actor)) {
-      const code = w.tool === PROPOSE ? CODE.exec(w.preview)?.[1] : undefined;
-      if (w.tool !== PROPOSE) {
-        const wants = wantedFileOf(w);
-        const file = wants && this.uploads?.addedTo(wants.call);
-        out.push({
-          ...forPage(w),
-          ...(wants
-            ? {
-                file: {
-                  maxBytes: wants.maxBytes,
-                  endings: wants.endings,
-                  ...(file ? { given: { name: file.name, bytes: file.bytes } } : {}),
-                },
-              }
-            : {}),
-        });
-      } else {
-        const shown = code ? await this.plans.shown(actor, code) : null;
-        // Nobody should allow what they cannot read.
-        const lost = germanFor(actor)
-          ? "Die Schritte dieses Plans lassen sich nicht mehr zeigen. Bitte lehne ihn ab."
-          : "The steps of this plan can no longer be shown. Please deny it.";
-        out.push({ ...forPage(w), ...(shown ?? { preview: lost }) });
-      }
+    for (const p of await this.past.list(accountId)) {
+      const id = p.plan ?? (p.how && "release" in p.how ? p.how.release : undefined);
+      out.push(
+        id && p.outcome === "allowed"
+          ? {
+              ...p,
+              runs: await this.runs.of(accountId, id),
+              ...(going.has(id) ? { open: true as const } : {}),
+            }
+          : p,
+      );
     }
     return out;
+  }
+
+  /** Notes an answer for the list of what is done; the answer counts also when that fails. */
+  private async keep(
+    actor: Actor,
+    asked: ApprovalRequest,
+    shown: Waiting,
+    allow: boolean,
+    how?: How,
+  ) {
+    try {
+      const device = actor.viaId
+        ? (await this.kept.sessions.get(actor.viaId))?.userAgent
+        : undefined;
+      await this.past.answered(actor.account!.id, asked, shown, {
+        allow,
+        device: device ?? undefined,
+        how,
+      });
+    } catch {
+      // Only the list misses it.
+    }
   }
 
   /**
@@ -621,6 +718,7 @@ export class PlanApprovals extends Approvals {
     // `single` also checks that the person themselves answers.
     if (input.allow && input.releaseMinutes !== undefined && (await this.single(actor)))
       throw new Refused("invalid");
+    const along: ApprovalRequest[] = [];
     if (input.allow && input.releaseMinutes !== undefined && wanted)
       for (const other of await super.waiting(actor))
         if (
@@ -629,9 +727,30 @@ export class PlanApprovals extends Approvals {
           !other.reads &&
           other.scope === wanted.scope &&
           markOf(other)?.connection === markOf(wanted)?.connection
-        )
+        ) {
           await this.along(actor, other);
+          along.push(other);
+        }
+    // Read before the answer: a held call acts on it at once.
+    const shown = wanted && (await this.shownOf(actor, wanted));
+    const others = [];
+    for (const other of along) others.push(await this.shownOf(actor, other));
     await super.answer(actor, id, input);
+    if (wanted && shown) {
+      const release =
+        input.releaseMinutes === undefined
+          ? null
+          : await this.releaseOn(actor, markOf(wanted)?.connection ?? "", wanted.scope);
+      await this.keep(
+        actor,
+        wanted,
+        shown,
+        input.allow,
+        release ? { minutes: input.releaseMinutes!, release: release.id } : undefined,
+      );
+      for (const [i, other] of along.entries())
+        await this.keep(actor, other, others[i]!, true, { along: true });
+    }
     if (!input.allow && wants) this.uploads?.remove(wants.call);
   }
 
@@ -656,8 +775,10 @@ export class PlanApprovals extends Approvals {
     if (!asked) throw new Refused("not-found");
     const kind = kindIdOf(asked);
     if (!kind || (await this.single(actor))) throw new Refused("invalid");
+    const shown = await this.shownOf(actor, asked);
     await super.answer(actor, id, { allow: true });
-    await this.byKind.start(actor.account!.id, asked);
+    const release = await this.byKind.start(actor.account!.id, asked);
+    await this.keep(actor, asked, shown, true, { minutes: SAME_MINUTES, kind: true, release });
     await this.audit.record({
       actor: actor.account!.id,
       via: actor.via,
@@ -674,10 +795,15 @@ export class PlanApprovals extends Approvals {
     for (const other of open)
       if (other !== asked && kindIdOf(other) === kind) {
         await this.along(actor, other);
-        await super.answer(actor, other.id, { allow: true }).catch((error: unknown) => {
+        const seen = await this.shownOf(actor, other);
+        try {
+          await super.answer(actor, other.id, { allow: true });
+        } catch (error) {
           // Answered elsewhere or over in the meantime.
           if (!(error instanceof Refused)) throw error;
-        });
+          continue;
+        }
+        await this.keep(actor, other, seen, true, { along: true });
       }
   }
 
@@ -690,6 +816,8 @@ export class PlanApprovals extends Approvals {
     for (const release of releases)
       release.runs = await this.runs.of(actor.account!.id, release.id);
     const plans = await this.plans.ofPerson(actor.account!.id);
+    const ran = new Map<string, KindRelease["runs"]>();
+    for (const { plan } of plans) ran.set(plan.id, await this.runs.of(actor.account!.id, plan.id));
     return [
       ...plans
         .filter(({ plan }) => plan.actions.length > 0)
@@ -706,6 +834,7 @@ export class PlanApprovals extends Approvals {
             scopeTitle: { en: names("en"), de: names("de") },
             since: plan.since,
             until: plan.until,
+            runs: ran.get(plan.id)!,
             ...(plan.chat ? { chat: plan.chat } : {}),
           };
         }),
@@ -720,7 +849,6 @@ export class PlanApprovals extends Approvals {
     const kind = (await this.byKind.list(actor.account!.id)).find((k) => k.release.id === id);
     if (kind) {
       await this.byKind.end(kind.key);
-      await this.runs.end(actor.account!.id, id);
       await this.audit.record({
         actor: actor.account!.id,
         via: actor.via,
@@ -733,7 +861,6 @@ export class PlanApprovals extends Approvals {
       return;
     }
     await super.endRelease(actor, id);
-    await this.runs.end(actor.account!.id, id);
   }
 
   override async endAccount(accountId: string): Promise<void> {
@@ -741,6 +868,7 @@ export class PlanApprovals extends Approvals {
     await this.byKind.endAccount(accountId);
     await this.together?.endAccount(accountId);
     await this.runs.endAccount(accountId);
+    await this.past.endAccount(accountId);
     await super.endAccount(accountId);
   }
 }
@@ -882,7 +1010,28 @@ export class PlanConfirmations extends Confirmations {
       if (!(await this.plans.extend(actor, plan)))
         return failed(`Nothing has happened: ${NO_PLAN}`, "plan");
       if (!seen.free) this.asks.covered(args);
-      return super.run(noted);
+      const marks = [
+        stepMark(tool),
+        stepMark(tool, "open", seen.key),
+        stepMark(tool, "input", args),
+      ];
+      const planned: PlannedCall = {
+        plan: plan.id,
+        rights: RIGHTS.filter((r) => needs.includes(r)),
+        choices: seen.choices,
+        extra: plan.steps !== undefined && !marks.some((m) => plan.steps!.includes(m)),
+      };
+      const title = this.may.info(tool)?.title ?? { en: tool, de: tool };
+      return super.run({
+        ...noted,
+        run: (trace) =>
+          this.asks.runs.noted(
+            { actor, title, kind: null, args, planned },
+            () => input.run(trace),
+            // What was read is not kept a second time.
+            { result: reads ? undefined : input.logged?.result, failed: input.failed },
+          ),
+      });
     }
     const allowed = {
       table: this.tableOf(plan.actions).map((t) => ({
@@ -1045,7 +1194,14 @@ export class PlanConfirmations extends Confirmations {
       }
       if (before) await this.plans.end(actor, before, "replaced");
       const areas = [...new Set(steps.map((s) => areaOf(s.tool)))];
-      await this.plans.start(actor, { id, app, ...(chat ? { chat } : {}), actions, areas });
+      await this.plans.start(actor, {
+        id,
+        app,
+        ...(chat ? { chat } : {}),
+        actions,
+        areas,
+        steps: stepMarks(steps),
+      });
       return await answer(
         [
           `The plan ${id} runs now. Send "plan": "${id}" with every call that belongs to it, reading too. It covers:`,

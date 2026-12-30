@@ -4,7 +4,7 @@
  * `@basis-app/workbench`, because only CustosHome knows kinds of changes and plans; it talks to the same routes.
  */
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { Button, Notice, SectionTitle, Tag } from "@basis-app/ui";
+import { Button, Notice, SectionTitle, TabPanel, Tabs, Tag } from "@basis-app/ui";
 import {
   PageHead,
   type PushAnswer,
@@ -14,16 +14,20 @@ import {
   deviceName,
 } from "@basis-app/workbench";
 import { Fold } from "./Fold.tsx";
+import { DoneCard, DoneList, RunList } from "./Done.tsx";
 import { RequestCard } from "./RequestCard.tsx";
+import { RequestList } from "./RequestList.tsx";
 import {
   WORDS,
   type Answer,
   type Lang,
+  type Past,
   type Release,
   type Reply,
   type Request,
   type Said,
   type Send,
+  byChat,
   headline,
   kindInWords,
   minutesLeft,
@@ -32,6 +36,7 @@ import {
 const API = "/api/approvals";
 const PUSH_API = "/api/push";
 const EVERY_MS = 3000;
+const DONE_EVERY_MS = 10_000;
 
 /** The id the server gives a device: the SHA-256 of its address at the push service. */
 async function deviceIdOf(endpoint: string): Promise<string> {
@@ -112,7 +117,7 @@ export function ApprovalsPage({
     byItself: false,
   });
   const answered = useRef(new Set<string>());
-  const waiting = answer?.waiting ?? [];
+  const waiting = useMemo(() => byChat(answer?.waiting ?? []), [answer]);
   const found = waiting.findIndex((r) => r.id === chosen.id);
   const at = found >= 0 ? found : Math.min(chosen.at, Math.max(0, waiting.length - 1));
   const request = waiting[at];
@@ -124,6 +129,48 @@ export function ApprovalsPage({
     if (gone) setVanished(!answered.current.has(chosen.id));
     setChosen({ id: request.id, at, byItself: gone || chosen.byItself });
   }, [at, chosen, request]);
+  // "Current" and "Done" (#173). On a phone the list or one request, elsewhere both beside each other.
+  const [tab, setTab] = useState<"current" | "done">("current");
+  const [opened, setOpened] = useState(wanted !== "");
+  const [done, setDone] = useState<readonly Past[] | null>(null);
+  const [doneFailed, setDoneFailed] = useState(false);
+  const [chosenDone, setChosenDone] = useState<string | null>(null);
+  const past = done?.find((p) => p.id === chosenDone) ?? (opened ? undefined : done?.[0]);
+  const started = useRef(false);
+  useEffect(() => {
+    if (!answer || started.current) return;
+    started.current = true;
+    if (wanted && !answer.waiting.some((r) => r.id === wanted)) {
+      // Answered on another device, or run out: the notification still leads to it.
+      setTab("done");
+      setChosenDone(wanted);
+    } else if (answer.waiting.length === 1) setOpened(true);
+  }, [answer, wanted]);
+  useEffect(() => {
+    if (tab !== "done") return;
+    const look = async () => {
+      if (document.visibilityState === "hidden") return;
+      try {
+        const response = await send(`${API}/done`);
+        if (!response.ok) throw new Error(String(response.status));
+        setDone(((await response.json()) as { done: Past[] }).done);
+        setDoneFailed(false);
+      } catch {
+        setDoneFailed(true);
+      }
+    };
+    void look();
+    const timer = setInterval(() => void look(), DONE_EVERY_MS);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [send, tab]);
+  const showTab = (to: "current" | "done") => {
+    setTab(to);
+    setOpened(false);
+    setSaid(null);
+    setVanished(false);
+  };
   const turn = (to: number) => {
     const next = waiting[to];
     if (!next) return;
@@ -149,6 +196,7 @@ export function ApprovalsPage({
       setBusy(null);
     }
   };
+  const showsOne = opened && (tab === "current" ? request !== undefined : true);
   const nameOf = (app: string | null) => app ?? t("workbench.approvals.assistant");
   const time = (at: number) =>
     new Intl.DateTimeFormat(texts.language, { hour: "2-digit", minute: "2-digit" }).format(at);
@@ -175,7 +223,7 @@ export function ApprovalsPage({
         : w.anyChange;
 
   return (
-    <div className={`ch-ap${narrow && request ? " ch-ap--card" : ""}`}>
+    <div className={`ch-ap${narrow && showsOne ? " ch-ap--card" : ""}`}>
       <div className="ch-ap__title">
         <PageHead
           title={t("workbench.area.approvals.name")}
@@ -193,53 +241,128 @@ export function ApprovalsPage({
         </div>
       )}
 
-      {request && vanished && <Notice tone="info">{w.vanished}</Notice>}
-
-      <section aria-label={t("workbench.approvals.waiting")}>
-        {answer && !request && <p className="ch-ap__quiet">{wanted && !said ? w.gone : w.none}</p>}
-        {answer && request && (
-          <Pager
-            at={at}
-            count={waiting.length}
-            left={t("workbench.approvals.left", { minutes: minutesLeft(request.until, now) })}
-            lang={lang}
-            onTurn={turn}
-          />
-        )}
-        {answer && request && (
-          <RequestCard
-            key={request.id}
-            request={request}
-            texts={texts}
-            lang={lang}
-            app={nameOf(request.app)}
-            busy={busy}
-            waitABit={chosen.id !== "" && (chosen.byItself || chosen.id !== request.id)}
-            minutes={
-              request.deletes || request.reads || request.always ? [] : answer.releaseMinutes
-            }
-            sameMinutes={request.sameKind ? answer.sameMinutes : 0}
-            others={
-              waiting.filter(
-                (o) => o !== request && o.sameKind && o.sameKind.id === request.sameKind?.id,
-              ).length
-            }
-            onReply={(key, how) => {
-              reply(request, key, how);
-            }}
-            onFile={async (file) => {
-              const url = `${API}/${encodeURIComponent(request.id)}/file?name=${encodeURIComponent(file.name)}`;
-              const { status } = await fetch(url, {
-                method: "PUT",
-                credentials: "same-origin",
-                headers: { "content-type": "application/octet-stream" },
-                body: file,
-              });
-              await load();
-              return status;
-            }}
-          />
-        )}
+      <section
+        className={`ch-ap__split${showsOne ? " ch-ap__split--one" : ""}`}
+        aria-label={w.lists}
+      >
+        <Tabs
+          id={`${id}-tabs`}
+          label={w.lists}
+          value={tab}
+          onChange={showTab}
+          choices={[
+            {
+              value: "current",
+              label: w.current,
+              ...(waiting.length ? { count: waiting.length } : {}),
+            },
+            { value: "done", label: w.doneTab },
+          ]}
+        />
+        <TabPanel id={`${id}-tabs`} value={tab} className="ch-ap__list">
+          {tab === "current" && answer && !request && <p className="ch-ap__quiet">{w.none}</p>}
+          {tab === "current" && answer && request && (
+            <RequestList
+              waiting={waiting}
+              chosen={request.id}
+              lang={lang}
+              left={(until) => t("workbench.approvals.left", { minutes: minutesLeft(until, now) })}
+              onChoose={(which) => {
+                turn(waiting.findIndex((r) => r.id === which));
+                setOpened(true);
+              }}
+            />
+          )}
+          {tab === "done" && doneFailed && <Notice tone="bad">{w.doneFailed}</Notice>}
+          {tab === "done" && done && (
+            <DoneList
+              done={done}
+              chosen={past?.id}
+              lang={lang}
+              now={now}
+              onChoose={(which) => {
+                setChosenDone(which);
+                setOpened(true);
+              }}
+            />
+          )}
+        </TabPanel>
+        <div className="ch-ap__one">
+          {tab === "done" && past && (
+            <>
+              {past.id === wanted && <Notice tone="info">{w.doneAlready}</Notice>}
+              <DoneCard
+                past={past}
+                lang={lang}
+                app={nameOf(past.app)}
+                onBack={
+                  narrow
+                    ? () => {
+                        setOpened(false);
+                      }
+                    : undefined
+                }
+              />
+            </>
+          )}
+          {tab === "done" && done && opened && !past && <p className="ch-ap__quiet">{w.gone}</p>}
+          {tab === "current" && request && vanished && (
+            <Notice tone="info">
+              {w.vanished}{" "}
+              <Button
+                kind="link"
+                onClick={() => {
+                  showTab("done");
+                }}
+              >
+                {w.showDone}
+              </Button>
+            </Notice>
+          )}
+          {tab === "current" && answer && request && (
+            <Pager
+              at={at}
+              count={waiting.length}
+              left={t("workbench.approvals.left", { minutes: minutesLeft(request.until, now) })}
+              lang={lang}
+              onTurn={turn}
+            />
+          )}
+          {tab === "current" && answer && request && (
+            <RequestCard
+              key={request.id}
+              request={request}
+              texts={texts}
+              lang={lang}
+              app={nameOf(request.app)}
+              busy={busy}
+              waitABit={chosen.id !== "" && (chosen.byItself || chosen.id !== request.id)}
+              minutes={
+                request.deletes || request.reads || request.always ? [] : answer.releaseMinutes
+              }
+              sameMinutes={request.sameKind ? answer.sameMinutes : 0}
+              others={
+                waiting.filter(
+                  (o) => o !== request && o.sameKind && o.sameKind.id === request.sameKind?.id,
+                ).length
+              }
+              onReply={(key, how) => {
+                reply(request, key, how);
+              }}
+              onFile={async (file) => {
+                const url = `${API}/${encodeURIComponent(request.id)}/file?name=${encodeURIComponent(file.name)}`;
+                const { status } = await fetch(url, {
+                  method: "PUT",
+                  credentials: "same-origin",
+                  headers: { "content-type": "application/octet-stream" },
+                  body: file,
+                });
+                await load();
+                return status;
+              }}
+            />
+          )}
+        </div>
       </section>
 
       {answer && answer.releases.length > 0 && (
@@ -256,7 +379,7 @@ export function ApprovalsPage({
                   ...(r.scope === "custoshome.plan" ? [] : [r.scopeTitle[lang]]),
                   w.until(time(r.until)),
                 ].join(" · ")}
-                below={r.runs && <Runs release={r} runs={r.runs} lang={lang} time={time} />}
+                below={r.runs && <Runs release={r} runs={r.runs} lang={lang} />}
               >
                 <Button
                   small
@@ -357,12 +480,10 @@ function Runs({
   release,
   runs,
   lang,
-  time,
 }: {
   readonly release: Release;
   readonly runs: NonNullable<Release["runs"]>;
   readonly lang: Lang;
-  readonly time: (at: number) => string;
 }) {
   const w = WORDS[lang];
   const [open, setOpen] = useState(false);
@@ -370,37 +491,13 @@ function Runs({
   return (
     <div className="ch-ap__runs">
       <Fold
-        label={w.ran(runs.count, runs.failed)}
+        label={(release.scope === "custoshome.plan" ? w.calls : w.ran)(runs.count, runs.failed)}
         open={open}
         onToggle={() => {
           setOpen(!open);
         }}
       >
-        <ul>
-          {runs.latest.map((run) => {
-            // A release of one kind says in its name already what it is.
-            const what = release.sameKind ? "" : kindInWords(run.title, run.choices, lang);
-            return (
-              <li key={run.id}>
-                <time dateTime={new Date(run.at).toISOString()}>{time(run.at)}</time>
-                <div>
-                  {run.failed && <Tag tone="bad">{w.failed}</Tag>}
-                  {what && <p>{what}</p>}
-                  {run.answer && (
-                    <p>
-                      <bdi>{run.answer}</bdi>
-                    </p>
-                  )}
-                  {run.input && (
-                    <p className="ch-ap__quiet">
-                      <bdi>{run.input}</bdi>
-                    </p>
-                  )}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
+        <RunList runs={runs.latest} lang={lang} named={!release.sameKind} />
         {runs.count > runs.latest.length && (
           <p className="ch-ap__quiet">{w.ranNewest(runs.latest.length)}</p>
         )}

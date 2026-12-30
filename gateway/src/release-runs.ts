@@ -1,11 +1,12 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { type Actor, type Store, maskSecrets, newId } from "@basis-app/server";
+import { type Right, type Actor, type Store, maskSecrets, newId } from "@basis-app/server";
 import { short } from "./origin.ts";
 import type { Kind } from "./same-kind.ts";
 
 /**
  * What ran without asking through a release for minutes (#164), so that the person sees how often and what. It lives in
- * the short-lived state of the store and goes with the release; the log of calls stays as it is.
+ * the short-lived state of the store and stays some days, for the list of answered requests (#173); the log of calls
+ * stays as it is. What ran in a plan is noted the same way.
  */
 
 const RUN = "release.run";
@@ -16,6 +17,7 @@ const ALONG_MS = 5 * 60_000;
 /** The page gets the newest ones and the count of all. */
 export const RUNS_SHOWN = 50;
 const TEXT_MAX = 300;
+const RUNS_KEPT_MS = 3 * 24 * 60 * 60_000;
 
 type Title = { en: string; de: string };
 
@@ -23,8 +25,12 @@ export interface ReleaseRun {
   id: string;
   at: number;
   title: Title;
-  /** The choices of its kind, as in `Kind`. */
+  /** What it acts on. */
   choices: string[];
+  /** In a plan: the rights it used. */
+  rights?: Right[];
+  /** In a plan: allowed, but not one of the steps the person saw. */
+  extra?: true;
   /** The rest of the input, secrets masked. */
   input: string;
   /** What the tool answered; empty when it broke off. */
@@ -37,6 +43,14 @@ export interface RunsOfRelease {
   failed: number;
   /** Newest first, at most `RUNS_SHOWN`. */
   latest: ReleaseRun[];
+}
+
+/** What ran in a plan. */
+export interface PlannedCall {
+  plan: string;
+  rights: Right[];
+  choices: string[];
+  extra: boolean;
 }
 
 /** A release that lets a call through. */
@@ -79,14 +93,21 @@ export class ReleaseRuns {
 
   /** Runs the tool, and notes it when a release let it through. */
   async noted<R>(
-    of: { actor: Actor; title: Title; kind: Kind | null; args: Record<string, unknown> },
+    of: {
+      actor: Actor;
+      title: Title;
+      kind: Kind | null;
+      args: Record<string, unknown>;
+      planned?: PlannedCall;
+    },
     run: () => Promise<R>,
     say: {
       result?: ((result: R) => string) | undefined;
       failed?: ((result: R) => boolean) | undefined;
     },
   ): Promise<R> {
-    const by = this.call.getStore()?.by;
+    const { planned } = of;
+    const by = planned?.plan ?? this.call.getStore()?.by?.id;
     if (!by) return run();
     const note = async (answer: string, failed: boolean) => {
       const at = this.clock();
@@ -94,14 +115,16 @@ export class ReleaseRuns {
         id: newId(),
         at,
         title: of.title,
-        choices: of.kind?.choices ?? [],
+        choices: planned?.choices ?? of.kind?.choices ?? [],
+        ...(planned ? { rights: planned.rights } : {}),
+        ...(planned?.extra ? { extra: true as const } : {}),
         input: inputText(of.args, of.kind),
         answer: short(answer, TEXT_MAX) ?? "",
         failed,
       };
       // The change has happened: a note that cannot be kept must not make it look failed.
       await this.store.short
-        .set(RUN, `${of.actor.account!.id}:${by.id}:${value.id}`, value, by.until)
+        .set(RUN, `${of.actor.account!.id}:${by}:${value.id}`, value, at + RUNS_KEPT_MS)
         .catch(() => undefined);
     };
     let result: R;
@@ -133,10 +156,6 @@ export class ReleaseRuns {
   /** Whether this call was allowed along with another one; counts once. */
   async wasAlong(accountId: string, call: string): Promise<boolean> {
     return (await this.store.short.take(ALONG, `${accountId}:${call}`)) !== null;
-  }
-
-  async end(accountId: string, releaseId: string): Promise<void> {
-    await this.store.short.delete(RUN, `${accountId}:${releaseId}:`, { prefix: true });
   }
 
   async endAccount(accountId: string): Promise<void> {
