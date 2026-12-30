@@ -550,7 +550,7 @@ uploads:
         arguments: { ...input, file: await send("other.zip"), plan: id },
       });
       const outside = await one();
-      expect(outside).toMatchObject({ title: { en: expect.stringContaining("Not in the plan") } });
+      expect(outside).toMatchObject({ departs: true });
       await post(outside.id, { allow: true });
       await other;
       expect(
@@ -671,6 +671,21 @@ uploads:
         "2. Changes: Demo light: Would light hall.",
         "3. Changes: Demo light: Would light bath.",
       ]);
+      // The card shows the lines of the table of rights and the steps (#172).
+      const demo = { en: "demo", de: "demo" };
+      expect(asked).toMatchObject({
+        purpose: "Light 9. Changes: nothing",
+        table: [
+          { system: demo, rows: [{ title: { en: "Demo light" }, choices: [], rights: ["U"] }] },
+        ],
+        reading: [demo],
+        steps: [
+          { title: { en: "Demo letters" }, rights: ["R"], text: "with any input" },
+          { title: { en: "Demo light" }, rights: ["U"], text: "Would light hall." },
+          { title: { en: "Demo light" }, rights: ["U"], text: "Would light bath." },
+        ],
+      });
+      expect(asked).not.toHaveProperty("replaces");
       const id = idIn(await proposed);
       expect((await page()).releases[0]?.scopeTitle.en).toBe("Demo light");
       await call("letters", { page: 1, plan: id });
@@ -691,7 +706,21 @@ uploads:
     it("holds another action, and a no ends the plan", async () => {
       const id = await allowed([light("hall")]);
       const departed = call("remove", { room: "hall", plan: id });
-      expect((await answer(false)).title.en).toBe("Not in the plan: Demo remove");
+      // What is new comes first, then what the plan allows already (#172).
+      expect(await answer(false)).toMatchObject({
+        departs: true,
+        title: { en: "Demo remove" },
+        preview: "Would remove hall.",
+        table: [
+          {
+            rows: [
+              { title: { en: "Demo remove" }, rights: ["D"] },
+              { title: { en: "Demo light" }, rights: ["U"], allowed: true },
+            ],
+          },
+        ],
+        reading: [{ en: "demo" }],
+      });
       expect((await departed).isError).toBe(true);
       expect((await page()).releases).toEqual([]);
       // Said to the assistant, not asked of the person.
@@ -717,7 +746,7 @@ uploads:
       const read = (args: Record<string, unknown>) =>
         client.callTool({ name: "other_letters", arguments: args });
       const departed = read({ plan: id });
-      expect((await answer(true)).title.en).toBe("Not in the plan: Other letters");
+      expect(await answer(true)).toMatchObject({ departs: true, title: { en: "Other letters" } });
       await departed;
       await call("light", { room: "hall", plan: id });
       // A chat without a plan reads as before.
@@ -887,7 +916,7 @@ uploads:
       await setup({ action: "start", flow: "new" });
       // An address is another action.
       const more = setup({ ...submit, path: "/other" });
-      expect((await answer(true)).title.en).toBe("Not in the plan: Demo setup");
+      expect(await answer(true)).toMatchObject({ departs: true, title: { en: "Demo setup" } });
       await more;
       await setup(submit);
       await call("light", { room: "hall", plan: id });
@@ -957,7 +986,7 @@ uploads:
         ["delete", "room", { force: true }],
       ] as const) {
         const departed = entries(action, what, more);
-        expect((await answer(true)).title.en).toBe("Not in the plan: Demo entries");
+        expect(await answer(true)).toMatchObject({ departs: true, title: { en: "Demo entries" } });
         await departed;
       }
     });
@@ -1002,7 +1031,8 @@ uploads:
       // What departs from the plan shows it too.
       const other = call("remove", { room: "attic", plan: id, origin: { chat: "Other" } });
       expect(await answer(false)).toMatchObject({
-        title: { en: "Not in the plan: Demo remove" },
+        departs: true,
+        title: { en: "Demo remove" },
         origin: { chat: "Other" },
       });
       await other;
@@ -1040,7 +1070,7 @@ uploads:
       expect(text(first)).toContain("runs now");
       const changed = plan([light("door")], { plan: idIn(first) });
       const asked = await answer(false);
-      expect(asked.title.en).toBe("Changed plan with 1 step");
+      expect(asked).toMatchObject({ title: { en: "Changed plan with 1 step" }, replaces: true });
       expect((await changed).isError).toBe(true);
       expect((await call("letters", { plan: idIn(first) })).isError).toBe(true);
       expect(ran).toEqual([]);

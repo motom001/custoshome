@@ -296,7 +296,7 @@ describe("everything of one kind (#158)", () => {
     const id = idIn(await planned);
     const departed = call("demo.change", { action: "delete", name: "b", plan: id });
     const [departing] = await waiting(1);
-    expect(departing!.title.en).toBe("Not in the plan: Entries");
+    expect(departing).toMatchObject({ departs: true, title: { en: "Entries" } });
     expect(departing!.sameKind).toBeUndefined();
     await approvals.answer(session, departing!.id, { allow: false });
     await departed;
@@ -370,7 +370,7 @@ describe("reading that is asked (#168)", () => {
     await ask("demo.rooms");
     expect((await call("demo.rooms", { id: "b", plan })).status).toBe("waiting");
     const [outside] = await approvals.waiting(session);
-    expect(outside!.title.de).toBe("Nicht im Plan: Lesen");
+    expect(outside).toMatchObject({ departs: true, title: { de: "Lesen" } });
   });
 
   it("does not stand in the way of the plan tools themselves", async () => {

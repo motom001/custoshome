@@ -53,6 +53,42 @@ interface KindTitle extends Title {
   mark?: CallMark;
   /** Of a call that hands a file over; null: the assistant sent it already. */
   file?: WantedFile | null;
+  /** What the call acts on (#172). */
+  act?: Omit<TableRow, "title">;
+  /** Of a call that departs from its plan: the title without the warning, and what the plan allows. */
+  departs?: PlanAllows & { title: Title };
+}
+
+/** What the plan allows that a call departs from. */
+export interface PlanAllows {
+  table: RightsTable[];
+  /** The systems it may read. */
+  reading: Title[];
+}
+
+/** One line of the excerpt of the table of rights on a card (#172). */
+export interface TableRow {
+  title: Title;
+  /** What the action acts on: `area`, `light`. */
+  choices: string[];
+  rights: readonly Right[];
+  /** The plan that runs allows it already. */
+  allowed?: true;
+}
+
+/** The lines of one system. */
+export interface RightsTable {
+  system: Title;
+  rows: TableRow[];
+}
+
+/** One step of a plan as the page lists it. */
+export interface ShownStep {
+  title: Title;
+  system: Title;
+  rights: readonly Right[];
+  /** What it would do, in the words of its package. */
+  text: string;
 }
 
 /** The file a request waits for (#162). */
@@ -84,6 +120,17 @@ export interface Waiting extends ApprovalRequest {
   };
   /** Asked every time: no release covers it. */
   always?: true;
+  /** Which rights on what it asks for; a request from before an update has none. */
+  table?: RightsTable[];
+  /** It departs from the plan its assistant named; `table` also has what that plan allows. */
+  departs?: true;
+  /** The systems the plan may read, the one asked for or the one departed from. */
+  reading?: Title[];
+  /** Of a plan, as the assistant puts it; never checked. */
+  purpose?: string;
+  steps?: ShownStep[];
+  /** Of a plan that takes the place of the running one. */
+  replaces?: true;
 }
 
 export interface KindRelease extends Release {
@@ -238,6 +285,22 @@ export const titleWithFile = (title: Title, file: WantedFile | null): Title => {
   return out;
 };
 
+export const titleWithAct = (title: Title, act: Omit<TableRow, "title">): Title => {
+  const out: KindTitle = { ...title, act };
+  return out;
+};
+
+/** The title warns, for the notification; the page shows the warning by itself. */
+export const titleOfDeparture = (title: Title, allows: PlanAllows): Title => {
+  const out: KindTitle = {
+    ...title,
+    en: `Not in the plan: ${title.en}`,
+    de: `Nicht im Plan: ${title.de}`,
+    departs: { title: { en: title.en, de: title.de }, ...allows },
+  };
+  return out;
+};
+
 export const titleWithMark = (title: Title, mark: CallMark): Title => {
   const out: KindTitle = { ...title, mark };
   return out;
@@ -258,10 +321,33 @@ export const kindIdOf = (request: ApprovalRequest): string | undefined => {
 
 /** The request as the page gets it: kind and origin beside the title, the connection not at all. */
 export function forPage(request: ApprovalRequest): Waiting {
-  const { kind, origin, file, en, de } = request.title as KindTitle;
+  const { kind, origin, file, act, departs, en, de } = request.title as KindTitle;
+  const title = departs?.title ?? { en, de };
+  const asked = act && { title, ...act };
+  const others = departs?.table ?? [];
+  const same = (t: RightsTable) => t.system.en === request.scopeTitle.en;
   return {
     ...request,
-    title: { en, de },
+    title,
+    ...(asked
+      ? {
+          table: [
+            {
+              system: request.scopeTitle,
+              rows: [asked, ...others.filter(same).flatMap((t) => t.rows)],
+            },
+            ...others.filter((t) => !same(t)),
+          ],
+        }
+      : {}),
+    ...(departs
+      ? {
+          departs: true as const,
+          reading: departs.reading,
+          // The page says the warning itself.
+          preview: request.preview.split("\n\n").slice(1).join("\n\n"),
+        }
+      : {}),
     ...(kind ? { sameKind: { id: kindIdOf(request)!, choices: kind.choices } } : {}),
     ...(origin ? { origin } : {}),
     ...(file === undefined ? {} : { always: true as const }),

@@ -14,7 +14,7 @@
  *   - a restore in the Workbench does not bring the data back after CustosHome started again,
  *   - an open page does not show a new approval in the menu and the tab title (#154),
  *   - the page "Approvals" (#149) is missing in the Workbench or on its own,
- *   - on a phone, something on it sticks out or overlaps, or "all of this kind" does not reach the server (#158),
+ *   - on a phone, a waiting plan does not fit the screen (#172), something on it sticks out or overlaps, or "all of this kind" does not reach the server (#158),
  *   - a release (#164) does not list what ran through it,
  *   - a request that waits for a file (#162) can be allowed without it,
  *   - an open page does not say that CustosHome is away, or that a newer version runs after it is back,
@@ -224,6 +224,7 @@ async function approvalsOnPhone(from: Page) {
     askedAt: now,
     until: now + 9 * 60_000,
     sameKind: { id: "k", choices: ["delete", "area"] },
+    table: [{ system, rows: [{ title: entries, choices: ["area"], rights: ["D"] }] }],
     origin: {
       chat: dark ? "Wohnung umräumen" : "Rearrange the flat",
       why: dark
@@ -247,11 +248,95 @@ async function approvalsOnPhone(from: Page) {
           "Reading in Home Assistant is part of it.",
         ]
   ).join("\n");
+  const step = (right: string, title: { en: string; de: string }, en: string, de: string) => ({
+    title,
+    system,
+    rights: [right],
+    text: dark ? de : en,
+  });
+  const planSteps = [
+    step(
+      "R",
+      { en: "List devices", de: "Geräte auflisten" },
+      "with any input",
+      "mit beliebiger Eingabe",
+    ),
+    step("C", entries, "Creates the area “Bath upstairs”.", "Legt den Bereich „Bad oben“ an."),
+    step("U", entries, "Moves the ceiling lamp there.", "Verschiebt die Deckenlampe dorthin."),
+    step("U", entries, "Moves the radiator there.", "Verschiebt den Heizkörper dorthin."),
+    step("D", entries, "Deletes the area “Old bath”.", "Löscht den Bereich „Bad alt“."),
+    step("U", entries, "Moves the reading lamp.", "Verschiebt die Leselampe."),
+    {
+      ...step(
+        "X",
+        { en: "Switch a device", de: "Gerät schalten" },
+        "Turns the reading lamp on.",
+        "Schaltet die Leselampe ein.",
+      ),
+      system: { en: "Homey", de: "Homey" },
+    },
+  ];
+  const card = (id: string) => page.locator(`[id="${id}"].ch-ap__card`);
+  /** Turns the pages to a request. */
+  const turnTo = async (id: string) => {
+    const [before, next] = [0, 1].map((i) => page.locator(".ch-ap__arrow").nth(i));
+    while (await before!.isEnabled()) await before!.click();
+    while (!(await card(id).count()) && (await next!.isEnabled())) await next!.click();
+    await card(id).waitFor({ timeout: 5000 });
+  };
   await page.route("**/api/approvals", (route) =>
     route.fulfill({
       json: {
         waiting: [
+          {
+            ...deletes("plan", ""),
+            tool: "custoshome.plan.propose",
+            title: { en: "Plan with 7 steps", de: "Plan mit 7 Schritten" },
+            scope: "custoshome",
+            overview: planFrame,
+            preview: planFrame,
+            sameKind: undefined,
+            purpose: dark ? "Bad und Schlafzimmer neu ordnen" : "Rearrange bathroom and bedroom",
+            table: [
+              {
+                system,
+                rows: [
+                  { title: entries, choices: ["area"], rights: ["C", "D"] },
+                  { title: entries, choices: ["device"], rights: ["U"] },
+                ],
+              },
+              {
+                system: { en: "Homey", de: "Homey" },
+                rows: [
+                  {
+                    title: { en: "Switch a device", de: "Gerät schalten" },
+                    choices: [],
+                    rights: ["X"],
+                  },
+                ],
+              },
+            ],
+            reading: [system, { en: "Homey", de: "Homey" }],
+            steps: planSteps,
+          },
           deletes("a", dark ? "Gästezimmer" : "Guest room"),
+          {
+            ...deletes("departs", ""),
+            preview: dark ? "Löscht das Etikett „Bad“." : "Deletes the label “Bath”.",
+            sameKind: undefined,
+            departs: true,
+            reading: [system],
+            table: [
+              {
+                system,
+                rows: [
+                  { title: entries, choices: ["label"], rights: ["D"] },
+                  { title: entries, choices: ["area"], rights: ["C", "D"], allowed: true },
+                  { title: entries, choices: ["device"], rights: ["U"], allowed: true },
+                ],
+              },
+            ],
+          },
           {
             ...deletes("b", ""),
             tool: "docker.containers.restart",
@@ -284,15 +369,6 @@ async function approvalsOnPhone(from: Page) {
             file: { maxBytes: 50 * 1024 * 1024, endings: ["zip"], ...(given ? { given } : {}) },
             origin: { chat: dark ? "Vorratsliste" : "Pantry list", program: "Claude-User" },
           })),
-          {
-            ...deletes("plan", ""),
-            tool: "custoshome.plan.propose",
-            title: { en: "Plan with 7 steps", de: "Plan mit 7 Schritten" },
-            scope: "custoshome",
-            overview: planFrame,
-            preview: `${planFrame}\n\n${dark ? "Geplante Schritte" : "Planned steps"}\n1. …`,
-            sameKind: undefined,
-          },
         ],
         releases: [
           {
@@ -382,8 +458,11 @@ async function approvalsOnPhone(from: Page) {
   await page.locator(".ch-ap__runs .ba-disclosure").click();
   if ((await page.locator(".ch-ap__runs li:visible").count()) !== 3)
     problems.push("approvals: a release does not list what ran through it (#164)");
-  for (const width of [375, 320]) {
+  for (const [id, width] of ["plan", "a", "departs", "b", "file0"].flatMap((id) =>
+    [375, 320].map((width) => [id, width] as const),
+  )) {
     await page.setViewportSize({ width, height: 812 });
+    await turnTo(id);
     const wrong = await page.evaluate(() => {
       const out: string[] = [];
       const name = (el: Element) => (el.textContent ?? "").trim().slice(0, 40);
@@ -404,6 +483,9 @@ async function approvalsOnPhone(from: Page) {
         if (box.height > 72) out.push(`"${name(el)}" is ${String(Math.round(box.height))} px high`);
         for (const other of boxes) {
           if (other === el || el.contains(other) || other.contains(el)) continue;
+          // The answers stay in view above the rest of the card.
+          const sticky = ".ch-ap__answers--main";
+          if ((el.closest(sticky) === null) !== (other.closest(sticky) === null)) continue;
           const o = other.getBoundingClientRect();
           if (
             o.left < box.right - 1 &&
@@ -418,14 +500,28 @@ async function approvalsOnPhone(from: Page) {
         out.push("the page is wider than the screen");
       return out;
     });
-    for (const w of wrong) problems.push(`approvals on a phone, ${String(width)} px: ${w}`);
+    for (const w of wrong) problems.push(`approvals on a phone, ${id}, ${String(width)} px: ${w}`);
   }
   await page.setViewportSize({ width: 375, height: 812 });
   await check(page, "approvals-phone", { appBar: true });
-  await page
-    .locator(".ch-ap__card")
-    .last()
-    .screenshot({ path: join(OUT, `approvals-plan-${dark ? "dark" : "light"}.png`) });
+  const look = async (id: string, name: string) => {
+    await turnTo(id);
+    await page.screenshot({ path: join(OUT, `approvals-${name}-${dark ? "dark" : "light"}.png`) });
+  };
+  await look("plan", "plan");
+  const fits = await page.evaluate(() => {
+    const folds = document.querySelector(".ch-ap__folds")!.getBoundingClientRect();
+    return (
+      folds.bottom <= document.querySelector(".ch-ap__answers--main")!.getBoundingClientRect().top
+    );
+  });
+  if (!fits) problems.push("approvals on a phone: a waiting plan does not fit the screen (#172)");
+  await card("plan").locator(".ch-ap__folds .ba-disclosure").first().click();
+  await card("plan").screenshot({
+    path: join(OUT, `approvals-plan-steps-${dark ? "dark" : "light"}.png`),
+  });
+  await look("a", "one");
+  await look("departs", "departs");
   await page.locator(".ch-alone").evaluate((el) => {
     el.scrollTop = el.scrollHeight;
   });
@@ -444,6 +540,7 @@ async function approvalsOnPhone(from: Page) {
     sent.push(`${route.request().method()} ${new URL(route.request().url()).search}`);
     return route.fulfill({ status: 201, json: {} });
   });
+  await turnTo("file0");
   await page.locator("#file0 h3").evaluate((el) => {
     const dataTransfer = new DataTransfer();
     dataTransfer.items.add(new File(["zip"], "neue Übersicht.zip"));
@@ -456,15 +553,17 @@ async function approvalsOnPhone(from: Page) {
   if (sent.join() !== `PUT ?name=${encodeURIComponent("neue Übersicht.zip")}`)
     problems.push(`approvals: a dropped file did not reach the server (${sent.join()})`);
   for (const i of [0, 1]) {
-    const card = page.locator(`#file${String(i)}`);
-    await card.scrollIntoViewIfNeeded();
-    await card.screenshot({
+    const id = `file${String(i)}`;
+    await turnTo(id);
+    await card(id).screenshot({
       path: join(OUT, `approvals-file-${String(i)}-${dark ? "dark" : "light"}.png`),
     });
-    const allow = card.locator(".ch-ap__answers .ba-button").nth(1);
+    const allow = card(id).locator(".ch-ap__answers--main .ba-button").nth(1);
     if ((await allow.isDisabled()) !== (i === 0))
       problems.push("approvals: a request can be allowed without its file, or not with it");
   }
+  await turnTo("a");
+  await card("a").locator(".ch-ap__folds .ba-disclosure").first().click();
   await page.locator(".ch-ap__same .ba-button").first().click();
   await page.waitForSelector(".ch-ap__said", { timeout: 5000 });
   if (!asked.some((url) => decodeURIComponent(url).endsWith("/a~kind")))
