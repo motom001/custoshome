@@ -4,7 +4,6 @@ import type { Catalogues, PackageManager, PackageRunner, Store } from "@basis-ap
 import {
   type AccountRoutesOptions,
   type Actor,
-  type Approvals,
   AdminAreas,
   type AuditLog,
   type Handler,
@@ -45,6 +44,7 @@ import {
   registryLatestVersion,
   rule,
 } from "@basis-app/workbench/server";
+import type { PlanApprovals } from "./plans.ts";
 import {
   ACCOUNT_BASE,
   APPROVALS_BASE,
@@ -88,7 +88,7 @@ export function workbenchRoutes(options: {
   /** "Web interface from the local network only" (basis-app #301); its guard stands first in the gateway's chain. */
   webAccess?: WebAccess;
   /** What waits for a person's yes, and the notifications that tell them (#149). */
-  approvals: Approvals;
+  approvals: PlanApprovals;
   push: WebPush;
   /** What the call log keeps (basis-app #338); its settings are under Calls. */
   requests?: RequestLog;
@@ -359,7 +359,14 @@ export function workbenchRoutes(options: {
     const own = accountApi && mine ? await accountApi(request) : undefined;
     if (own) return own;
     const asked = await approvalsApi(request);
-    if (asked) return asked;
+    if (asked) {
+      // While a plan waits or runs, the page offers no release for minutes (#156).
+      if (path !== "/api/approvals" || request.method !== "GET" || !asked.ok) return asked;
+      const actor = await actorOf(request);
+      if (!actor?.account || !(await options.approvals.single(actor))) return asked;
+      const body = (await asked.json()) as Record<string, unknown>;
+      return Response.json({ ...body, releaseMinutes: [] }, { headers: asked.headers });
+    }
     const look = path.startsWith("/api/look") ? await workbench.handle(request) : null;
     if (look) return look;
     const refused = await workbench.guard(request);

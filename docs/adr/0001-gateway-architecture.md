@@ -73,6 +73,8 @@ Pass-through tools take their kind from the upstream annotations: `readOnlyHint:
 
 **Since #149** CustosHome asks the person itself: a call of an AI assistant gets no token but waits until the person allows it in the browser, told by a push notification (`Approvals` of `@basis-app/server`). The token stays for API keys and the Workbench.
 
+**Since #156** the assistant can hand in a plan first (`custoshome.plan.propose`): every step in order, with its exact input. The person allows it once, steps that delete included, and exactly these steps run. Any other call meanwhile, reading too, waits for the person, and a no ends the plan. That shows when a text the assistant read (a letter, a log) leads it astray. A text read before the plan may already have shaped it, so every plan that changes something is asked. `gateway/src/plans.ts` puts this between the MCP routes and `Approvals`.
+
 ### 7. The log
 
 Every call is in the log of `@basis-app/server`: who, through which app, which tool, the result (`ok`, `previewed`, `confirmed`, `refused`, `failed`) and a summary the tool chooses, never secrets. The log is chained by hash and cannot be changed by normal accounts. A package's network calls are logged with host and counts only (no path, no content). Text from upstream systems is limited in length before it reaches the assistant, and upstream tool descriptions are shown to the owner when a pass-through package is installed, since they speak to the assistant.
