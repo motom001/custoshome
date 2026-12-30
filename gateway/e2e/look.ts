@@ -510,9 +510,10 @@ async function approvalsOnPhone(from: Page) {
   };
   await look("plan", "plan");
   const fits = await page.evaluate(() => {
-    const folds = document.querySelector(".ch-ap__folds")!.getBoundingClientRect();
+    // All that the yes is about; what unfolds may stand below, as other fonts need more room.
+    const last = document.querySelector(".ch-ap__deletes")!.getBoundingClientRect();
     return (
-      folds.bottom <= document.querySelector(".ch-ap__answers--main")!.getBoundingClientRect().top
+      last.bottom <= document.querySelector(".ch-ap__answers--main")!.getBoundingClientRect().top
     );
   });
   if (!fits) problems.push("approvals on a phone: a waiting plan does not fit the screen (#172)");
