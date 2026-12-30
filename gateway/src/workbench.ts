@@ -45,6 +45,7 @@ import {
   rule,
 } from "@basis-app/workbench/server";
 import type { PlanApprovals } from "./plans.ts";
+import { SAME_MINUTES } from "./same-kind.ts";
 import {
   ACCOUNT_BASE,
   APPROVALS_BASE,
@@ -360,12 +361,20 @@ export function workbenchRoutes(options: {
     if (own) return own;
     const asked = await approvalsApi(request);
     if (asked) {
-      // While a plan waits or runs, the page offers no release for minutes (#156).
+      // While a plan waits or runs, the page offers no release for minutes (#156), also none by kind (#158).
       if (path !== "/api/approvals" || request.method !== "GET" || !asked.ok) return asked;
       const actor = await actorOf(request);
-      if (!actor?.account || !(await options.approvals.single(actor))) return asked;
+      if (!actor?.account) return asked;
+      const single = await options.approvals.single(actor);
       const body = (await asked.json()) as Record<string, unknown>;
-      return Response.json({ ...body, releaseMinutes: [] }, { headers: asked.headers });
+      return Response.json(
+        {
+          ...body,
+          sameMinutes: single ? 0 : SAME_MINUTES,
+          ...(single ? { releaseMinutes: [] } : {}),
+        },
+        { headers: asked.headers },
+      );
     }
     const look = path.startsWith("/api/look") ? await workbench.handle(request) : null;
     if (look) return look;

@@ -16,7 +16,6 @@ import {
 } from "@basis-app/ui";
 import {
   AiAssistantList,
-  ApprovalsPage,
   ApiKeyList,
   ApiKeyPage,
   CallList,
@@ -75,6 +74,7 @@ import {
   OVERVIEW_COUNT,
   WORKBENCH_BASE,
 } from "../../src/areas.ts";
+import { ApprovalsPage } from "./ApprovalsPage.tsx";
 import { EncryptionPage } from "./EncryptionPage.tsx";
 import { FoundSection, SetupBar, useFound, useSetup } from "./Found.tsx";
 import { go, useWhere } from "./router.ts";
@@ -89,9 +89,6 @@ const TEXTS = {
     "workbench.area.packages.when": "connect a system of your home: Docker, the network, the NAS …",
     "custoshome.kind.mcpUpstream": "Pass-through to an MCP server",
     "custoshome.back": "Back to the Workbench",
-    // A plan may delete with one yes (#156); this stands beside releases for minutes and the running plan.
-    "workbench.approvals.release.deletes":
-      "Before deleting you are asked every time, unless it is in a plan you allowed.",
     "workbench.area.versions.name": "Versions",
     "workbench.area.versions.when": "see which version runs and whether a newer one is out",
     "workbench.area.backup.name": "Backup",
@@ -122,8 +119,6 @@ const TEXTS = {
     "workbench.area.packages.when":
       "ein System deines Zuhauses anbinden: Docker, das Netzwerk, das NAS …",
     "custoshome.back": "Zurück zur Werkbank",
-    "workbench.approvals.release.deletes":
-      "Vor dem Löschen wirst du jedes Mal gefragt, außer es steht in einem Plan, den du zugelassen hast.",
     "workbench.area.versions.name": "Versionen",
     "workbench.area.versions.when": "sehen, welche Version läuft und ob es eine neuere gibt",
     "workbench.area.backup.name": "Sicherung",
