@@ -3,9 +3,7 @@ import { suggestionsTool } from "./suggestions.ts";
 import {
   Accounts,
   ApiKeys,
-  Approvals,
   AuditLog,
-  Confirmations,
   RequestLog,
   McpTools,
   type Handler,
@@ -46,6 +44,7 @@ import {
 import { APPROVALS_BASE, WORKBENCH_BASE } from "./areas.ts";
 import { createPackages, type LocalServices } from "./packages.ts";
 import { LOGO_SVG } from "./logo.ts";
+import { PlanApprovals, PlanConfirmations, Plans, planTools } from "./plans.ts";
 import { NAME, VERSION } from "./version.ts";
 import { workbenchRoutes } from "./workbench.ts";
 
@@ -177,6 +176,7 @@ export function createGateway(options: {
     groups: [
       { name: "custoshome", title: { en: "CustosHome", de: "CustosHome" } },
       { name: "custoshome.gateway", title: { en: "Gateway", de: "Gateway" } },
+      { name: "custoshome.plan", title: { en: "Plans", de: "Pläne" } },
     ],
   });
   // What the call log keeps besides the line of who called what (basis-app #338): set under Workbench → Calls.
@@ -184,16 +184,23 @@ export function createGateway(options: {
   // CustosHome itself asks the person before an AI assistant changes something (#149): the call waits until they
   // answered in the browser, told by a notification on their devices. The assistant gets no code to confirm with.
   const push = new WebPush({ settings: store.settings, key, subject: issuer, clock });
-  const approvals = new Approvals({
+  // An assistant may hand in all its steps first; the person allows them once (#156).
+  const plans = new Plans(store, log, clock);
+  const approvals = new PlanApprovals(
+    { store, log, clock, push, url: `${new URL(issuer).origin}${APPROVALS_BASE}` },
+    plans,
+  );
+  accounts.onAccessEnded((id) => approvals.endAccount(id));
+  accounts.onAccessEnded((id) => push.endAccount(id));
+  const confirmations = new PlanConfirmations({
     store,
     log,
     clock,
-    push,
-    url: `${new URL(issuer).origin}${APPROVALS_BASE}`,
+    rights,
+    requests,
+    approvals,
+    plans,
   });
-  accounts.onAccessEnded((id) => approvals.endAccount(id));
-  accounts.onAccessEnded((id) => push.endAccount(id));
-  const confirmations = new Confirmations(store, log, clock, rights, requests, approvals);
 
   const tools = new McpTools(rights, [
     {
@@ -225,6 +232,9 @@ export function createGateway(options: {
       },
     },
   ]);
+
+  confirmations.tools = tools;
+  for (const tool of planTools(plans)) tools.add(tool);
 
   // Each package brings the tools of one system; they join the list above while the server runs.
   const packages = createPackages({

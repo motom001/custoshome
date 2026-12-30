@@ -18,7 +18,6 @@ import "@basis-app/workbench/api-keys.css";
 import "@basis-app/workbench/tools.css";
 import "@basis-app/workbench/calls.css";
 import "@basis-app/workbench/account.css";
-import "@basis-app/workbench/approvals.css";
 import "@basis-app/workbench/users.css";
 import "@basis-app/workbench/web-access.css";
 import "@basis-app/workbench/backup.css";

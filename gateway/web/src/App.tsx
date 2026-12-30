@@ -16,7 +16,6 @@ import {
 } from "@basis-app/ui";
 import {
   AiAssistantList,
-  ApprovalsPage,
   ApiKeyList,
   ApiKeyPage,
   CallList,
@@ -74,10 +73,12 @@ import {
   OVERVIEW_COUNT,
   WORKBENCH_BASE,
 } from "../../src/areas.ts";
+import { ApprovalsPage } from "./ApprovalsPage.tsx";
 import { Backup } from "./Backup.tsx";
 import { EncryptionPage } from "./EncryptionPage.tsx";
 import { FoundSection, SetupBar, useFound, useSetup } from "./Found.tsx";
 import { go, useWhere } from "./router.ts";
+import { useWaitingApprovals } from "./waiting.ts";
 
 const TEXTS = {
   en: {
@@ -193,7 +194,16 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
   const language = navigator.language.toLowerCase().startsWith("de") ? "de" : "en";
   const texts = useMemo(() => createTexts(language, TEXTS), [language]);
   const t = texts.t;
-  const frame = useFrame(fetchFrame());
+  const loaded = useFrame(fetchFrame());
+  // The count beside "Approvals" follows by itself; the others load when the page comes back or something changes.
+  const waiting = useWaitingApprovals();
+  const frame =
+    waiting === null
+      ? loaded
+      : {
+          ...loaded,
+          counts: { ...loaded.counts, approvals: waiting > 0 ? { todo: waiting } : null },
+        };
   const overview = useOverview(overviewApi(), true, { reachability });
   const location = parseLocation(areas, where.pathname, where.search);
   const { area } = location;
@@ -246,11 +256,14 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
     document.documentElement.lang = language;
     const name = account
       ? t("workbench.account.title")
-      : areas.get(area)
-        ? t(`workbench.area.${area}.name`)
-        : t("workbench.name");
-    document.title = `${name} · ${t("custoshome.name")}`;
-  }, [account, area, language, t]);
+      : where.pathname === APPROVALS_BASE
+        ? t("workbench.area.approvals.name")
+        : areas.get(area)
+          ? t(`workbench.area.${area}.name`)
+          : t("workbench.name");
+    // Like a mail program: what waits for a yes stands first, so that it shows in a narrow tab too.
+    document.title = `${waiting ? `(${waiting}) ` : ""}${name} · ${t("custoshome.name")}`;
+  }, [account, area, language, t, waiting, where.pathname]);
 
   const content = (current: string, entry: string | undefined): AreaContent | null => {
     const cur = entry === undefined ? {} : { current: entry };

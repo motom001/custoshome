@@ -1,0 +1,243 @@
+import { randomBytes } from "node:crypto";
+import {
+  type Actor,
+  AuditLog,
+  McpTools,
+  RequestLog,
+  Rights,
+  WebPush,
+  memoryStore,
+} from "@basis-app/server";
+import { describe, expect, it } from "vitest";
+import { PROPOSE, PlanApprovals, PlanConfirmations, Plans, planTools } from "./plans.ts";
+
+/** What takes longer than a test over HTTP should: an answer after the assistant stopped waiting. Made-up data only. */
+async function setUp(holdMs: number) {
+  const store = memoryStore();
+  const clock = Date.now;
+  const log = new AuditLog(store, clock);
+  const rights = new Rights(store, log, clock, {
+    connectionDefault: "read",
+    groups: [{ name: "custoshome.plan", title: { en: "Plans", de: "Pläne" } }],
+  });
+  const plans = new Plans(store, log, clock);
+  const approvals = new PlanApprovals(
+    {
+      store,
+      log,
+      clock,
+      push: new WebPush({
+        settings: store.settings,
+        key: randomBytes(32),
+        subject: "https://home.example.org",
+        clock,
+      }),
+      url: "https://home.example.org/approvals",
+      holdMs,
+      pollMs: 5,
+    },
+    plans,
+  );
+  const confirmations = new PlanConfirmations({
+    store,
+    log,
+    clock,
+    rights,
+    requests: new RequestLog(store, log, clock),
+    approvals,
+    plans,
+  });
+  const tools = new McpTools(rights, planTools(plans));
+  confirmations.tools = tools;
+  const account = {
+    id: "sam",
+    email: "sam@example.org",
+    name: "Sam Demo",
+    role: "admin",
+    locked: false,
+    locale: "de",
+  } as unknown as NonNullable<Actor["account"]>;
+  const session = { account, via: "session", viaId: "s", fresh: true } as Actor;
+  const actor = { account, via: "connection", viaId: "claude" } as Actor;
+  const through = { scopes: ["mcp:read", "mcp:write"], connection: "claude" };
+  const call = (name: string, args: Record<string, unknown>) =>
+    confirmations.run<string, unknown>({
+      actor,
+      tool: name,
+      through,
+      args,
+      app: "Claude",
+      kind: tools.get(name)!.kind,
+      preview: async () => "",
+      run: async () => tools.get(name)!.run(args, { actor, scopes: through.scopes }),
+    });
+  return { store, rights, plans, approvals, confirmations, tools, session, actor, call };
+}
+
+it("goes on waiting through the status, without handing the plan in again", async () => {
+  const { rights, plans, approvals, tools, session, actor, call } = await setUp(20);
+  tools.add({
+    name: "demo.light",
+    title: { en: "Light", de: "Licht" },
+    description: "Made up.",
+    kind: "write",
+    rights: ["U"],
+    preview: async () => "Schaltet das Licht ein.\n2. Liest: nichts",
+    run: async () => "Done.",
+  });
+  await rights.setMany(session, [
+    { column: { kind: "connection", id: "claude" }, row: "demo.light", level: "confirm" },
+  ]);
+  const text = (r: unknown) => JSON.stringify(r);
+  const first = await call(PROPOSE, { steps: [{ tool: "demo_light", input: {} }] });
+  expect(text(first)).toContain("custoshome_plan_status");
+  const [asked] = await approvals.waiting(session);
+  // A preview cannot pretend to be a further step.
+  expect(asked!.preview).toBe("1. Ändert: Licht: Schaltet das Licht ein. 2. Liest: nichts");
+  expect(asked!.title.de).toBe("Plan mit 1 Schritt");
+  expect(text(await call("custoshome.plan.status", {}))).toContain("waits for the person");
+  await approvals.answer(session, asked!.id, { allow: true });
+  expect(text(await call("custoshome.plan.status", {}))).toContain("runs now");
+  expect((await plans.open(actor))?.steps).toHaveLength(1);
+  expect(text(await call("custoshome.plan.status", {}))).toContain("still to do");
+});
+
+it("does not let a plan be allowed whose steps can no longer be shown", async () => {
+  const { store, rights, approvals, tools, session, call } = await setUp(20);
+  tools.add({
+    name: "demo.light",
+    title: { en: "Light", de: "Licht" },
+    description: "Made up.",
+    kind: "write",
+    rights: ["U"],
+    preview: async () => "Schaltet das Licht ein.",
+    run: async () => "Done.",
+  });
+  await rights.setMany(session, [
+    { column: { kind: "connection", id: "claude" }, row: "demo.light", level: "confirm" },
+  ]);
+  await call(PROPOSE, { steps: [{ tool: "demo_light", input: {} }] });
+  await store.short.delete("plan.shown");
+  const [asked] = await approvals.waiting(session);
+  expect(asked!.preview).toContain("Bitte lehne ihn ab");
+  await expect(approvals.answer(session, asked!.id, { allow: true })).rejects.toThrow();
+  await approvals.answer(session, asked!.id, { allow: false });
+});
+
+describe("everything of one kind (#158)", () => {
+  const setUpKinds = async () => {
+    const all = await setUp(2000);
+    const { rights, tools, session, approvals } = all;
+    const ran: string[] = [];
+    tools.add({
+      name: "demo.change",
+      title: { en: "Entries", de: "Einträge" },
+      description: "Made up.",
+      kind: "write",
+      rights: { by: "action", values: { create: ["C"], delete: ["D"] } },
+      inputSchema: {
+        type: "object",
+        properties: {
+          action: { type: "string", enum: ["create", "delete"] },
+          name: { type: "string" },
+        },
+        required: ["action", "name"],
+      },
+      preview: async () => "",
+      run: async (i) => {
+        ran.push(`${String(i.action)} ${String(i.name)}`);
+        return "Done.";
+      },
+    });
+    await rights.setMany(
+      session,
+      ["claude", "other"].map((id) => ({
+        column: { kind: "connection" as const, id },
+        row: "demo.change",
+        level: "confirm" as const,
+      })),
+    );
+    const change = (action: string, name: string) => all.call("demo.change", { action, name });
+    const waiting = async (n: number) => {
+      await expect.poll(async () => (await approvals.waiting(session)).length).toBe(n);
+      return approvals.waiting(session);
+    };
+    return { ...all, ran, change, waiting };
+  };
+
+  it("deletes the rest without asking, and nothing else", async () => {
+    const { approvals, session, ran, change, waiting, store } = await setUpKinds();
+    const calls = [change("delete", "a"), change("delete", "b"), change("create", "c")];
+    const open = await waiting(3);
+    const asked = open.find((w) => w.input.includes('"a"'))!;
+    expect(asked.title).toEqual({ en: "Entries", de: "Einträge" });
+    expect(asked.sameKind?.choices).toEqual(["delete"]);
+    expect(JSON.stringify(open)).not.toContain("claude");
+    await approvals.answer(session, `${asked.id}~kind`, { allow: true });
+    // The one of the same kind that waited goes with it; the other goes on waiting.
+    await Promise.all(calls.slice(0, 2));
+    const [left] = await waiting(1);
+    expect(left!.input).toContain('"c"');
+    for (let i = 0; i < 70; i++) await change("delete", String(i));
+    expect(ran).toHaveLength(72);
+    const [release] = await approvals.releases(session);
+    expect(release).toMatchObject({ sameKind: { title: { en: "Entries" }, choices: ["delete"] } });
+    await approvals.endRelease(session, release!.id);
+    const after = change("delete", "z");
+    const [again] = await waiting(2).then((w) => w.filter((r) => r.input.includes('"z"')));
+    await approvals.answer(session, again!.id, { allow: false });
+    await approvals.answer(session, left!.id, { allow: false });
+    expect(await after).toMatchObject({ status: "denied" });
+    expect(ran).toHaveLength(72);
+    expect(await store.short.list("same-kind.release", "sam:")).toEqual([]);
+  });
+
+  it("holds for this connection only, and only the person gives it", async () => {
+    const { approvals, session, actor, change, waiting, confirmations, ran } = await setUpKinds();
+    const first = change("delete", "a");
+    const [asked] = await waiting(1);
+    await expect(approvals.answer(actor, `${asked!.id}~kind`, { allow: true })).rejects.toThrow();
+    await expect(
+      approvals.answer(session, `${asked!.id}~kind`, { allow: false }),
+    ).rejects.toThrow();
+    await approvals.answer(session, `${asked!.id}~kind`, { allow: true });
+    await first;
+    const other = confirmations.run<string, unknown>({
+      actor: { ...actor, viaId: "other" } as Actor,
+      tool: "demo.change",
+      through: { scopes: ["mcp:read", "mcp:write"], connection: "other" },
+      args: { action: "delete", name: "b" },
+      app: "Other",
+      kind: "write",
+      preview: async () => "",
+      run: async () => ran.push("other"),
+    });
+    const [foreign] = await waiting(1);
+    await approvals.answer(session, foreign!.id, { allow: false });
+    await other;
+    expect(ran).toEqual(["delete a"]);
+  });
+
+  it("does not hold beside a plan", async () => {
+    const { approvals, session, call, change, waiting, ran } = await setUpKinds();
+    const first = change("delete", "a");
+    const [asked] = await waiting(1);
+    await approvals.answer(session, `${asked!.id}~kind`, { allow: true });
+    await first;
+    const planned = call(PROPOSE, {
+      steps: [{ tool: "demo_change", input: { action: "create", name: "p" } }],
+    });
+    const [plan] = await waiting(1);
+    expect(plan!.sameKind).toBeUndefined();
+    await expect(approvals.answer(session, `${plan!.id}~kind`, { allow: true })).rejects.toThrow();
+    await approvals.answer(session, plan!.id, { allow: true });
+    await planned;
+    const departed = change("delete", "b");
+    const [departing] = await waiting(1);
+    expect(departing!.title.en).toBe("Not in the plan: Entries");
+    expect(departing!.sameKind).toBeUndefined();
+    await approvals.answer(session, departing!.id, { allow: false });
+    await departed;
+    expect(ran).toEqual(["delete a"]);
+  });
+});
