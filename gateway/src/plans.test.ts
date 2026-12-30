@@ -70,6 +70,8 @@ async function setUp(holdMs: number) {
       kind: tools.get(name)!.kind,
       preview: async () => "",
       run: async () => tools.get(name)!.run(args, { actor, scopes: through.scopes }),
+      failed: (r) => typeof r === "object" && (r as { failed?: true }).failed === true,
+      logged: { result: (r) => (typeof r === "string" ? r : (r as { text: string }).text) },
     });
   return { store, rights, plans, approvals, confirmations, tools, session, actor, call };
 }
@@ -182,6 +184,15 @@ describe("everything of one kind (#158)", () => {
     expect(ran).toHaveLength(72);
     const [release] = await approvals.releases(session);
     expect(release).toMatchObject({ sameKind: { title: { en: "Entries" }, choices: ["delete"] } });
+    // 70 and the one allowed along (#164); not the one the person read and allowed.
+    expect(release!.runs).toMatchObject({ count: 71, failed: 0 });
+    expect(release!.runs!.latest).toHaveLength(50);
+    expect(release!.runs!.latest[0]).toMatchObject({ answer: "Done.", choices: ["delete"] });
+    const inputs = (await store.short.list("release.run")).map(
+      (e) => (e.value as { input: string }).input,
+    );
+    expect(inputs).toContain("name: b");
+    expect(inputs).not.toContain("name: a");
     await approvals.endRelease(session, release!.id);
     const after = change("delete", "z");
     const [again] = await waiting(2).then((w) => w.filter((r) => r.input.includes('"z"')));
@@ -190,6 +201,37 @@ describe("everything of one kind (#158)", () => {
     expect(await after).toMatchObject({ status: "denied" });
     expect(ran).toHaveLength(72);
     expect(await store.short.list("same-kind.release", "sam:")).toEqual([]);
+    expect(await store.short.list("release.run")).toEqual([]);
+  });
+
+  it("shows what ran through the release of a whole system (#164)", async () => {
+    const { approvals, session, change, waiting, tools } = await setUpKinds();
+    const calls = [change("create", "a"), change("create", "b"), change("delete", "c")];
+    const open = await waiting(3);
+    const of = (name: string) => open.find((w) => w.input.includes(`"${name}"`))!;
+    await approvals.answer(session, of("a").id, { allow: true, releaseMinutes: 15 });
+    await Promise.all(calls.slice(0, 2));
+    // Deleting is asked on its own, so it did not run through the release.
+    await approvals.answer(session, of("c").id, { allow: true });
+    await calls[2];
+    const tool = tools.get("demo.change")!;
+    const run = tool.run;
+    tool.run = async () => ({ text: "No such\nentry.", failed: true });
+    await change("create", "d");
+    tool.run = async () => {
+      throw new Error("away");
+    };
+    await expect(change("create", "e")).rejects.toThrow();
+    tool.run = run;
+    const [release] = await approvals.releases(session);
+    expect(release!.runs).toMatchObject({ count: 3, failed: 2 });
+    const runs = release!.runs!.latest.map((r) => [r.input, r.answer, r.failed]);
+    expect(runs).toHaveLength(3);
+    expect(runs).toContainEqual(["name: b", "Done.", false]);
+    expect(runs).toContainEqual(["name: d", "No such entry.", true]);
+    expect(runs).toContainEqual(["name: e", "", true]);
+    await approvals.endRelease(session, release!.id);
+    expect(await approvals.releases(session)).toEqual([]);
   });
 
   it("holds for this connection only, and only the person gives it", async () => {

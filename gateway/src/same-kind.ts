@@ -9,6 +9,7 @@ import {
   newId,
 } from "@basis-app/server";
 import type { Origin } from "./origin.ts";
+import type { Covering, RunsOfRelease } from "./release-runs.ts";
 
 /**
  * "Allow everything of this kind for 15 minutes" (#158): on a request, the person lets the assistant repeat this one
@@ -32,6 +33,14 @@ export interface Kind {
   key: string;
   /** The choices as the person sees them, for example `delete`, `area`. */
   choices: string[];
+  /** The inputs `choices` shows whole; an address without its ids is not one of them. */
+  whole?: string[];
+}
+
+/** One call of one connection, to find it again when it is allowed along with another. */
+export interface CallMark {
+  connection: string;
+  call: string;
 }
 
 /**
@@ -41,6 +50,7 @@ export interface Kind {
 interface KindTitle extends Title {
   kind?: Kind & { connection: string };
   origin?: Origin;
+  mark?: CallMark;
   /** Of a call that hands a file over; null: the assistant sent it already. */
   file?: WantedFile | null;
 }
@@ -79,6 +89,8 @@ export interface Waiting extends ApprovalRequest {
 export interface KindRelease extends Release {
   /** The tool and its choices; a release of a whole system or a plan has none. */
   sameKind?: { title: Title; choices: string[] };
+  /** What ran through it (#164); a plan has none. */
+  runs?: RunsOfRelease;
 }
 
 /** `/api/areas/12` and `/api/areas/13` are the same kind: a part with a digit is an id. Anything unusual stays. */
@@ -99,6 +111,7 @@ export function kindOf(
   const by =
     source.rights && !Array.isArray(source.rights) ? (source.rights as { by: string }).by : null;
   const choices: [string, string][] = [];
+  const whole: string[] = [];
   for (const [name, value] of Object.entries(args)) {
     if (name === "instance" || value === undefined) continue;
     const decides =
@@ -112,6 +125,7 @@ export function kindOf(
     const text = name === "path" ? withoutIds(String(value)) : String(value);
     if (text.length > VALUE_MAX || /[\p{C}\n]/u.test(text)) return null;
     choices.push([name, text]);
+    if (text === String(value)) whole.push(name);
   }
   choices.sort(([a], [b]) => (a < b ? -1 : 1));
   const first = (name: string) => (name === by || name === "action" || name === "method" ? 0 : 1);
@@ -124,6 +138,7 @@ export function kindOf(
       .map(([name, value]) =>
         value === "true" ? name : value === "false" ? `${name}: false` : value,
       ),
+    whole,
   };
 }
 
@@ -137,9 +152,11 @@ export class KindReleases {
     this.clock = clock;
   }
 
-  async covers(actor: Actor, kind: Kind): Promise<boolean> {
+  /** The release that covers this kind now. */
+  async covering(actor: Actor, kind: Kind): Promise<Covering | null> {
     const key = `${actor.account!.id}:${actor.viaId ?? ""}:${kind.key}`;
-    return (await this.store.short.get(RELEASE, key)) !== null;
+    const entry = await this.store.short.get(RELEASE, key);
+    return entry && { id: (entry.value as KindRelease).id, until: entry.until ?? 0 };
   }
 
   async start(accountId: string, request: ApprovalRequest): Promise<void> {
@@ -191,6 +208,14 @@ export const titleWithFile = (title: Title, file: WantedFile | null): Title => {
   const out: KindTitle = { ...title, file };
   return out;
 };
+
+export const titleWithMark = (title: Title, mark: CallMark): Title => {
+  const out: KindTitle = { ...title, mark };
+  return out;
+};
+
+export const markOf = (request: ApprovalRequest): CallMark | undefined =>
+  (request.title as KindTitle).mark;
 
 /** undefined: the call takes no file; null: its file is there. */
 export const wantedFileOf = (request: ApprovalRequest): WantedFile | null | undefined =>

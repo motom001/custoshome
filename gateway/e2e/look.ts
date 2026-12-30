@@ -15,6 +15,7 @@
  *   - an open page does not show a new approval in the menu and the tab title (#154),
  *   - the page "Approvals" (#149) is missing in the Workbench or on its own,
  *   - on a phone, something on it sticks out or overlaps, or "all of this kind" does not reach the server (#158),
+ *   - a release (#164) does not list what ran through it,
  *   - a request that waits for a file (#162) can be allowed without it,
  *   - an open page does not say that CustosHome is away, or that a newer version runs after it is back,
  *   - "My account" does not stand in the three columns (groups, items, the chosen item),
@@ -278,6 +279,29 @@ async function approvalsOnPhone(from: Page) {
             since: now,
             until: now + 12 * 60_000,
             sameKind: { title: entries, choices: ["create", "area"] },
+            runs: {
+              count: 3,
+              failed: 1,
+              latest: (dark
+                ? ["Wintergarten", "Waschküche", "Hobbyraum"]
+                : ["Conservatory", "Laundry", "Hobby room"]
+              ).map((room, i) => ({
+                id: `run${String(i)}`,
+                at: now - i * 60_000,
+                title: entries,
+                choices: ["create", "area"],
+                input: `items: [{"name":"${room}"}]`,
+                answer:
+                  i === 1
+                    ? dark
+                      ? "Diesen Bereich gibt es schon."
+                      : "This area exists already."
+                    : dark
+                      ? `Bereich „${room}“ angelegt.`
+                      : `Created the area “${room}”.`,
+                failed: i === 1,
+              })),
+            },
           },
           {
             id: "r2",
@@ -286,6 +310,7 @@ async function approvalsOnPhone(from: Page) {
             scopeTitle: { en: "Docker", de: "Docker" },
             since: now,
             until: now + 50 * 60_000,
+            runs: { count: 0, failed: 0, latest: [] },
           },
         ],
         releaseMinutes: [15, 60],
@@ -318,6 +343,9 @@ async function approvalsOnPhone(from: Page) {
   await page.goto(`${BASE}/approvals`);
   await page.waitForSelector(".ch-ap__card", { timeout: 15_000 });
   await page.waitForSelector(".ch-ap__rows", { timeout: 15_000 });
+  await page.locator(".ch-ap__runs .ba-disclosure").click();
+  if ((await page.locator(".ch-ap__runs li:visible").count()) !== 3)
+    problems.push("approvals: a release does not list what ran through it (#164)");
   for (const width of [375, 320]) {
     await page.setViewportSize({ width, height: 812 });
     const wrong = await page.evaluate(() => {
@@ -366,6 +394,10 @@ async function approvalsOnPhone(from: Page) {
   await page.goto(`${BASE}/workbench/approvals`);
   await page.waitForSelector(".ch-ap__card", { timeout: 15_000 });
   await check(page, "approvals-waiting", { appBar: true });
+  await page.locator(".ch-ap__runs .ba-disclosure").click();
+  await page
+    .locator(".ch-ap > section:has(.ch-ap__runs)")
+    .screenshot({ path: join(OUT, `approvals-runs-${dark ? "dark" : "light"}.png`) });
   // A file dropped anywhere on the card goes to the server.
   const sent: string[] = [];
   await page.route("**/api/approvals/*/file?*", (route) => {

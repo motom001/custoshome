@@ -45,7 +45,8 @@ const ORIGIN_INPUT = {
 /** One line without invisible characters, so that no text can look like a further step or a part of the page. */
 export const oneLine = (text: string) => text.replace(/\s+/gu, " ").replace(/\p{C}/gu, "").trim();
 
-function short(value: unknown, max: number): string | undefined {
+/** One line of at most `max` characters; undefined when nothing is left. */
+export function short(value: unknown, max: number): string | undefined {
   if (typeof value !== "string") return undefined;
   const chars = [...oneLine(value.slice(0, 4 * max))];
   return (chars.length > max ? `${chars.slice(0, max).join("")}…` : chars.join("")) || undefined;
