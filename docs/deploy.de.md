@@ -61,6 +61,11 @@ Was ein KI-Assistent nur mit Rückfrage ändern darf, wartet, bis du selbst Ja s
 
 **Wer fragt.** Unter der Verbindung, die CustosHome geprüft hat, zeigt eine Anfrage, was der Assistent über sich selbst sagt: seinen Chat oder sein Thema, warum er das möchte, und das Programm (User-Agent), mit dem der Aufruf kam. Um Chat und Grund wird der Assistent gebeten, nicht gezwungen; fehlen sie, steht an der Anfrage „nicht angegeben“. Diese Angaben prüft niemand, und sie können erfunden sein: Sie helfen beim Zuordnen, sind aber kein Beweis. Eine Freigabe gilt immer für die ganze Verbindung, also für alle ihre Chats.
 
+**Dateien.** Ein Assistent kann einem System eine Datei übergeben, zum Beispiel DomusPagina die ZIP-Datei einer Seite. Dafür bekommt er eine Adresse von CustosHome, die niemand erraten kann; sie gilt 10 Minuten und nimmt mehrere Dateien an. Weitergegeben ist damit noch nichts: Die Anfrage zeigt Name und Größe der Datei, und erst nach deinem Ja schickt CustosHome sie an das System. Jede Datei wird einzeln gefragt, eine Freigabe für Minuten gilt dafür nicht. Ist eine Datei weitergegeben, löscht CustosHome sie, spätestens nach einer Stunde oder bei einem Neustart.
+
+- Die Umgebung des Chats muss die Adresse von CustosHome erreichen dürfen, wie jede andere Adresse im Internet. Darf sie das nicht, fragt der Assistent ohne Datei, und du ziehst sie selbst in die Anfrage.
+- Mit **Weboberfläche nur im lokalen Netz** bleibt der Pfad `/upload/` von außen erreichbar, wie `/mcp`; dein Reverse-Proxy muss ihn durchlassen und Dateien dieser Größe erlauben (nginx: `client_max_body_size`).
+
 **Mitteilungen.** Öffne **Rückfragen** auf jedem Gerät und schalte sie dort ein; „Test schicken“ zeigt, ob sie ankommen. Auf einem iPhone oder iPad (ab iOS 16.4) öffne CustosHome zuerst in Safari, wähle **Teilen → Zum Home-Bildschirm**, öffne es über das neue Symbol und melde dich dort an. Ein Tipp auf die Mitteilung öffnet die Rückfrage.
 
 - CustosHome schickt sie verschlüsselt über den Push-Dienst des Browser-Herstellers (Apple, Google, Mozilla oder Microsoft); der Container braucht dafür einen Weg ins Internet. Der Dienst kann den Text nicht lesen.

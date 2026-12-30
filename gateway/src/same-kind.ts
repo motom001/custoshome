@@ -41,6 +41,16 @@ export interface Kind {
 interface KindTitle extends Title {
   kind?: Kind & { connection: string };
   origin?: Origin;
+  /** Of a call that hands a file over; null: the assistant sent it already. */
+  file?: WantedFile | null;
+}
+
+/** The file a request waits for (#162). */
+export interface WantedFile {
+  /** The call it belongs to, as `Uploads` names it. */
+  call: string;
+  maxBytes: number;
+  endings: readonly string[];
 }
 
 /** What the page gets beside a request it can release by kind. */
@@ -56,6 +66,14 @@ export interface Waiting extends ApprovalRequest {
   sameKind?: SameKind;
   /** What the assistant says about itself (#160): shown, never checked. */
   origin?: Origin;
+  /** The person adds a file before they allow this; `given`: the one they added. */
+  file?: {
+    maxBytes: number;
+    endings: readonly string[];
+    given?: { name: string; bytes: number };
+  };
+  /** Asked every time: no release covers it. */
+  always?: true;
 }
 
 export interface KindRelease extends Release {
@@ -169,6 +187,15 @@ export const titleWithOrigin = (title: Title, origin: Origin): Title => {
   return out;
 };
 
+export const titleWithFile = (title: Title, file: WantedFile | null): Title => {
+  const out: KindTitle = { ...title, file };
+  return out;
+};
+
+/** undefined: the call takes no file; null: its file is there. */
+export const wantedFileOf = (request: ApprovalRequest): WantedFile | null | undefined =>
+  (request.title as KindTitle).file;
+
 /** Equal for two requests one release covers; undefined for one that has no kind. */
 export const kindIdOf = (request: ApprovalRequest): string | undefined => {
   const kind = (request.title as KindTitle).kind;
@@ -177,11 +204,12 @@ export const kindIdOf = (request: ApprovalRequest): string | undefined => {
 
 /** The request as the page gets it: kind and origin beside the title, the connection not at all. */
 export function forPage(request: ApprovalRequest): Waiting {
-  const { kind, origin, en, de } = request.title as KindTitle;
+  const { kind, origin, file, en, de } = request.title as KindTitle;
   return {
     ...request,
     title: { en, de },
     ...(kind ? { sameKind: { id: kindIdOf(request)!, choices: kind.choices } } : {}),
     ...(origin ? { origin } : {}),
+    ...(file === undefined ? {} : { always: true as const }),
   };
 }

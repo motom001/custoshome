@@ -15,6 +15,7 @@ const GATEWAY_TOOLS = [
   "custoshome.plan.propose",
   "custoshome.plan.status",
   "custoshome.plan.done",
+  "custoshome.upload.address",
   "custoshome.gateway.suggestions",
 ];
 import { checkUpstream, localName, signInFrom, snake } from "./upstream.ts";
@@ -147,6 +148,7 @@ describe("passing an MCP server through (Home Assistant)", () => {
       "custoshome.plan.done",
       "custoshome.plan.propose",
       "custoshome.plan.status",
+      "custoshome.upload.address",
       "home_assistant.config.get_area_settings",
       "home_assistant.homeassistant.get_live_context",
       "home_assistant.intent.hass_turn_on",
@@ -207,7 +209,7 @@ describe("passing an MCP server through (Home Assistant)", () => {
       { url: address, token: TOKEN },
       admin,
     );
-    await expect.poll(() => gateway.tools.list().length).toBe(5);
+    await expect.poll(() => gateway.tools.list().length).toBe(GATEWAY_TOOLS.length);
     const plan = await gateway.packages.manager.planRemove(["home_assistant"], admin);
     await gateway.packages.manager.run(plan.id, {}, admin);
     expect(gateway.tools.list().map((t) => t.name)).toEqual(GATEWAY_TOOLS);
@@ -327,6 +329,12 @@ describe("upstream names and checks", () => {
     ).toEqual([]);
     expect(
       checkUpstream({ address: "URL", path: "api", signIn: { kind: "password" }, read: ["("] }),
+    ).toHaveLength(4);
+    const good = { address: "url", path: "/mcp", signIn: { kind: "token", setting: "token" } };
+    const upload = { tool: "upload_link", path: "/upload/[\\w-]+", maxMB: 50, endings: ["zip"] };
+    expect(checkUpstream({ ...good, uploads: [upload] })).toEqual([]);
+    expect(
+      checkUpstream({ ...good, uploads: [{ path: "upload", maxMB: 900, endings: [".zip"] }] }),
     ).toHaveLength(4);
   });
 });
