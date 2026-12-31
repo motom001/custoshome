@@ -43,6 +43,15 @@ export type LineChange =
     }
   | { readonly kind: "gap" };
 type Outcome = "allowed" | "denied" | "expired";
+/** What became of a request: allowed, but it did not work, is a result of its own (#194). */
+export const RESULTS = ["allowed", "denied", "failed", "expired"] as const;
+export type Result = (typeof RESULTS)[number];
+export const RESULT_TONE = {
+  allowed: "good",
+  denied: "bad",
+  failed: "bad",
+  expired: "muted",
+} as const;
 export interface Hint {
   readonly why: "denied" | "same-denied" | "no-chat" | "first" | "known" | "some";
   readonly allowed: number;
@@ -70,9 +79,16 @@ export interface Past extends Named {
   readonly at?: number;
   /** The user agent it was answered with. */
   readonly device?: string;
-  readonly how?: { readonly minutes?: number; readonly along?: true; readonly locked?: true };
+  readonly how?: {
+    readonly minutes?: number;
+    readonly release?: string;
+    readonly along?: true;
+    readonly locked?: true;
+  };
   readonly plan?: string;
   readonly runs?: Runs;
+  /** How the one call went that the yes was about (#194). */
+  readonly own?: Run;
   /** The plan or the release still goes on. */
   readonly open?: true;
 }
@@ -152,11 +168,23 @@ export const WORDS = {
   en: {
     lead: "Nothing happens until you allow it.",
     none: "Nothing is waiting for you.",
-    gone: "This request was answered or has run out. Nothing else is waiting for you.",
+    leadNone: "As soon as an AI assistant wants to change something, its request stands here.",
+    waits: (n: number) => (n === 1 ? "1 request waits for you" : `${n} requests wait for you`),
+    filter: {
+      all: "All",
+      open: "Open",
+      runs: "Running",
+      allowed: "Allowed",
+      denied: "Denied",
+      failed: "Failed",
+      expired: "Ran out",
+    },
+    search: "Search requests",
+    setUpPush: "Set up notifications",
+    gone: "This request is no longer kept. Answered requests stay for three days.",
     at: (i: number, n: number) => (n === 1 ? "The only request" : `Request ${i} of ${n}`),
     before: "Previous request",
     next: "Next request",
-    vanished: "The request before this one was answered elsewhere or has run out.",
     from: (chat: string) => `chat “${chat}”`,
     noChat: "names no chat",
     claimed: (app: string) => `In the words of ${app}, not checked`,
@@ -211,20 +239,12 @@ export const WORDS = {
       `${n === 1 ? "1 change" : `${n} changes`} without asking${failed ? `, ${failed} failed` : ""}`,
     calls: (n: number, failed: number) =>
       `${n === 1 ? "1 call" : `${n} calls`} in this plan${failed ? `, ${failed} failed` : ""}`,
-    lists: "Requests",
-    current: "Current",
-    doneTab: "Done",
     doneNone: "Nothing yet. Answered requests stay here for three days.",
     doneFailed: "The answered requests cannot be loaded right now.",
     doneKept: "Requests stay here for three days.",
     doneNoMatch: "No request matches.",
-    doneAlready: "This request is done already.",
-    showDone: "Show under “Done”",
-    toList: "All requests",
-    chats: "Chat",
     allChats: "All chats",
     outcomes: "Outcome",
-    allOutcomes: "All outcomes",
     outcome: { allowed: "Allowed", denied: "Denied", expired: "Ran out" },
     nobody: "Nobody answered",
     forMinutes: (n: number) => `for ${n} min`,
@@ -271,6 +291,7 @@ export const WORDS = {
     planOver: "The plan is over.",
     releaseOpen: "The release is still running.",
     did: (app: string) => `What ${app} did`,
+    didAfter: (app: string) => `What ${app} did after that without asking`,
     didNothing: (app: string) => `${app} has done nothing with it.`,
     extra: "not one of the steps, but allowed",
     noChatGroup: "No chat named",
@@ -294,7 +315,6 @@ export const WORDS = {
     hintElsewhere: "You denied the same action within the last 24 hours, in another chat.",
     hintUnchecked: (app: string) =>
       `Matched by the chat name ${app} gives. It is not checked: another chat could give the same one.`,
-    ranNone: "Nothing has run without asking yet.",
     ranNewest: (n: number) => `The newest ${n} are listed here.`,
     failed: "Failed",
     thisDevice: "This device",
@@ -322,11 +342,23 @@ export const WORDS = {
   de: {
     lead: "Es passiert nichts, bis du es zulässt.",
     none: "Gerade wartet nichts auf dich.",
-    gone: "Diese Anfrage ist beantwortet oder abgelaufen. Sonst wartet nichts auf dich.",
+    leadNone: "Sobald ein KI-Assistent etwas ändern will, steht seine Anfrage hier.",
+    waits: (n: number) => (n === 1 ? "1 Anfrage wartet auf dich" : `${n} Anfragen warten auf dich`),
+    filter: {
+      all: "Alle",
+      open: "Offen",
+      runs: "Läuft",
+      allowed: "Zugelassen",
+      denied: "Abgelehnt",
+      failed: "Fehlgeschlagen",
+      expired: "Abgelaufen",
+    },
+    search: "Rückfragen durchsuchen",
+    setUpPush: "Mitteilungen einrichten",
+    gone: "Diese Anfrage gibt es hier nicht mehr. Beantwortete Anfragen bleiben drei Tage stehen.",
     at: (i: number, n: number) => (n === 1 ? "Einzige Anfrage" : `Anfrage ${i} von ${n}`),
     before: "Vorige Anfrage",
     next: "Nächste Anfrage",
-    vanished: "Die Anfrage davor wurde anderswo beantwortet oder ist abgelaufen.",
     from: (chat: string) => `Chat „${chat}“`,
     noChat: "kein Chat angegeben",
     claimed: (app: string) => `Eigene Angaben von ${app}, nicht geprüft`,
@@ -381,20 +413,12 @@ export const WORDS = {
       `${n === 1 ? "1 Änderung" : `${n} Änderungen`} ohne Rückfrage${failed ? `, ${failed} fehlgeschlagen` : ""}`,
     calls: (n: number, failed: number) =>
       `${n === 1 ? "1 Aufruf" : `${n} Aufrufe`} in diesem Plan${failed ? `, ${failed} fehlgeschlagen` : ""}`,
-    lists: "Anfragen",
-    current: "Aktuell",
-    doneTab: "Erledigt",
     doneNone: "Noch nichts. Beantwortete Anfragen bleiben hier drei Tage stehen.",
     doneFailed: "Die erledigten Anfragen lassen sich gerade nicht laden.",
     doneKept: "Anfragen bleiben hier drei Tage stehen.",
     doneNoMatch: "Keine Anfrage passt dazu.",
-    doneAlready: "Diese Anfrage ist schon erledigt.",
-    showDone: "Unter „Erledigt“ ansehen",
-    toList: "Alle Anfragen",
-    chats: "Chat",
     allChats: "Alle Chats",
     outcomes: "Ergebnis",
-    allOutcomes: "Alle Ergebnisse",
     outcome: { allowed: "Zugelassen", denied: "Abgelehnt", expired: "Abgelaufen" },
     nobody: "Niemand hat geantwortet",
     forMinutes: (n: number) => `für ${n} Min.`,
@@ -443,6 +467,7 @@ export const WORDS = {
     planOver: "Der Plan ist beendet.",
     releaseOpen: "Die Freigabe läuft noch.",
     did: (app: string) => `Was ${app} getan hat`,
+    didAfter: (app: string) => `Was ${app} danach ohne Rückfrage getan hat`,
     didNothing: (app: string) => `${app} hat damit nichts getan.`,
     extra: "stand nicht in den Schritten, aber erlaubt",
     noChatGroup: "Kein Chat genannt",
@@ -467,7 +492,6 @@ export const WORDS = {
       "Dieselbe Aktion hast du in den letzten 24 Stunden in einem anderen Chat abgelehnt.",
     hintUnchecked: (app: string) =>
       `Zugeordnet nach dem Chatnamen, den ${app} angibt. Geprüft ist er nicht: Ein anderer Chat könnte denselben nennen.`,
-    ranNone: "Bisher ist nichts ohne Rückfrage durchgelaufen.",
     ranNewest: (n: number) => `Hier stehen die neuesten ${n}.`,
     failed: "Fehlgeschlagen",
     thisDevice: "Dieses Gerät",
@@ -601,3 +625,16 @@ export const chatOf = (r: Request) => r.origin?.chat ?? "";
 /** Requests of one chat stand together. */
 export const byChat = (waiting: readonly Request[]) =>
   grouped(waiting, chatOf).flatMap(([, requests]) => requests);
+
+export const whenOf = (p: Past) => p.at ?? p.until;
+/** The plan or the release a yes started. */
+export const releaseIdOf = (p: Past) =>
+  p.outcome === "allowed" ? (p.plan ?? p.how?.release) : undefined;
+export const resultOf = (p: Past): Result =>
+  p.outcome === "allowed" && (p.own?.failed || (p.runs?.failed ?? 0) > 0) ? "failed" : p.outcome;
+export const releaseInWords = (r: Release, lang: Lang) =>
+  r.sameKind
+    ? kindInWords(r.sameKind.title, r.sameKind.choices, lang)
+    : r.scope === "custoshome.plan"
+      ? WORDS[lang].plan(r.scopeTitle[lang])
+      : WORDS[lang].anyChange;

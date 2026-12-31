@@ -207,7 +207,7 @@ describe("everything of one kind (#158)", () => {
     expect(release!.runs).toMatchObject({ count: 71, failed: 0 });
     expect(release!.runs!.latest).toHaveLength(50);
     expect(release!.runs!.latest[0]).toMatchObject({ answer: "Done.", choices: ["delete"] });
-    const inputs = (await store.short.list("release.run")).map(
+    const inputs = (await store.short.list("release.run", `sam:${release!.id}:`)).map(
       (e) => (e.value as { input: string }).input,
     );
     expect(inputs).toContain("name: b");
@@ -223,7 +223,35 @@ describe("everything of one kind (#158)", () => {
     // What ran stays on the list of what is done (#173).
     const past = (await approvals.done(session)).find((p) => p.id === asked.id);
     expect(past).toMatchObject({ how: { minutes: 15, kind: true }, runs: { count: 71 } });
+    // The one the person read stands by itself (#194).
+    expect(past).toMatchObject({ own: { input: "name: a", answer: "Done.", failed: false } });
     expect(past).not.toHaveProperty("open");
+  });
+
+  it("notes how the one change went that the person allowed (#194)", async () => {
+    const { approvals, session, change, waiting, tools } = await setUpKinds();
+    const tool = tools.get("demo.change")!;
+    const run = tool.run;
+    tool.run = async () => ({ text: "No such entry.", failed: true });
+    const call = change("delete", "a");
+    const [asked] = await waiting(1);
+    expect(asked).not.toHaveProperty("call");
+    await approvals.answer(session, asked!.id, { allow: true });
+    await call;
+    tool.run = run;
+    const no = change("create", "b");
+    const [other] = await waiting(1);
+    await approvals.answer(session, other!.id, { allow: false });
+    await no;
+    const done = await approvals.done(session);
+    expect(done.find((p) => p.id === asked!.id)).toMatchObject({
+      outcome: "allowed",
+      own: { input: "name: a", answer: "No such entry.", failed: true },
+    });
+    expect(done.find((p) => p.id === asked!.id)).not.toHaveProperty("runs");
+    expect(done.find((p) => p.id === other!.id)).not.toHaveProperty("own");
+    for (const p of done) expect(p).not.toHaveProperty("call");
+    expect(await approvals.releases(session)).toEqual([]);
   });
 
   it("shows what ran through the release of a whole system (#164)", async () => {

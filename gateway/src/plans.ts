@@ -542,6 +542,11 @@ export class PlanApprovals extends Approvals {
           await this.past.asked(accountId, asked, await this.shownOf(actor, asked));
       }
     }
+    if (held.outcome === "allowed" && !this.planned.has(given.args as object)) {
+      const { actor, tool, args } = given;
+      const id = await this.past.idOf(actor.account!.id, callOf(actor, tool, args));
+      if (id) this.runs.byItself(id);
+    }
     return held;
   }
 
@@ -663,20 +668,18 @@ export class PlanApprovals extends Approvals {
   async done(actor: Actor): Promise<PastRequest[]> {
     const going = new Set((await this.releases(actor)).map((r) => r.id)); // Only the person themselves.
     const accountId = actor.account!.id;
-    const out = [];
-    for (const p of await this.past.list(accountId)) {
+    const ran = await this.runs.all(accountId);
+    return (await this.past.list(accountId)).map((p) => {
+      if (p.outcome !== "allowed") return p;
       const id = p.plan ?? (p.how && "release" in p.how ? p.how.release : undefined);
-      out.push(
-        id && p.outcome === "allowed"
-          ? {
-              ...p,
-              runs: await this.runs.of(accountId, id),
-              ...(going.has(id) ? { open: true as const } : {}),
-            }
-          : p,
-      );
-    }
-    return out;
+      const own = p.plan ? undefined : ran(p.id).latest[0];
+      return {
+        ...p,
+        ...(own ? { own } : {}),
+        ...(id ? { runs: ran(id) } : {}),
+        ...(id && going.has(id) ? { open: true as const } : {}),
+      };
+    });
   }
 
   /** Whether the person stopped the assistant or the API key that calls. */
@@ -1100,11 +1103,31 @@ export class PlanConfirmations extends Confirmations {
       if (!Array.isArray(lines)) return failed(lines.problem, "file");
       this.asks.changes(args, lines);
     }
+    // How it went stands with the request or the release that let it through.
+    const watched = (
+      kind: Kind | null,
+      c: Run<P, R>,
+      go: (c: Run<P, R>) => Promise<GuardedResult<P, R>>,
+    ) => {
+      const { runs } = this.asks;
+      const title = this.may.info(tool)?.title ?? { en: tool, de: tool };
+      const run: typeof c.run = (trace) =>
+        runs.noted({ actor, title, kind, args }, () => c.run(trace), {
+          // What was read is not kept a second time.
+          result: reads ? undefined : input.logged?.result,
+          failed: input.failed,
+        });
+      return runs.during(() => go({ ...c, run }));
+    };
     const id = byKey || edits ? undefined : planWith(source, given);
     if (id === undefined) {
-      const guarded = (c: Run<P, R>) => (byKey ? this.askForKey(c, needs) : super.run(c));
+      const kind =
+        (decision === "confirm" && !takes && !edits && !reads && source
+          ? kindOf(source, tool, args, needs)
+          : null) || null;
+      const guarded = (c: Run<P, R>) =>
+        watched(kind, c, (w) => (byKey ? this.askForKey(w, needs) : super.run(w)));
       if (decision !== "confirm" || takes || edits) return guarded(call);
-      const kind = (!reads && source && kindOf(source, tool, args, needs)) || null;
       const planned = !byKey && (await this.plans.ofConnection(actor)).some((p) => covers(p, seen));
       if (
         !byKey &&
@@ -1115,14 +1138,7 @@ export class PlanConfirmations extends Confirmations {
         return failed(planned ? WHICH_PLAN : SECOND_CHANGE, "plan");
       if (reads) return guarded(call);
       if (kind) this.asks.hasKind(args, kind);
-      const title = this.may.info(tool)?.title ?? { en: tool, de: tool };
-      const { runs } = this.asks;
-      const run: typeof input.run = (trace) =>
-        runs.noted({ actor, title, kind, args }, () => input.run(trace), {
-          result: input.logged?.result,
-          failed: input.failed,
-        });
-      return runs.during(() => guarded({ ...call, run }));
+      return guarded(call);
     }
 
     const plan = await this.plans.open(actor, id);
@@ -1168,7 +1184,9 @@ export class PlanConfirmations extends Confirmations {
       })),
       reading: plan.areas.map((area) => this.systemOf(area)),
     };
-    return this.asks.departs(args, allowed, () => this.outside(noted, plan, decision, needs));
+    return this.asks.departs(args, allowed, () =>
+      watched(null, noted, (w) => this.outside(w, plan, decision, needs)),
+    );
   }
 
   /**
