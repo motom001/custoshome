@@ -19,7 +19,6 @@ import "@basis-app/workbench/tools.css";
 import "@basis-app/workbench/calls.css";
 import "@basis-app/workbench/account.css";
 import "@basis-app/workbench/users.css";
-import "@basis-app/workbench/web-access.css";
 import "@basis-app/workbench/backup.css";
 import "@basis-app/workbench/maintenance.css";
 import "./custoshome.css";

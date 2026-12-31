@@ -7,7 +7,9 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
+import { connectionState } from "@basis-app/workbench";
 import { type Gateway, createGateway } from "./app.ts";
+import { ConnectionCalls } from "./connection-calls.ts";
 
 /** The tools of CustosHome itself, before any package. */
 const GATEWAY_TOOLS = [
@@ -271,6 +273,56 @@ describe("passing an MCP server through (Home Assistant)", () => {
       ok: true,
       tool: "tools/list",
     });
+  });
+
+  it("marks the connection by its tests and calls, also after a restart (#195)", async () => {
+    const { calls: kept, manager, store } = gateway.packages;
+    const lines = () => kept.states()[0]?.history ?? [];
+    const mark = async () =>
+      connectionState(await manager.settings("home_assistant"), lines(), undefined);
+    await install();
+    expect(await gateway.packages.upstreams.check("home_assistant")).toMatchObject({ ok: false });
+    expect(await mark()).toMatchObject({ kind: "todo", reason: "missing" });
+
+    await manager.saveSettings("home_assistant", { url: address, token: "wrong" }, admin);
+    await gateway.packages.upstreams.check("home_assistant");
+    expect(await mark()).toMatchObject({
+      kind: "failed",
+      error: "the key was not accepted (401)",
+    });
+
+    await manager.saveSettings("home_assistant", { url: address, token: TOKEN }, admin);
+    await gateway.packages.upstreams.check("home_assistant");
+    expect(await mark()).toMatchObject({ kind: "ok" });
+
+    // The system answers with an error of its own: the connection stands.
+    const context = { actor: { account: null, via: "system", viaId: null } as never, scopes: [] };
+    const turnOn = gateway.tools
+      .list()
+      .find((t) => t.name === "home_assistant.intent.hass_turn_on")!;
+    await turnOn.run({ name: "Attic light" }, context);
+    expect(lines().at(-1)).toMatchObject({ name: "intent__HassTurnOn", ok: true });
+    expect(JSON.stringify(lines())).not.toContain("Attic");
+    expect(await mark()).toMatchObject({ kind: "ok" });
+
+    // It goes away: the next call says so.
+    await new Promise<void>((done) => {
+      upstream.close(() => done());
+      upstream.closeAllConnections();
+    });
+    await expect(turnOn.run({ name: "Kitchen light" }, context)).rejects.toThrow();
+    expect(await mark()).toMatchObject({ kind: "failed" });
+
+    const quiet = { info() {}, warn() {}, error() {}, debug() {} } as never;
+    const again = new ConnectionCalls({ store, logger: quiet });
+    await again.add({ id: "home_assistant", name: "Home Assistant", version: "0.1.0" });
+    await expect.poll(async () => store.get("connections.calls.home_assistant")).toEqual(lines());
+    expect(again.states()[0]!.history.length).toBeGreaterThan(0);
+
+    const plan = await manager.planRemove(["home_assistant"], admin);
+    await manager.run(plan.id, {}, admin);
+    expect(kept.states()).toEqual([]);
+    await expect.poll(async () => store.get("connections.calls.home_assistant")).toBeUndefined();
   });
 
   it("takes key and address from the pasted configuration block of the upstream app", async () => {

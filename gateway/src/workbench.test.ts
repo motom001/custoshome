@@ -261,11 +261,11 @@ describe("the Workbench of CustosHome", () => {
     expect((await fetch(`${base}/api/accounts`, { headers: { cookie } })).status).toBe(403);
     expect((await fetch(`${base}/api/service-accounts`, { headers: { cookie } })).status).toBe(403);
     expect((await fetch(`${base}/api/account`, { headers: { cookie } })).status).toBe(200);
-    for (const path of ["/api/account/second-factor/requirement", "/api/web-access"])
-      expect((await fetch(`${base}${path}`, { headers: { cookie } })).status).toBe(403);
+    const requirement = `${base}/api/account/second-factor/requirement`;
+    expect((await fetch(requirement, { headers: { cookie } })).status).toBe(403);
   });
 
-  it("shows who manages users the sign-in protection and where the web interface answers", async () => {
+  it("shows who manages users the sign-in protection", async () => {
     const cookie = await signIn("sam@example.org", "demo-password-admin");
     const requirement = await fetch(`${base}/api/account/second-factor/requirement`, {
       headers: { cookie },
@@ -277,8 +277,6 @@ describe("the Workbench of CustosHome", () => {
       body: JSON.stringify({ admin: true }),
     });
     expect(switched.status).toBe(200);
-    const access = await fetch(`${base}/api/web-access`, { headers: { cookie } });
-    expect(await access.json()).toEqual({ mode: "everywhere", local: true });
   });
 
   it("refuses changes sent from another site", async () => {

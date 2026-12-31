@@ -4,7 +4,14 @@ import { Readable } from "node:stream";
 import type { ConnectionOptions } from "node:tls";
 import { XMLParser } from "fast-xml-parser";
 import { isUntrusted, lookAt, pinnedTo, publicOnly, untrusted } from "./certificate.ts";
-import { type Drive, type Entry, IDLE_MS, StorageError, type Target } from "./types.ts";
+import {
+  type Drive,
+  type Entry,
+  IDLE_MS,
+  SignInError,
+  StorageError,
+  type Target,
+} from "./types.ts";
 
 /** Largest list of a folder CustosHome reads. */
 const LIST_MAX = 20 * 1024 * 1024;
@@ -144,7 +151,7 @@ export async function openWebdav(target: Target): Promise<Drive> {
     res.resume();
     const status = res.statusCode ?? 0;
     if (status === 401)
-      return new StorageError(
+      return new SignInError(
         /basic/iu.test(res.headers["www-authenticate"] ?? "basic")
           ? "The server did not accept the user or password (401)."
           : "The server wants another way to sign in than Basic (401).",
