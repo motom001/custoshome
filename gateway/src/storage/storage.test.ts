@@ -11,7 +11,9 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import ssh2 from "ssh2";
 import { afterEach, describe, expect, it } from "vitest";
+import { FileStorages, checkFileStorage } from "../file-storage.ts";
 import { type Fake, fakeFtp, fakeSftp, fakeWebdav } from "./fake-servers.test-support.ts";
+import { fakeNfs } from "./fake-shares.test-support.ts";
 import { openDrive } from "./open.ts";
 import { partsOf, plainKey, targetOf } from "./target.ts";
 import { type Drive, reasonOf } from "./types.ts";
@@ -71,8 +73,28 @@ describe("settings of a file storage", () => {
       { protocol: "ftp", server: "nas", user: "sam\r\nDELE x" },
       { protocol: "ftp", server: "nas", fingerprint: "AA:BB" },
       { protocol: "gopher", server: "nas" },
+      { protocol: "nfs", server: "nas" },
+      { protocol: "nfs", server: "nas", share: "/volume1/../etc" },
+      { protocol: "nfs", server: "nas", share: "/volume1", uid: "sam" },
     ])
       expect(() => targetOf(values), JSON.stringify(values)).toThrow();
+  });
+
+  it("reads shares, and keeps to the protocols of the package", () => {
+    expect(targetOf({ server: "nas", share: "/volume1/docs/", gid: 100 }, ["nfs"])).toMatchObject({
+      protocol: "nfs",
+      share: "/volume1/docs",
+      uid: 1000,
+      gid: 100,
+    });
+    expect(() => targetOf({ server: "nas", protocol: "sftp" }, ["ftps", "ftp"])).toThrow();
+  });
+
+  it("knows what a package may say", () => {
+    for (const good of [{}, { maxMB: 200 }, { protocols: ["ftps", "ftp"] }])
+      expect(checkFileStorage(good)).toEqual([]);
+    for (const bad of [null, { maxMB: 0 }, { protocols: [] }, { protocols: ["gopher"] }])
+      expect(checkFileStorage(bad)).toHaveLength(1);
   });
 
   it("keeps every path below the start folder", () => {
@@ -109,31 +131,33 @@ it("reads lists of a WebDAV server whatever its prefixes are", () => {
   expect(() => readMultistatus("<html><p>Hello</html>")).toThrow("no WebDAV address");
 });
 
-describe.each(["sftp", "ftp", "webdav"])("files over %s", (protocol) => {
+describe.each(["sftp", "ftp", "webdav", "nfs"])("files over %s", (protocol) => {
   let fake: Fake | undefined;
   let drive: Drive | undefined;
   afterEach(async () => {
     drive?.close();
     await fake?.stop();
   });
-  const sign = (values: Record<string, unknown> = {}) =>
-    openDrive(
-      targetOf({
-        protocol,
-        server: protocol === "webdav" ? `http://${fake!.at}/dav` : fake!.at,
-        folder: "home",
-        user: "sam",
-        password: "demo-pass",
-        ...values,
-      })!,
-      { key: null, saw: async () => {} },
-    );
+  const sign = (values: Record<string, unknown> = {}) => {
+    const target = targetOf({
+      protocol,
+      server: protocol === "webdav" ? `http://${fake!.at}/dav` : fake!.at,
+      ...(protocol === "nfs" ? { share: "files" } : {}),
+      folder: "home",
+      user: "sam",
+      password: "demo-pass",
+      ...values,
+    })!;
+    target.portmap = target.port;
+    return openDrive(target, { key: null, saw: async () => {} });
+  };
   const begin = async () => {
-    fake = await (protocol === "sftp"
-      ? fakeSftp(hostKey())
-      : protocol === "ftp"
-        ? fakeFtp()
-        : fakeWebdav());
+    fake = await {
+      sftp: () => fakeSftp(hostKey()),
+      ftp: fakeFtp,
+      webdav: fakeWebdav,
+      nfs: fakeNfs,
+    }[protocol]!();
     mkdirSync(join(fake.dir, "home"));
     drive = await sign();
     return { drive, home: join(fake.dir, "home") };
@@ -176,7 +200,9 @@ describe.each(["sftp", "ftp", "webdav"])("files over %s", (protocol) => {
       const other = await sign(values);
       await other.list("/home").finally(() => other.close());
     };
-    expect(await why(first({ password: "wrong" }))).toMatch(/did not accept the user/u);
+    if (protocol === "nfs")
+      expect(await why(first({ share: "/other" }))).toMatch(/does not share this folder/u);
+    else expect(await why(first({ password: "wrong" }))).toMatch(/did not accept the user/u);
     expect(
       await why(first({ server: `${protocol === "webdav" ? "http://" : ""}127.0.0.1:1` })),
     ).toMatch(/Nobody answers/u);
@@ -237,4 +263,47 @@ describe("an SFTP server", () => {
     expect(readdirSync(join(fake.dir, "secret"))).toEqual(["a.txt"]);
     drive.close();
   });
+});
+
+it("takes the protocol from the package, and says after the test what is not encrypted", async () => {
+  const fake = await fakeFtp();
+  const storages = new FileStorages({
+    manager: {
+      contents: async () => ({ fileStorage: { protocols: ["ftp"] } }),
+      settingValues: async () => ({
+        server: fake.at,
+        folder: "/",
+        user: "sam",
+        password: "demo-pass",
+      }),
+    },
+    settings: { get: async () => null, set: async () => {} },
+  } as unknown as ConstructorParameters<typeof FileStorages>[0]);
+  expect(await storages.check("ftp")).toMatchObject({
+    ok: true,
+    answer: expect.stringMatching(/^0 entries.*Not encrypted/u),
+  });
+  await fake.stop();
+});
+
+it("follows no link over NFS", async () => {
+  const fake = await fakeNfs();
+  mkdirSync(join(fake.dir, "secret"));
+  writeFileSync(join(fake.dir, "secret/a.txt"), "no");
+  symlinkSync(join(fake.dir, "secret"), join(fake.dir, "out"));
+  const target = targetOf({ protocol: "nfs", server: fake.at, share: "/files", uid: 1026 })!;
+  target.portmap = target.port;
+  const drive = await openDrive(target, { key: null, saw: async () => {} });
+  expect(fake.seen).toEqual(["mount /files as 1026"]);
+  for (const work of [
+    () => drive.list("/out"),
+    () => drive.read("/out"),
+    () => drive.stat("/out/a.txt"),
+    () => drive.write("/out/b.txt", Readable.from(["x"]), 1, false),
+    () => drive.move("/out/a.txt", "/a.txt"),
+  ])
+    expect(await why(work())).toContain("Links are not followed");
+  expect(readdirSync(join(fake.dir, "secret"))).toEqual(["a.txt"]);
+  drive.close();
+  await fake.stop();
 });

@@ -19,7 +19,15 @@ import {
 import { oneLine } from "./origin.ts";
 import { openDrive } from "./storage/open.ts";
 import { partsOf, targetOf } from "./storage/target.ts";
-import { type Drive, type Entry, StorageError, type Target, reasonOf } from "./storage/types.ts";
+import {
+  type Drive,
+  type Entry,
+  PROTOCOLS,
+  type Protocol,
+  StorageError,
+  type Target,
+  reasonOf,
+} from "./storage/types.ts";
 import {
   ADDRESS_MS,
   ADDRESS_TOOL,
@@ -31,10 +39,10 @@ import {
 import { NAME } from "./version.ts";
 
 /**
- * Files on servers of the home over SFTP, FTPS, FTP and WebDAV (#179, ADR 0001).
+ * Files on servers of the home over SFTP, FTPS, FTP, WebDAV (#179) and NFS (#184), ADR 0001.
  *
  * The package brings no code, only the content `fileStorage` and its settings, one set per connection: `protocol`,
- * `server`, `folder`, `user`, `password`, `private_key`, `fingerprint`. CustosHome speaks the protocols, since package
+ * `server`, `folder`, `user`, `password`, `private_key`, `fingerprint`, `share`, `uid`, `gid`. CustosHome speaks the protocols, since package
  * code reaches no plain sockets, and brings the tools `<package>.files.<tool>`, so rights per connection, questions,
  * plans and the log work as for every other tool.
  *
@@ -49,6 +57,8 @@ export const FILE_STORAGE_KIND = "fileStorage";
 export interface FileStorage {
   /** Largest file in MB, 1 to 500; default 200. */
   maxMB?: number;
+  /** What the package speaks; the first one counts unless the setting `protocol` names another. Default: all. */
+  protocols?: Protocol[];
 }
 
 const MB = 1024 * 1024;
@@ -60,10 +70,20 @@ const DEFAULT_INSTANCE = "default";
 export function checkFileStorage(content: unknown): string[] {
   if (!content || typeof content !== "object" || Array.isArray(content))
     return ["fileStorage must be a map."];
-  const { maxMB } = content as { maxMB?: unknown };
-  return maxMB === undefined || (typeof maxMB === "number" && maxMB >= 1 && maxMB <= 500)
-    ? []
-    : ["maxMB: 1 to 500."];
+  const { maxMB, protocols } = content as { maxMB?: unknown; protocols?: unknown };
+  const problems: string[] = [];
+  if (maxMB !== undefined && !(typeof maxMB === "number" && maxMB >= 1 && maxMB <= 500))
+    problems.push("maxMB: 1 to 500.");
+  if (
+    protocols !== undefined &&
+    !(
+      Array.isArray(protocols) &&
+      protocols.length &&
+      protocols.every((p) => PROTOCOLS.includes(p as Protocol))
+    )
+  )
+    problems.push(`protocols: some of ${PROTOCOLS.join(", ")}.`);
+  return problems;
 }
 
 export interface FileStoragesOptions {
@@ -170,22 +190,19 @@ export class FileStorages {
       ...more,
     });
     try {
-      const { answer, target } = await this.with(
-        id,
-        instance,
-        undefined,
-        async (drive, target) => ({
-          answer: (await drive.list(target.root)).length,
-          target,
-        }),
-      );
-      const open =
-        target.protocol === "ftp" || (target.protocol === "webdav" && target.scheme === "http");
+      const { answer, open } = await this.with(id, instance, undefined, async (drive, target) => ({
+        answer: (await drive.list(target.root)).length,
+        open:
+          target.protocol === "nfs"
+            ? " NFS has no password and no encryption: the files can be read along on the way."
+            : target.protocol === "ftp" ||
+                (target.protocol === "webdav" && target.scheme === "http")
+              ? " Not encrypted: password and files can be read along on the way."
+              : "",
+      }));
       return done({
         ok: true,
-        answer:
-          `${answer} entries in the start folder.` +
-          (open ? " Not encrypted: password and files can be read along on the way." : ""),
+        answer: `${answer} entries in the start folder.${open}`,
       });
     } catch (error) {
       return done({ ok: false, error: reasonOf(error) });
@@ -233,7 +250,10 @@ export class FileStorages {
     trace: ((step: ToolStep) => void) | undefined,
     work: (drive: Drive, target: Target) => Promise<T>,
   ): Promise<T> {
-    const target = targetOf(await this.o.manager.settingValues(id, instance));
+    const target = targetOf(
+      await this.o.manager.settingValues(id, instance),
+      (await this.contentOf(id))?.protocols,
+    );
     if (!target) throw new StorageError("This connection is not set up yet.");
     const server = `${target.host}:${target.port}`;
     const keys = (await this.o.settings.get<KnownKeys>(keysOf(id))) ?? {};

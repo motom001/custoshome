@@ -1,9 +1,17 @@
-import { randomBytes } from "node:crypto";
 import { PassThrough, Writable } from "node:stream";
 import type { ConnectionOptions, TLSSocket } from "node:tls";
 import { Client, FTPError } from "basic-ftp";
 import { isUntrusted, lookAt, pinnedTo, publicOnly, untrusted } from "./certificate.ts";
-import { CONNECT_MS, type Drive, type Entry, IDLE_MS, StorageError, type Target } from "./types.ts";
+import {
+  CONNECT_MS,
+  type Drive,
+  type Entry,
+  IDLE_MS,
+  StorageError,
+  type Target,
+  partName,
+  split,
+} from "./types.ts";
 
 function plain(error: unknown): unknown {
   if (!(error instanceof FTPError)) return error;
@@ -59,10 +67,6 @@ export async function openFtp(target: Target): Promise<Drive> {
     } catch (error) {
       throw plain(error);
     }
-  };
-  const split = (path: string) => {
-    const at = path.lastIndexOf("/");
-    return { folder: path.slice(0, at) || "/", name: path.slice(at + 1) };
   };
   // Every command names only a part of the folder it is in: servers read long paths with blanks differently.
   const list = async (path: string): Promise<Entry[]> => {
@@ -121,7 +125,7 @@ export async function openFtp(target: Target): Promise<Drive> {
         const before = await stat(path);
         if (before && !replace) throw new StorageError("There is a file of this name already.");
         const name = await at(path);
-        const part = `.custoshome-${randomBytes(8).toString("hex")}.part`;
+        const part = split(partName(path)).name;
         try {
           await client.uploadFrom(source, part);
           // Some servers call a broken transfer a success.

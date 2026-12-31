@@ -6,6 +6,7 @@ const PORTS: Record<Protocol, number> = {
   ftps_implicit: 990,
   ftp: 21,
   webdav: 443,
+  nfs: 2049,
 };
 
 /**
@@ -38,16 +39,42 @@ export function plainKey(pasted: string): string {
   return [`-----BEGIN ${m[1]}-----`, ...body, `-----END ${m[1]}-----`, ""].join("\n");
 }
 
-/** The settings of a connection; null while it is not set up. Throws a `StorageError` when something is wrong. */
-export function targetOf(values: Readonly<Record<string, unknown>>): Target | null {
+/** The shared folder of an NFS server. */
+function shareOf(protocol: Protocol, value: string): string {
+  if (protocol !== "nfs") return "";
+  if (!value) throw new StorageError("The shared folder is missing.");
+  return `/${partsOf(value).join("/")}`;
+}
+
+/** A number of a user or a group (NFS); 1000 is the first person on most servers. */
+function idOf(value: unknown): number {
+  if (value === undefined || value === null || value === "") return 1000;
+  const id = Number(value);
+  if (!Number.isInteger(id) || id < 0 || id > 0xfffffffe)
+    throw new StorageError("The numbers of user and group are whole numbers, such as 1000.");
+  return id;
+}
+
+/**
+ * The settings of a connection; null while it is not set up. Throws a `StorageError` when something is wrong.
+ * `allowed`: the protocols of the package; the first one counts when the settings name none.
+ */
+export function targetOf(
+  values: Readonly<Record<string, unknown>>,
+  allowed: readonly Protocol[] = PROTOCOLS,
+): Target | null {
   const server = text(values.server);
   if (!server) return null;
-  const protocol = (text(values.protocol) || "sftp") as Protocol;
-  if (!PROTOCOLS.includes(protocol)) throw new StorageError("The protocol is unknown.");
+  const protocol = (text(values.protocol) || allowed[0]) as Protocol;
+  if (!allowed.includes(protocol)) throw new StorageError("The protocol is unknown.");
   const root = `/${partsOf(text(values.folder)).join("/")}`;
   const more = {
     protocol,
     root,
+    share: shareOf(protocol, text(values.share)),
+    uid: protocol === "nfs" ? idOf(values.uid) : 0,
+    gid: protocol === "nfs" ? idOf(values.gid) : 0,
+    portmap: 111,
     user: text(values.user),
     password: typeof values.password === "string" ? values.password : "",
     privateKey: plainKey(text(values.private_key)),
@@ -58,7 +85,7 @@ export function targetOf(values: Readonly<Record<string, unknown>>): Target | nu
   const wrong = new StorageError(
     protocol === "webdav"
       ? "The server is no web address: write it like https://nas.home.example:5006/dav."
-      : "The server is no address: write it like 192.168.1.20 or nas.home.example:2222.",
+      : `The server is no address: write it like 192.168.1.20 or nas.home.example:${PORTS[protocol]}.`,
   );
   const given = /^[a-z][a-z0-9+.-]*:\/\//iu.test(server)
     ? server
@@ -87,7 +114,10 @@ export function targetOf(values: Readonly<Record<string, unknown>>): Target | nu
   } catch {
     throw wrong;
   }
-  if (more.fingerprint && (protocol === "ftp" || (protocol === "webdav" && scheme === "http")))
+  if (
+    more.fingerprint &&
+    (["ftp", "nfs"].includes(protocol) || (protocol === "webdav" && scheme === "http"))
+  )
     throw new StorageError(
       "A fingerprint needs an encrypted connection: SFTP, FTPS or an address with https.",
     );

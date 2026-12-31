@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import type { Readable } from "node:stream";
 
 /** What every protocol of the file storage (#179) can do. Paths are absolute on the server and checked before. */
@@ -24,7 +25,7 @@ export interface Entry {
   modified: string | null;
 }
 
-export const PROTOCOLS = ["sftp", "ftps", "ftps_implicit", "ftp", "webdav"] as const;
+export const PROTOCOLS = ["sftp", "ftps", "ftps_implicit", "ftp", "webdav", "nfs"] as const;
 export type Protocol = (typeof PROTOCOLS)[number];
 
 /** Where and how to sign in, read from the settings of one connection. */
@@ -37,6 +38,12 @@ export interface Target {
   basePath: string;
   /** The start folder, absolute; nothing outside it is reached. */
   root: string;
+  /** NFS only: the shared folder of the server, absolute. */
+  share: string;
+  /** NFS only: who the server takes CustosHome for, and where it says its ports. */
+  uid: number;
+  gid: number;
+  portmap: number;
   user: string;
   password: string;
   privateKey: string;
@@ -50,6 +57,16 @@ export class StorageError extends Error {}
 /** Nobody moves for this long: the server counts as gone. */
 export const IDLE_MS = 30_000;
 export const CONNECT_MS = 15_000;
+
+/** A path of the server as its folder and the name in it. */
+export function split(path: string): { folder: string; name: string } {
+  const at = path.lastIndexOf("/");
+  return { folder: path.slice(0, at) || "/", name: path.slice(at + 1) };
+}
+
+/** A name of its own in the folder of `path`, for a file that is still on its way. */
+export const partName = (path: string) =>
+  `${split(path).folder.replace(/\/$/u, "")}/.custoshome-${randomBytes(8).toString("hex")}.part`;
 
 /** The reason of a failure by its code; the message of a server is never passed on. */
 export function reasonOf(error: unknown): string {

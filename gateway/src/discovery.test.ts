@@ -440,6 +440,9 @@ describe("Discovery", () => {
     const onHost = { host: "172.18.0.1", port: 8043, kind: "published" } as const;
     expect(sameService(onHost, "https://192.168.1.30:8043")).toBe(true);
     expect(sameService(onHost, "https://192.168.1.30:8443")).toBe(false);
+    // An address alone names no port: the usual one is meant.
+    expect(sameService({ ...onHost, host: "192.168.1.30" }, " 192.168.1.30 ")).toBe(true);
+    expect(sameService({ ...onHost, host: "192.168.1.30" }, "192.168.1.31")).toBe(false);
     expect(sameService({ ...onHost, kind: "network" }, "https://192.168.1.30:8043")).toBe(false);
     expect(
       sameService(

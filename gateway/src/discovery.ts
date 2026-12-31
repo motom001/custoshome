@@ -115,6 +115,8 @@ export function addressOf(text: string): { host: string; port: number } | null {
  */
 export function sameService(c: Candidate, text: string): boolean {
   if (text.includes(show(c))) return true;
+  // An address alone: the usual port is meant (a NAS in the settings of a file server package).
+  if (c.kind !== "domain" && text.trim().toLowerCase() === c.host.toLowerCase()) return true;
   const a = addressOf(text);
   if (!a) return false;
   if (c.kind === "domain") return a.host === c.host.toLowerCase();
