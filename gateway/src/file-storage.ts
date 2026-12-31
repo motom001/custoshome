@@ -39,7 +39,7 @@ import {
 import { NAME } from "./version.ts";
 
 /**
- * Files on servers of the home over SFTP, FTPS, FTP, WebDAV (#179), SMB and NFS (#184), ADR 0001.
+ * Files on servers of the home over SFTP, FTPS, FTP, WebDAV (#179) and NFS (#184), ADR 0001.
  *
  * The package brings no code, only the content `fileStorage` and its settings, one set per connection: `protocol`,
  * `server`, `folder`, `user`, `password`, `private_key`, `fingerprint`, `share`, `uid`, `gid`. CustosHome speaks the protocols, since package
@@ -195,14 +195,10 @@ export class FileStorages {
         open:
           target.protocol === "nfs"
             ? " NFS has no password and no encryption: the files can be read along on the way."
-            : target.protocol === "smb"
-              ? drive.encrypted
-                ? ""
-                : " Signed but not encrypted: the files can be read along on the way."
-              : target.protocol === "ftp" ||
-                  (target.protocol === "webdav" && target.scheme === "http")
-                ? " Not encrypted: password and files can be read along on the way."
-                : "",
+            : target.protocol === "ftp" ||
+                (target.protocol === "webdav" && target.scheme === "http")
+              ? " Not encrypted: password and files can be read along on the way."
+              : "",
       }));
       return done({
         ok: true,

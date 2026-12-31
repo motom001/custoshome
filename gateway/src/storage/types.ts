@@ -3,8 +3,6 @@ import type { Readable } from "node:stream";
 
 /** What every protocol of the file storage (#179) can do. Paths are absolute on the server and checked before. */
 export interface Drive {
-  /** Whether nobody on the way can read along; left out: the settings already tell. */
-  encrypted?: boolean;
   /** null: there is nothing at this path. */
   stat(path: string): Promise<Entry | null>;
   list(path: string): Promise<Entry[]>;
@@ -27,7 +25,7 @@ export interface Entry {
   modified: string | null;
 }
 
-export const PROTOCOLS = ["sftp", "ftps", "ftps_implicit", "ftp", "webdav", "smb", "nfs"] as const;
+export const PROTOCOLS = ["sftp", "ftps", "ftps_implicit", "ftp", "webdav", "nfs"] as const;
 export type Protocol = (typeof PROTOCOLS)[number];
 
 /** Where and how to sign in, read from the settings of one connection. */
@@ -40,7 +38,7 @@ export interface Target {
   basePath: string;
   /** The start folder, absolute; nothing outside it is reached. */
   root: string;
-  /** SMB: the name of the share. NFS: the shared folder of the server, absolute. */
+  /** NFS only: the shared folder of the server, absolute. */
   share: string;
   /** NFS only: who the server takes CustosHome for, and where it says its ports. */
   uid: number;

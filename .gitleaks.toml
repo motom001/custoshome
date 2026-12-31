@@ -8,8 +8,3 @@ path = "node_modules/@basis-app/tooling/gitleaks.toml"
 description = "Made-up password of the made-up admin in the look check, for a server that lives only as long as the check."
 regexTarget = "line"
 regexes = ['''const PASSWORD = "Lange-Passphrase-nur-zum-Testen-2026";''']
-
-[[allowlists]]
-description = "Names that SMB 3.1.1 itself gives its two keys (MS-SMB2 3.2.5.3.1); the keys are made from them, they are none."
-regexTarget = "line"
-regexes = ['''derive\(key, "SMB(C2S|S2C)CipherKey", said\)''']
