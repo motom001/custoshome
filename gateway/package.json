@@ -20,7 +20,7 @@
     "@basis-app/server": "1.4.1-next.202612310217",
     "@basis-app/ui": "0.11.1-next.202612300939",
     "@basis-app/workbench": "0.12.1-next.202612301529",
-    "@modelcontextprotocol/client": "^2.5.0",
+    "@modelcontextprotocol/client": "^2.6.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
