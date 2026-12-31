@@ -157,6 +157,7 @@ async function start(publicUrl: string | undefined) {
   await gateway.packages.manager.loadRunner();
   // Pass-through packages connect to their upstream MCP servers (Home Assistant …).
   await gateway.packages.upstreams.start();
+  await gateway.packages.fileStorages.start();
   // The one table of rights (basis-app ADR 0006). When it cannot move, what was set before keeps holding.
   await gateway.moveRights().catch((e: unknown) => console.error(e));
   gateway.safekeeping?.start();

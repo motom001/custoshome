@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { suggestionsTool } from "./suggestions.ts";
 import {
+  type Actor,
   Accounts,
   ApiKeys,
   AuditLog,
@@ -49,7 +50,7 @@ import { toolsWithOrigin, withProgram } from "./origin.ts";
 import { createMaintenance } from "./maintenance.ts";
 import { PlanApprovals, PlanConfirmations, Plans, planTools } from "./plans.ts";
 import { withInstructions } from "./together.ts";
-import { UPLOAD_BASE, UploadRequestLog, Uploads, uploadTool } from "./uploads.ts";
+import { DOWNLOAD_BASE, UPLOAD_BASE, UploadRequestLog, Uploads, uploadTool } from "./uploads.ts";
 import { NAME, VERSION } from "./version.ts";
 import { workbenchRoutes } from "./workbench.ts";
 
@@ -256,14 +257,16 @@ export function createGateway(options: {
 
   confirmations.tools = tools;
   for (const tool of planTools(plans)) tools.add(tool);
+  // Whether the connection a call came through still stands.
+  const connected = async (actor: Actor) =>
+    (await store.accounts.get(actor.account!.id))?.locked === false &&
+    (await store.oauth.getGrant(actor.viaId ?? "")) !== null;
   tools.add(
     uploadTool(uploads, {
       issuer: new URL(issuer).origin,
       approvalsUrl: approvals.url,
       tools: () => tools,
-      connected: async (actor) =>
-        (await store.accounts.get(actor.account!.id))?.locked === false &&
-        (await store.oauth.getGrant(actor.viaId ?? "")) !== null,
+      connected,
     }),
   );
 
@@ -276,6 +279,8 @@ export function createGateway(options: {
     tools,
     rights,
     uploads,
+    issuer: new URL(issuer).origin,
+    connected,
     blobs: options.blobs ?? memoryBlobs(),
     ...(options.local ? { local: options.local } : {}),
     ...(options.logger ? { logger: options.logger } : {}),
@@ -413,7 +418,9 @@ export function createGateway(options: {
       chain(
         ...(safekeeping ? [safekeeping.gate] : []),
         maintenance.gate,
-        webAccessGuard(webAccess, { open: [...OUTSIDE_PATHS, "/rest", UPLOAD_BASE] }),
+        webAccessGuard(webAccess, {
+          open: [...OUTSIDE_PATHS, "/rest", UPLOAD_BASE, DOWNLOAD_BASE],
+        }),
         uploads.handler,
         webApp,
         oauthRoutes(oauth),

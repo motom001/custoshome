@@ -14,6 +14,7 @@ import {
   toolSync,
 } from "@basis-app/packages";
 import {
+  type Actor,
   type AuditLog,
   type McpTool,
   type McpTools,
@@ -25,6 +26,7 @@ import {
   unseal,
 } from "@basis-app/server";
 import { Discovery, finderTools } from "./discovery.ts";
+import { FileStorages } from "./file-storage.ts";
 import { HOME_KIND, Home } from "./home.ts";
 import type { Uploads } from "./uploads.ts";
 import { Upstreams } from "./upstream.ts";
@@ -164,6 +166,10 @@ export function createPackages(options: {
   local?: LocalServices;
   /** Files AI assistants hand over to pass-through packages (#162). */
   uploads?: Uploads;
+  /** Address of CustosHome, for files to download (#179). */
+  issuer?: string;
+  /** Whether the connection of an AI assistant still stands. */
+  connected?: (actor: Actor) => Promise<boolean>;
   logger?: Logger;
   /** For tests: the fetch of the MCP client towards upstream servers. */
   fetch?: typeof fetch;
@@ -242,6 +248,9 @@ export function createPackages(options: {
   // Pass-through packages (Home Assistant …) bring the content kind `mcpUpstream`; CustosHome connects to them.
   // oxlint-disable-next-line prefer-const -- set below, after the manager that may already ask for its kinds
   let upstreams: Upstreams | undefined;
+  // Packages for servers with files (SFTP, FTPS, FTP, WebDAV) bring the content kind `fileStorage` (#179).
+  // oxlint-disable-next-line prefer-const -- set below, after the manager that may already ask for its kinds
+  let fileStorages: FileStorages | undefined;
   // Packages name their tools that speak the shared language `home` (ADR 0003); CustosHome asks them all at once.
   const home = new Home({ tools: options.tools });
   // Packages name the signs they are recognised by (content kind `discovery`, ADR 0002).
@@ -251,6 +260,7 @@ export function createPackages(options: {
     contents: {
       kinds: () => [
         ...(upstreams ? [upstreams.kind()] : []),
+        ...(fileStorages ? [fileStorages.kind()] : []),
         ...(discovery ? [discovery.kind()] : []),
         home.kind(),
       ],
@@ -300,6 +310,15 @@ export function createPackages(options: {
     ...(options.uploads ? { uploads: options.uploads } : {}),
     ...(options.fetch ? { fetch: options.fetch } : {}),
   });
+  fileStorages = new FileStorages({
+    manager,
+    tools: options.tools,
+    settings: options.store.settings,
+    logger,
+    ...(options.uploads ? { uploads: options.uploads } : {}),
+    issuer: options.issuer ?? "",
+    connected: options.connected ?? (async () => true),
+  });
   discovery = new Discovery({
     manager,
     catalogue: async () => (await catalogues.recentCatalogue()).catalogue,
@@ -314,7 +333,9 @@ export function createPackages(options: {
       home.declare(p, (await manager.contents(p.id))[HOME_KIND] ?? null);
   })().catch((error: unknown) => logger.warn(`home: ${String(error)}`));
   const connected = upstreams;
+  const storages = fileStorages;
   manager.onSettings((id) => void connected.refresh(id));
+  manager.onSettings((id) => void storages.refresh(id));
   // The system accounts the packages run under, for the users area of the Workbench (#85).
   return {
     manager,
@@ -322,6 +343,7 @@ export function createPackages(options: {
     runner,
     store,
     upstreams: connected,
+    fileStorages: storages,
     discovery,
     home,
     serviceAccounts: accounts,

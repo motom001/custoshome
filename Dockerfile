@@ -46,7 +46,7 @@ RUN cli=node_modules/@basis-app/workbench/dist/versions/components-cli.js \
       --app /app/gateway --root /app --bundled license-bundled.json --apk \
       --name CustosHome --version "$APP_VERSION" --out /app/components.csv \
   && rm license-bundled.json
-RUN rm -f gateway/src/*.test.ts && mkdir -p /data && chown node:node /data
+RUN rm -f gateway/src/*.test.ts gateway/src/storage/*.test.ts gateway/src/storage/*.test-support.ts && mkdir -p /data && chown node:node /data
 VOLUME /data
 EXPOSE 3000
 WORKDIR /app/gateway

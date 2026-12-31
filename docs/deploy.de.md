@@ -66,6 +66,12 @@ Was ein KI-Assistent nur mit Rückfrage ändern darf, wartet, bis du selbst Ja s
 - Die Umgebung des Chats muss die Adresse von CustosHome erreichen dürfen, wie jede andere Adresse im Internet. Darf sie das nicht, fragt der Assistent ohne Datei, und du ziehst sie selbst in die Anfrage.
 - Mit **Weboberfläche nur im lokalen Netz** bleibt der Pfad `/upload/` von außen erreichbar, wie `/mcp`; dein Reverse-Proxy muss ihn durchlassen und Dateien dieser Größe erlauben (nginx: `client_max_body_size`).
 
+**Dateien auf einem Server.** Mit dem Paket `file_storage` listet ein Assistent Dateien auf einem NAS oder Server auf, legt welche ab und holt sie, über SFTP, FTPS, FTP oder WebDAV und nur unterhalb des Startordners, den du einträgst. Das Ablegen läuft wie oben. Zum Herunterladen bekommt er ebenfalls eine Adresse (`/download/`), die 10 Minuten und nur für diese eine Datei gilt; wer die Adresse hat, kommt an die Datei. Auflisten, Lesen und Herunterladen laufen ohne Rückfrage, außer du stellst das Lesen unter **Rechte** auf Rückfrage; Ablegen, Ersetzen, Verschieben und Löschen sind eigene Rechte.
+
+- Einen SFTP-Server erkennt CustosHome an seinem Schlüssel: Es merkt sich den ersten und lehnt einen anderen ab. FTPS und `https` brauchen ein Zertifikat einer öffentlichen Stelle oder dessen Fingerabdruck in den Einstellungen; „Verbindung testen“ nennt ihn.
+- FTP und `http` sind unverschlüsselt: Passwort und Dateien lassen sich unterwegs mitlesen. Nimm sie nur, wo nichts anderes geht.
+- Zum Herunterladen muss dein Reverse-Proxy `/download/` durchlassen, wie `/upload/`.
+
 **Mitteilungen.** Öffne **Rückfragen** auf jedem Gerät und schalte sie dort ein; „Test schicken“ zeigt, ob sie ankommen. Auf einem iPhone oder iPad (ab iOS 16.4) öffne CustosHome zuerst in Safari, wähle **Teilen → Zum Home-Bildschirm**, öffne es über das neue Symbol und melde dich dort an. Ein Tipp auf die Mitteilung öffnet die Rückfrage.
 
 - CustosHome schickt sie verschlüsselt über den Push-Dienst des Browser-Herstellers (Apple, Google, Mozilla oder Microsoft); der Container braucht dafür einen Weg ins Internet. Der Dienst kann den Text nicht lesen.

@@ -14,6 +14,7 @@ import {
   RequestLog,
   mcpNameOf,
   newId,
+  rightsNamesOf,
 } from "@basis-app/server";
 import { hashOf } from "./input-hash.ts";
 import { oneLine } from "./origin.ts";
@@ -29,6 +30,9 @@ import { oneLine } from "./origin.ts";
  * - An assistant that cannot reach the address calls the tool without a file: the person drops it into the request.
  * - Files lie in a folder of their own, under random names, until they were passed on or `KEPT_MS` is over. What is
  *   known about them is only in memory: a restart ends every address and removes every file.
+ *
+ * The way back (#179) is the counterpart: a tool puts a file here and gives out `GET /download/<secret>/<name>`, for
+ * `ADDRESS_MS`, one connection and this one file, under the same rules.
  */
 export const ADDRESS_MS = 10 * 60_000;
 export const KEPT_MS = 60 * 60_000;
@@ -38,6 +42,7 @@ export const HELD_MAX = 500 * 1024 * 1024;
 const ADDRESSES_MAX = 20;
 const NAME_MAX = 120;
 export const UPLOAD_BASE = "/upload";
+export const DOWNLOAD_BASE = "/download";
 export const ADDRESS_TOOL = "custoshome.upload.address";
 /** The input CustosHome adds to a tool that takes a file. */
 export const FILE_INPUT = "file";
@@ -66,6 +71,8 @@ interface Address {
   owner: string;
   accountId: string;
   tool: string;
+  /** Of an address to download from: its file. */
+  file?: string;
   until: number;
   /** Whether the connection still stands and may still use the tool. */
   still: () => Promise<boolean>;
@@ -80,8 +87,13 @@ export class UploadRefused extends Error {
   }
 }
 
+const tooLarge = (maxBytes: number) =>
+  new UploadRefused(413, `The file is too large: at most ${sizeOf(maxBytes)}.`);
 const hash = (text: string) => createHash("sha256").update(text).digest("base64url");
 const ownerOf = (actor: Actor) => `${actor.account!.id}:${actor.viaId ?? ""}`;
+
+/** Files belong to a tool, whichever connection of a package it is called for: `nas.@cellar.files.store`. */
+const toolOf = (path: string) => path.replace(/\.@[^.]+/u, "");
 
 /** `1.2 MB`, `1,2 MB`. */
 export function sizeOf(bytes: number, lang: "en" | "de" = "en"): string {
@@ -133,7 +145,7 @@ export class Uploads {
   }
 
   takes(tool: string): Takes | undefined {
-    return this.targets.get(tool);
+    return this.targets.get(toolOf(tool));
   }
 
   tools(): string[] {
@@ -154,16 +166,55 @@ export class Uploads {
     return { path: `${UPLOAD_BASE}/${secret}/`, until };
   }
 
+  /**
+   * Takes a file from a system of the home and gives out an address to download it from. Throws `UploadRefused` when it
+   * is too large or too many wait here, and whatever error the source ends with.
+   */
+  async offer(
+    actor: Actor,
+    given: { tool: string; name: string; content: Readable; maxBytes: number },
+    still: () => Promise<boolean>,
+  ) {
+    const owner = ownerOf(actor);
+    const { tool, maxBytes } = given;
+    this.tidy();
+    const kept = await this.keep(
+      owner,
+      tool,
+      cleanName(given.name) || "file",
+      given.content,
+      maxBytes,
+    );
+    const until = this.clock() + ADDRESS_MS;
+    kept.until = until;
+    const secret = randomBytes(32).toString("base64url");
+    this.addresses.set(hash(secret), {
+      owner,
+      accountId: actor.account!.id,
+      tool,
+      file: kept.id,
+      until,
+      still,
+    });
+    this.tidyLater();
+    return {
+      path: `${DOWNLOAD_BASE}/${secret}/${encodeURIComponent(kept.name)}`,
+      name: kept.name,
+      bytes: kept.bytes,
+      until,
+    };
+  }
+
   /** The file of this id, if this connection sent it for this tool. */
   file(actor: Actor, tool: string, id: unknown): HeldFile | null {
     this.tidy();
     const kept = typeof id === "string" ? this.files.get(id) : undefined;
-    return kept && kept.owner === ownerOf(actor) && kept.tool === tool ? kept : null;
+    return kept && kept.owner === ownerOf(actor) && kept.tool === toolOf(tool) ? kept : null;
   }
 
   /** Names the call a person may add a file to: connection, tool and input. */
   callKey(actor: Actor, tool: string, args: Record<string, unknown>): string {
-    return `${ownerOf(actor)}:${hashOf([tool, args])}`;
+    return `${ownerOf(actor)}:${hashOf([toolOf(tool), args])}`;
   }
 
   addedTo(call: string): HeldFile | null {
@@ -219,7 +270,9 @@ export class Uploads {
   /** `PUT /upload/<secret>/<name>`: the address is the only key. */
   readonly handler: Handler = async (request) => {
     const { pathname } = new URL(request.url);
-    if (pathname !== UPLOAD_BASE && !pathname.startsWith(`${UPLOAD_BASE}/`)) return null;
+    const under = (at: string) => pathname === at || pathname.startsWith(`${at}/`);
+    const down = under(DOWNLOAD_BASE);
+    if (!down && !under(UPLOAD_BASE)) return null;
     const answer = (
       status: number,
       body: Record<string, unknown>,
@@ -229,12 +282,13 @@ export class Uploads {
         status,
         headers: { "cache-control": "no-store", "referrer-policy": "no-referrer", ...more },
       });
+    if (down) return this.sendOut(request, pathname, answer);
     if (request.method !== "PUT" && request.method !== "POST")
       return answer(405, { error: "Send one file with PUT, its name at the end of the address." });
     const [, secret = "", rest = ""] =
       /^\/upload\/([\w-]{43})(?:\/([^/]*))?$/u.exec(pathname) ?? [];
     const address = this.addresses.get(hash(secret));
-    if (!address || address.until <= this.clock() || !(await address.still()))
+    if (!address || address.file || address.until <= this.clock() || !(await address.still()))
       return answer(404, {
         error: `This address is unknown or no longer good. Ask for a new one with ${mcpNameOf({ name: ADDRESS_TOOL })}.`,
       });
@@ -261,9 +315,49 @@ export class Uploads {
     }
   };
 
-  /** Writes a body to the disk within the limits; nothing stays of one that is refused or breaks off. */
-  private async take(owner: string, tool: string, given: string, request: Request): Promise<Kept> {
+  /** `GET /download/<secret>/<name>`: always as a file to save, never as a page of CustosHome. */
+  private async sendOut(
+    request: Request,
+    pathname: string,
+    answer: (status: number, body: Record<string, unknown>) => Response,
+  ): Promise<Response> {
+    if (request.method !== "GET" && request.method !== "HEAD")
+      return answer(405, { error: "Get the file with GET." });
+    const [, secret = ""] = /^\/download\/([\w-]{43})\/[^/]*$/u.exec(pathname) ?? [];
     this.tidy();
+    const address = this.addresses.get(hash(secret));
+    const kept = this.files.get(address?.file ?? "");
+    if (!address || !kept || !(await address.still()))
+      return answer(404, {
+        error: "This address is unknown or no longer good. Ask for a new one.",
+      });
+    const headers = {
+      "content-type": "application/octet-stream",
+      "content-length": String(kept.bytes),
+      "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(kept.name).replace(/['()*]/gu, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`,
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "sandbox; default-src 'none'",
+      "cache-control": "no-store",
+      "referrer-policy": "no-referrer",
+    };
+    if (request.method === "HEAD") return new Response(null, { headers });
+    const content = await openAsBlob(kept.path);
+    await this.log.record({
+      actor: address.accountId,
+      via: "connection",
+      viaId: address.owner.slice(address.accountId.length + 1),
+      action: "download.sent",
+      target: address.tool,
+      result: "ok",
+      details: { file: kept.id, name: kept.name, bytes: kept.bytes },
+    });
+    return new Response(content.stream() as ReadableStream<Uint8Array>, { headers });
+  }
+
+  /** Takes a body within the limits of the tool. */
+  private async take(owner: string, at: string, given: string, request: Request): Promise<Kept> {
+    this.tidy();
+    const tool = toolOf(at);
     const takes = this.targets.get(tool);
     if (!takes) throw new UploadRefused(409, "The tool for this file is gone.");
     const name = cleanName(given);
@@ -274,16 +368,40 @@ export class Uploads {
         415,
         `This tool takes only ${takes.endings.map((e) => `.${e}`).join(", ")}.`,
       );
-    const tooLarge = () =>
-      new UploadRefused(413, `The file is too large: at most ${sizeOf(takes.maxBytes)}.`);
+    if (Number(request.headers.get("content-length") ?? 0) > takes.maxBytes)
+      throw tooLarge(takes.maxBytes);
+    if (!request.body) throw new UploadRefused(400, "The file is empty.");
+    const content = Readable.fromWeb(request.body as Parameters<typeof Readable.fromWeb>[0]);
+    try {
+      const kept = await this.keep(owner, tool, name, content, takes.maxBytes);
+      if (kept.bytes) return kept;
+      this.drop(kept.id);
+      throw new UploadRefused(400, "The file is empty.");
+    } catch (error) {
+      if (error instanceof UploadRefused) throw error;
+      const code = (error as { code?: unknown }).code;
+      if (code === "ENOSPC" || code === "EACCES" || code === "EROFS") throw error;
+      throw new UploadRefused(400, "The file did not arrive whole. Send it again.");
+    }
+  }
+
+  /** Writes a file to the disk within the limits; nothing stays of one that is refused or breaks off. */
+  private async keep(
+    owner: string,
+    tool: string,
+    name: string,
+    content: Readable,
+    maxBytes: number,
+  ): Promise<Kept> {
     const full = () =>
       new UploadRefused(429, "Too many files wait here already. Use those first, or try later.");
-    if (Number(request.headers.get("content-length") ?? 0) > takes.maxBytes) throw tooLarge();
-    if (!request.body) throw new UploadRefused(400, "The file is empty.");
 
     const own = [...this.files.values()].filter((f) => f.owner === owner);
     const coming = this.coming.get(owner) ?? { bytes: 0, files: 0 };
-    if (own.length + coming.files >= FILES_MAX) throw full();
+    if (own.length + coming.files >= FILES_MAX) {
+      content.destroy();
+      throw full();
+    }
     this.coming.set(owner, coming);
     coming.files++;
     const id = `file_${newId()}`;
@@ -293,29 +411,25 @@ export class Uploads {
       const held = () =>
         [...this.files.values()].reduce((n, f) => n + (f.owner === owner ? f.bytes : 0), 0);
       await pipeline(
-        Readable.fromWeb(request.body as Parameters<typeof Readable.fromWeb>[0]),
+        content,
         async function* (source: AsyncIterable<Uint8Array>) {
           for await (const part of source) {
             bytes += part.byteLength;
             coming.bytes += part.byteLength;
-            if (bytes > takes.maxBytes) throw tooLarge();
+            if (bytes > maxBytes) throw tooLarge(maxBytes);
             if (held() + coming.bytes > HELD_MAX) throw full();
             yield part;
           }
         },
         createWriteStream(path, { flags: "wx", mode: 0o600 }),
       );
-      if (!bytes) throw new UploadRefused(400, "The file is empty.");
       const kept: Kept = { id, name, bytes, owner, tool, path, until: this.clock() + KEPT_MS };
       this.files.set(id, kept);
       this.tidyLater();
       return kept;
     } catch (error) {
       rmSync(path, { force: true });
-      if (error instanceof UploadRefused) throw error;
-      const code = (error as { code?: unknown }).code;
-      if (code === "ENOSPC" || code === "EACCES" || code === "EROFS") throw error;
-      throw new UploadRefused(400, "The file did not arrive whole. Send it again.");
+      throw error;
     } finally {
       coming.files--;
       coming.bytes -= bytes;
@@ -412,11 +526,18 @@ export function uploadTool(
         return wrong("Only an AI assistant gets an address for files.");
       const list = options.tools();
       const tool = list.byMcp(String(input.tool)) ?? list.get(String(input.tool));
-      const allowed = async (name: string) => (await may(name)) !== "deny";
+      // A tool of a package with several connections: the right to one of them is enough to send a file. Which one it
+      // goes to is said, checked and asked with the call.
+      const allowed = async (tool: McpTool | undefined) => {
+        for (const name of tool ? rightsNamesOf(tool) : [])
+          if ((await may(name)) !== "deny") return true;
+        return false;
+      };
       const takes = tool && uploads.takes(tool.name);
-      if (!tool || !takes || !(await allowed(tool.name))) {
+      if (!tool || !takes || !(await allowed(tool))) {
         const open = [];
-        for (const name of uploads.tools()) if (await allowed(name)) open.push(mcpNameOf({ name }));
+        for (const name of uploads.tools())
+          if (await allowed(list.get(name))) open.push(mcpNameOf({ name }));
         return wrong(
           open.length
             ? `This tool takes no file. These do: ${open.join(", ")}.`
@@ -426,7 +547,8 @@ export function uploadTool(
       const { path, until } = uploads.address(
         actor,
         tool.name,
-        async () => (await options.connected(actor)) && (await allowed(tool.name)),
+        async () =>
+          (await options.connected(actor)) && (await allowed(options.tools().get(tool.name))),
       );
       const address = `${options.issuer}${path}`;
       const name = mcpNameOf(tool);
@@ -445,14 +567,14 @@ export function uploadTool(
   };
 }
 
-const SECRET = /(\/upload\/)[\w-]{43}/gu;
+const SECRET = /(\/(?:upload|download)\/)[\w-]{43}/gu;
 
 /** Keeps the addresses out of the log of calls, whatever it is set to keep. */
 export class UploadRequestLog extends RequestLog {
   override record(call: RequestCall) {
     const text = JSON.stringify(call);
     return super.record(
-      text.includes(`${UPLOAD_BASE}/`)
+      text.includes(`${UPLOAD_BASE}/`) || text.includes(`${DOWNLOAD_BASE}/`)
         ? (JSON.parse(text.replace(SECRET, "$1•••")) as RequestCall)
         : call,
     );
