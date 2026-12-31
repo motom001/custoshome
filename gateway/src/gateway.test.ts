@@ -246,6 +246,59 @@ describe("connecting Claude to CustosHome", () => {
     await client.close();
   });
 
+  it("keeps a change that locks itself closed for an API key until its own row allows it", async () => {
+    await (await connect()).close();
+    gateway.tools.add({
+      name: "docker.images.remove",
+      title: { en: "Remove images", de: "Images löschen" },
+      description: "Made-up tool for this test.",
+      kind: "write",
+      rights: ["D"],
+      assistant: "none",
+      preview: async () => "Would remove.",
+      run: async () => "Done.",
+    });
+    const session = { account: sam, via: "session", viaId: "s", fresh: true } as const;
+    const { key, token } = await gateway.apiKeys.create(session, {
+      name: "Watcher",
+      level: "write",
+    });
+    const allow = (row: string) =>
+      gateway.rights.setGrant(session, {
+        column: { kind: "key", id: key.id },
+        row,
+        rights: ["D"],
+        grant: "ask",
+      });
+    const remove = () =>
+      fetch(`${base}/rest/v1/docker/images/remove`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: "{}",
+      });
+    const waiting = async () =>
+      (
+        (await (await fetch(`${base}/api/approvals`, { headers: { cookie } })).json()) as {
+          waiting: { id: string }[];
+        }
+      ).waiting;
+    expect((await remove()).status).toBe(404);
+    // Allowing the whole package does not open it.
+    await allow("docker");
+    expect((await remove()).status).toBe(404);
+    expect(await waiting()).toEqual([]);
+    await allow("docker.images.remove");
+    const call = remove();
+    await expect.poll(waiting).toHaveLength(1);
+    const [asked] = await waiting();
+    await fetch(`${base}/api/approvals/${asked!.id}`, {
+      method: "POST",
+      headers: { cookie, origin: base, "content-type": "application/json" },
+      body: JSON.stringify({ allow: true }),
+    });
+    expect((await call).status).toBe(200);
+  });
+
   it("asks the person before an API key reads or changes something, and lets them lock the key", async () => {
     // Signs Sam in at the browser.
     await (await connect()).close();
