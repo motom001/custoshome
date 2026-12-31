@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { suggestionsTool } from "./suggestions.ts";
 import {
+  type Actor,
   Accounts,
   ApiKeys,
   AuditLog,
@@ -49,7 +50,7 @@ import { toolsWithOrigin, withProgram } from "./origin.ts";
 import { createMaintenance } from "./maintenance.ts";
 import { PlanApprovals, PlanConfirmations, Plans, planTools } from "./plans.ts";
 import { withInstructions } from "./together.ts";
-import { UPLOAD_BASE, UploadRequestLog, Uploads, uploadTool } from "./uploads.ts";
+import { DOWNLOAD_BASE, UPLOAD_BASE, UploadRequestLog, Uploads, uploadTool } from "./uploads.ts";
 import { NAME, VERSION } from "./version.ts";
 import { workbenchRoutes } from "./workbench.ts";
 
@@ -217,47 +218,55 @@ export function createGateway(options: {
     uploads,
   });
 
-  const tools = new McpTools(rights, [
-    {
-      name: "custoshome.gateway.status",
-      title: { en: "Gateway status", de: "Zustand des Gateways" },
-      description:
-        "Tells which version of CustosHome answers and which systems of the home are connected to it.",
-      kind: "read",
-      run: async () => {
-        const installed = await packages.manager.installed();
-        const upstream = new Map(packages.upstreams.list().map((u) => [u.id, u.state]));
-        const line = (p: { id: string; name: string; version: string }) => {
-          const u = upstream.get(p.id);
-          const state = !u
-            ? ""
-            : u.state === "connected"
-              ? ` (connected, ${u.tools} tools)`
-              : u.state === "not-set-up"
-                ? " (not set up yet: address and token missing)"
-                : " (not reachable, trying again every minute)";
-          return `${p.name} ${p.version}${state}`;
-        };
-        return [
-          `${NAME} ${VERSION}`,
-          installed.length === 0
-            ? "Connected systems: none yet. The admin installs a package per system in the Workbench."
-            : `Connected systems: ${installed.map(line).join(", ")}.`,
-        ].join("\n");
+  // The net below every package and every passed-through server: no password, token or key of a system in an answer, a
+  // preview or the log, also under a name the package does not know.
+  const tools = new McpTools(
+    rights,
+    [
+      {
+        name: "custoshome.gateway.status",
+        title: { en: "Gateway status", de: "Zustand des Gateways" },
+        description:
+          "Tells which version of CustosHome answers and which systems of the home are connected to it.",
+        kind: "read",
+        run: async () => {
+          const installed = await packages.manager.installed();
+          const upstream = new Map(packages.upstreams.list().map((u) => [u.id, u.state]));
+          const line = (p: { id: string; name: string; version: string }) => {
+            const u = upstream.get(p.id);
+            const state = !u
+              ? ""
+              : u.state === "connected"
+                ? ` (connected, ${u.tools} tools)`
+                : u.state === "not-set-up"
+                  ? " (not set up yet: address and token missing)"
+                  : " (not reachable, trying again every minute)";
+            return `${p.name} ${p.version}${state}`;
+          };
+          return [
+            `${NAME} ${VERSION}`,
+            installed.length === 0
+              ? "Connected systems: none yet. The admin installs a package per system in the Workbench."
+              : `Connected systems: ${installed.map(line).join(", ")}.`,
+          ].join("\n");
+        },
       },
-    },
-  ]);
+    ],
+    { hideSecrets: true },
+  );
 
   confirmations.tools = tools;
   for (const tool of planTools(plans)) tools.add(tool);
+  // Whether the connection a call came through still stands.
+  const connected = async (actor: Actor) =>
+    (await store.accounts.get(actor.account!.id))?.locked === false &&
+    (await store.oauth.getGrant(actor.viaId ?? "")) !== null;
   tools.add(
     uploadTool(uploads, {
       issuer: new URL(issuer).origin,
       approvalsUrl: approvals.url,
       tools: () => tools,
-      connected: async (actor) =>
-        (await store.accounts.get(actor.account!.id))?.locked === false &&
-        (await store.oauth.getGrant(actor.viaId ?? "")) !== null,
+      connected,
     }),
   );
 
@@ -270,6 +279,8 @@ export function createGateway(options: {
     tools,
     rights,
     uploads,
+    issuer: new URL(issuer).origin,
+    connected,
     blobs: options.blobs ?? memoryBlobs(),
     ...(options.local ? { local: options.local } : {}),
     ...(options.logger ? { logger: options.logger } : {}),
@@ -407,7 +418,9 @@ export function createGateway(options: {
       chain(
         ...(safekeeping ? [safekeeping.gate] : []),
         maintenance.gate,
-        webAccessGuard(webAccess, { open: [...OUTSIDE_PATHS, "/rest", UPLOAD_BASE] }),
+        webAccessGuard(webAccess, {
+          open: [...OUTSIDE_PATHS, "/rest", UPLOAD_BASE, DOWNLOAD_BASE],
+        }),
         uploads.handler,
         webApp,
         oauthRoutes(oauth),

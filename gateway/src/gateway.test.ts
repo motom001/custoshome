@@ -1,6 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { type Server, createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { join } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import {
   CLAUDE_CALLBACK,
@@ -14,6 +16,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { z } from "zod";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type Gateway, createGateway } from "./app.ts";
+import { type Fake, fakeWebdav } from "./storage/fake-servers.test-support.ts";
 
 /** Claude connects once, as claude.ai does it, against a real HTTP server. Made-up data only. */
 describe("connecting Claude to CustosHome", () => {
@@ -556,6 +559,250 @@ uploads:
       expect(
         text(await client.callTool({ name: TOOL, arguments: { ...input, file, plan: id } })),
       ).toContain("was handed over");
+    });
+  });
+
+  describe("files on servers (#179)", () => {
+    let client: Client;
+    let nas: Fake;
+    const session = () => ({ account: sam, via: "session", viaId: "s", fresh: true }) as const;
+    const admin = { id: "admin", name: "admin@example.org" };
+    const call = (name: string, args: Record<string, unknown> = {}) =>
+      client.callTool({ name: `storage_files_${name}`, arguments: args });
+    const headers = () => ({ cookie, origin: base, "content-type": "application/json" });
+    const waiting = async () =>
+      (
+        (await (await fetch(`${base}/api/approvals`, { headers: headers() })).json()) as {
+          waiting: { id: string; preview: string }[];
+        }
+      ).waiting;
+    /** Answers the one question that waits; gives what it said. */
+    const answer = async (allow: boolean) => {
+      await expect.poll(async () => (await waiting()).length, { timeout: 5000 }).toBe(1);
+      const [asked] = await waiting();
+      const res = await fetch(`${base}/api/approvals/${asked!.id}`, {
+        method: "POST",
+        body: JSON.stringify({ allow }),
+        headers: headers(),
+      });
+      expect(res.status).toBe(204);
+      return asked!.preview;
+    };
+    const set = async (row: string, level: "none" | "read" | "confirm") => {
+      const [grant] = await gateway.oauth.connections(session(), { all: true });
+      await gateway.rights.setMany(session(), [
+        { column: { kind: "connection", id: grant!.id }, row, level },
+      ]);
+    };
+    const send = async (name: string, body: string) => {
+      const said = text(
+        await client.callTool({
+          name: "custoshome_upload_address",
+          arguments: { tool: "storage_files_store" },
+        }),
+      );
+      const address = /http\S+\/upload\/[\w-]{43}\//u.exec(said)![0];
+      const res = await fetch(`${address}${name}`, { method: "PUT", body });
+      return ((await res.json()) as { file: string }).file;
+    };
+    const values = () => ({
+      protocol: "webdav",
+      server: `http://${nas.at}/dav`,
+      folder: "home",
+      user: "sam",
+      password: "demo-pass",
+    });
+
+    beforeEach(async () => {
+      nas = await fakeWebdav();
+      mkdirSync(join(nas.dir, "home/Invoices"), { recursive: true });
+      writeFileSync(join(nas.dir, "home/note.txt"), "Milk and bread");
+      const enc = (x: string) => new Uint8Array(Buffer.from(x));
+      const zip = writeZip([
+        [
+          "manifest.yaml",
+          enc(`schema: 1
+id: storage
+name: File storage
+description: Made up.
+de: { name: Dateiablage, description: Ausgedacht. }
+version: 0.1.0
+author: { name: Demo Author, github: demo }
+licence: MIT
+app: ">=0.0.0"
+dependencies: {}
+instances: many
+contents: { fileStorage: contents/storage.yaml }
+settings:
+  - { key: protocol, name: Protocol, type: text }
+  - { key: server, name: Server, type: text, required: true }
+  - { key: folder, name: Folder, type: text }
+  - { key: user, name: User, type: text }
+  - { key: password, name: Password, type: secret }
+`),
+        ],
+        ["README.md", enc("# File storage\n")],
+        ["contents/storage.yaml", enc("maxMB: 1\n")],
+      ]);
+      const { manager } = gateway.packages;
+      const plan = await manager.planUpload(zip, admin);
+      expect(plan.problems).toEqual([]);
+      await manager.run(plan.id, { origin: true, rights: true, publisher: true }, admin);
+      const cellar = await manager.addInstance("storage", "Cellar", admin);
+      await manager.saveSettings("storage", values(), admin, cellar.id);
+      await expect
+        .poll(() => gateway.tools.list().some((t) => t.name === "storage.files.store"))
+        .toBe(true);
+      client = await connect();
+    });
+    afterEach(async () => {
+      await client.close();
+      await nas.stop();
+    });
+
+    it("lists and reads without asking, and hides what changes something", async () => {
+      const names = (await client.listTools()).tools.map((t) => t.name);
+      expect(names).toEqual(
+        expect.arrayContaining([
+          "storage_files_list",
+          "storage_files_read",
+          "storage_files_download",
+        ]),
+      );
+      expect(names).not.toContain("storage_files_store");
+      expect(names).not.toContain("storage_files_change");
+      const said = text(await call("list"));
+      expect(said).toMatch(
+        /^The start folder: 2 entries\.\nInvoices\/ \(.*\)\nnote\.txt \(14 bytes, /u,
+      );
+      expect(text(await call("read", { path: "note.txt" }))).toBe("Milk and bread");
+      const out = await call("read", { path: "../secret.txt" });
+      expect(out.isError).toBe(true);
+      writeFileSync(join(nas.dir, "home/a.pdf"), Buffer.from([37, 80, 0, 1]));
+      expect(text(await call("read", { path: "a.pdf" }))).toContain("storage_files_download");
+    });
+
+    it("asks before it reads where the rights say so", async () => {
+      const [grant] = await gateway.oauth.connections(session(), { all: true });
+      await gateway.rights.setGrant(session(), {
+        column: { kind: "connection", id: grant!.id },
+        row: "storage.@cellar.files.download",
+        rights: ["R"],
+        grant: "ask",
+      });
+      const asked = call("download", { path: "note.txt" });
+      await answer(false);
+      expect((await asked).isError).toBe(true);
+      expect(nas.seen).toEqual([]);
+    });
+
+    it("gives out an address to download a file from, for this connection only", async () => {
+      const said = text(await call("download", { path: "note.txt" }));
+      const address = /http\S+\/download\/[\w-]{43}\/note\.txt/u.exec(said)![0];
+      const res = await fetch(address);
+      expect(await res.text()).toBe("Milk and bread");
+      expect(res.headers.get("content-disposition")).toBe("attachment; filename*=UTF-8''note.txt");
+      expect(res.headers.get("content-length")).toBe("14");
+      expect((await fetch(address, { method: "PUT", body: "x" })).status).toBe(405);
+      // It takes no file, and an address for sending gives none.
+      const secret = /download\/([\w-]{43})/u.exec(address)![1]!;
+      expect((await fetch(`${base}/upload/${secret}/a`, { method: "PUT", body: "x" })).status).toBe(
+        404,
+      );
+      expect((await fetch(`${base}/download/${"x".repeat(43)}/a`)).status).toBe(404);
+      await gateway.requests.save(session(), { answer: true, input: true, reads: true });
+      await call("download", { path: "note.txt" });
+      const lines = await gateway.log.read(sam, {});
+      const all = JSON.stringify(
+        await gateway.requests.join(
+          lines as unknown as { seq: number; details: Record<string, unknown> }[],
+        ),
+      );
+      expect(all).toContain("/download/•••");
+      expect(all).toContain("download.sent");
+      expect(all).not.toMatch(/download\/[\w-]{43}/u);
+      // It ends with the right.
+      await set("storage.@cellar.files.download", "none");
+      expect((await fetch(address)).status).toBe(404);
+      // The whole file or none.
+      writeFileSync(join(nas.dir, "home/large.bin"), Buffer.alloc(1024 * 1024 + 1));
+      await set("storage.@cellar.files.download", "read");
+      expect(text(await call("download", { path: "large.bin" }))).toContain("too large");
+    });
+
+    it("stores a file after the yes and never replaces one by itself", async () => {
+      await set("storage.@cellar.files.store", "confirm");
+      const file = await send("power.pdf", "one");
+      const stored = call("store", { path: "Invoices/", mode: "new", file });
+      expect(await answer(true)).toBe(
+        'Stores the file "power.pdf" (3 bytes) as "Invoices/power.pdf" (File storage, Cellar).\n' +
+          "There is nothing of this name yet.",
+      );
+      expect(text(await stored)).toBe('"Invoices/power.pdf" (3 bytes) was stored.');
+      const at = join(nas.dir, "home/Invoices/power.pdf");
+      expect(readFileSync(at, "utf8")).toBe("one");
+
+      const next = await send("power.pdf", "two!");
+      const again = call("store", { path: "Invoices/power.pdf", mode: "new", file: next });
+      expect(await answer(true)).toContain("There is something already (file, 3 bytes");
+      expect((await again).isError).toBe(true);
+      expect(readFileSync(at, "utf8")).toBe("one");
+      // The file is still there for the second try.
+      const replaced = call("store", { path: "Invoices/power.pdf", mode: "replace", file: next });
+      expect(await answer(true)).toContain("Replaces what is there: file, 3 bytes");
+      expect(text(await replaced)).toContain("was replaced");
+      expect(readFileSync(at, "utf8")).toBe("two!");
+
+      const lost = call("store", {
+        path: "None/a.pdf",
+        mode: "new",
+        file: await send("a.pdf", "x"),
+      });
+      await answer(true);
+      expect(text(await lost)).toContain("storage_files_change");
+    });
+
+    it("creates folders, moves and deletes, each asked", async () => {
+      await set("storage.@cellar.files.change", "confirm");
+      const does = async (args: Record<string, unknown>) => {
+        let asked = call("change", args);
+        // A further change is sent back to the assistant once, with the hint to a plan.
+        const first = await Promise.race([asked, new Promise((r) => setTimeout(r, 300))]);
+        if (first && text(first).startsWith("Nothing has changed")) asked = call("change", args);
+        const preview = await answer(true);
+        return [preview, text(await asked)];
+      };
+      expect((await does({ action: "create_folder", path: "Old" }))[1]).toContain("was created");
+      expect((await does({ action: "move", path: "note.txt", to: "Old/n.txt" }))[1]).toContain(
+        'is now "Old/n.txt"',
+      );
+      expect((await does({ action: "delete", path: "Old" }))[1]).toContain("not empty");
+      const [preview, said] = await does({ action: "delete", path: "Old/n.txt" });
+      expect(preview).toMatch(/for good .*\nThere now: file, 14 bytes/u);
+      expect(said).toBe('"Old/n.txt" was deleted.');
+      expect((await does({ action: "delete", path: "/" }))[1]).toContain("start folder itself");
+    });
+
+    it("keeps several servers apart and tests each connection", async () => {
+      const { manager, fileStorages } = gateway.packages;
+      const attic = await manager.addInstance("storage", "Attic", admin);
+      await manager.saveSettings("storage", { ...values(), password: "wrong" }, admin, attic.id);
+      await fileStorages.refresh("storage");
+      expect(await fileStorages.check("storage", "cellar")).toMatchObject({
+        ok: true,
+        answer:
+          "2 entries in the start folder. Not encrypted: password and files can be read along on the way.",
+      });
+      expect(await fileStorages.check("storage", "attic")).toMatchObject({
+        ok: false,
+        error: "The server did not accept the user or password (401).",
+      });
+      expect(await fileStorages.check("other")).toBeNull();
+      await set("storage.@attic", "none");
+      expect((await call("list", { instance: "attic" })).isError).toBe(true);
+      expect(text(await call("list", { instance: "cellar" }))).toContain("note.txt");
+      await manager.removeInstance("storage", "attic", admin);
+      await manager.removeInstance("storage", "cellar", admin).catch(() => {});
     });
   });
 
@@ -1203,5 +1450,44 @@ describe("the REST API of CustosHome", () => {
       headers: { authorization: "Bearer bas_key_nothing" },
     });
     expect(wrong.status).toBe(401);
+  });
+
+  it("never answers or logs a secret, whatever a tool says", async () => {
+    // Made-up, built here so that it does not look like a real key to a scanner.
+    const radio = "0a".repeat(16);
+    const deep = { a: [{ b: [{ expandedNetworkKeys: [radio] }] }] };
+    gateway.tools.add({
+      name: "radio.state.read",
+      title: { en: "Radio", de: "Funk" },
+      description:
+        "The state of a made-up radio network, from a package that forgets to hide its keys.",
+      kind: "read",
+      run: async () => ({
+        text: `GET /api/manager/zwave/state:\ninclusion: no\nnetworkKeys: \n  S0: ${radio}\n`,
+        data: { inclusion: false, networkKeys: { S0: radio }, ...deep },
+      }),
+    });
+    const system = { account: null, via: "system", viaId: null } as const;
+    const sam = await gateway.accounts.create(system, {
+      email: "sam@example.org",
+      name: "Sam Demo",
+      role: "admin",
+    });
+    const actor = { account: sam, via: "session", viaId: "s1", fresh: true } as const;
+    await gateway.requests.save(actor, { answer: true });
+    const { token } = await gateway.apiKeys.create(actor, { name: "Wall display", level: "read" });
+    const answer = await fetch(`${base}/rest/v1/radio/state/read`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(answer.status).toBe(200);
+    const text = await answer.text();
+    expect(text).toContain("inclusion: no");
+    expect(text).toContain("(hidden)");
+    expect(text).not.toContain(radio);
+    const lines = await gateway.requests.join(
+      await gateway.log.read(sam, { action: "tool.call", target: "radio.state.read" }),
+    );
+    expect(JSON.stringify(lines)).toContain("inclusion: no");
+    expect(JSON.stringify(lines)).not.toContain(radio);
   });
 });

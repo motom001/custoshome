@@ -66,6 +66,12 @@ What an AI assistant may change only after asking waits until you say yes yourse
 - The environment of the chat must be allowed to reach the address of CustosHome, like any other address on the internet. If it is not, the assistant asks without a file, and you drop the file into the request yourself.
 - With **Web interface from the local network only** the path `/upload/` stays reachable from outside, as `/mcp` does; your reverse proxy must pass it on and allow files of this size (nginx: `client_max_body_size`).
 
+**Files on a server.** With the package `file_storage` an assistant lists, stores and gets files on a NAS or server over SFTP, FTPS, FTP or WebDAV, only below the start folder you name. Storing works as above. To download a file it gets an address too (`/download/`), good for 10 minutes and for this one file; whoever has the address can get the file. Listing, reading and downloading run without asking unless you set reading to ask under **Rights**; storing, replacing, moving and deleting are rights of their own.
+
+- An SFTP server is recognised by its key: CustosHome remembers the first one and refuses another. FTPS and `https` need a certificate of a public authority, or its fingerprint in the settings; "Test connection" names it.
+- FTP and `http` are not encrypted: password and files can be read along on the way. Use them only where nothing else works.
+- Downloads need `/download/` to pass your reverse proxy, as `/upload/` does.
+
 **Notifications.** Open **Approvals** on each device and switch them on there; "Send a test" shows whether they arrive. On an iPhone or iPad (iOS 16.4 or newer) first open CustosHome in Safari, choose **Share → Add to Home Screen**, open it from the new icon and sign in there. Tapping a notification opens the request.
 
 - CustosHome sends them, encrypted, through the push service of the browser maker (Apple, Google, Mozilla or Microsoft), so the container needs a way out to the internet. That service cannot read the text.
