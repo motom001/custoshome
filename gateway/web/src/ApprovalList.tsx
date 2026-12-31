@@ -1,8 +1,9 @@
 /**
- * The middle of "Approvals" (#194), like "Calls": filters, and always first what waits for a yes, whatever is filtered;
- * then what runs without asking for now, and by day what was answered or has run out.
+ * The middle of "Approvals" (#194), like "Calls": filters, and always first what waits for a yes, whatever is filtered.
+ * It starts with only that; the other filters add what runs without asking for now, and by day what was answered or has
+ * run out.
  */
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
 import {
   ListHead,
   LogFilter,
@@ -17,7 +18,6 @@ import type { Texts } from "@basis-app/workbench";
 import { Stopped } from "./AfterDeny.tsx";
 import {
   HINT_TONE,
-  RESULTS,
   RESULT_TONE,
   WORDS,
   type Past,
@@ -32,9 +32,8 @@ import {
   systemsOf,
   whenOf,
 } from "./approvals.ts";
-import { type ApprovalsView, langOf } from "./useApprovals.ts";
+import { type ApprovalsView, FILTERS, langOf } from "./useApprovals.ts";
 
-const FILTERS = ["all", "open", "runs", ...RESULTS] as const;
 const iso = (at: number) => new Date(at).toISOString();
 
 export function ApprovalList({
@@ -55,9 +54,7 @@ export function ApprovalList({
   const w = WORDS[lang];
   const { answer, waiting, releases, now } = view;
   const done = view.done ?? [];
-  const [filter, setFilter] = useState<(typeof FILTERS)[number]>("all");
-  const [chat, setChat] = useState("");
-  const [search, setSearch] = useState("");
+  const { filter, chat, search } = view.wanted;
   const time = new Intl.DateTimeFormat(lang, { hour: "2-digit", minute: "2-digit" });
   const day = new Intl.DateTimeFormat(lang, { weekday: "long", day: "numeric", month: "long" });
   const yesterday = new Date(now);
@@ -134,16 +131,21 @@ export function ApprovalList({
             className="ba-pk-chip"
             aria-pressed={filter === f}
             onClick={() => {
-              setFilter(filter === f ? "all" : f);
+              view.want({ filter: filter === f ? "open" : f });
             }}
           >
             {w.filter[f]}
-            {f === "open" && waiting.length > 0 && ` ${String(waiting.length)}`}
           </button>
         ))}
       </div>
       <LogFilter>
-        <LogSelect label={w.chat} value={chat} onChange={setChat}>
+        <LogSelect
+          label={w.chat}
+          value={chat}
+          onChange={(to) => {
+            view.want({ chat: to });
+          }}
+        >
           <option value="">{w.allChats}</option>
           {chats.map((c) => (
             <option key={c}>{c}</option>
@@ -153,7 +155,9 @@ export function ApprovalList({
           label={w.search}
           clearText={t("workbench.search.clear")}
           value={search}
-          onChange={setSearch}
+          onChange={(to) => {
+            view.want({ search: to });
+          }}
         />
       </LogFilter>
       {answer && (
