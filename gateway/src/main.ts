@@ -103,6 +103,12 @@ if (socket) {
     port: Number(envSetting("DOCKER_BRIDGE_PORT") ?? 2375),
   });
   local.docker = { setting: "proxy", url: bridge.packageUrl };
+  // An update that a restart of CustosHome cut off: the old container runs again.
+  bridge.updates.recover().then(
+    (names) =>
+      names.length && console.warn(`Went back to the old container of ${names.join(", ")}`),
+    () => console.warn("Docker did not say whether an update was cut off."),
+  );
   console.log(`Docker for the docker package; reading only for everybody else at ${bridge.url}`);
 }
 

@@ -11,6 +11,9 @@
  * the table of rights: the change passes only at the address with the secret of this start, which only the docker
  * package gets. Without it another program that reaches the port (`network_mode: host`) could pass the rights by.
  *
+ * Updating a container passes as five narrow steps of CustosHome's own (`docker-updates.ts`), at the same address with the
+ * secret. The requests to Docker behind them are written here, never by the caller.
+ *
  * Mounting the socket with `:ro` does not make the Docker API read-only: whoever can open the socket can start
  * containers. This list is the guard; a mistake here would be root on the host (docs/deploy.md, "Docker socket").
  */
@@ -22,6 +25,7 @@ import {
   createServer,
   request,
 } from "node:http";
+import { DockerUpdates } from "./docker-updates.ts";
 
 const NAME = "[A-Za-z0-9][A-Za-z0-9_.-]{0,127}";
 
@@ -144,9 +148,10 @@ function usersOfImage(socketPath: string, id: string, timeout: number): Promise<
  */
 export async function startDockerBridge(
   o: DockerBridgeOptions,
-): Promise<{ server: Server; url: string; packageUrl: string }> {
+): Promise<{ server: Server; url: string; packageUrl: string; updates: DockerUpdates }> {
   const secret = `/${randomBytes(24).toString("hex")}`;
   const timeout = o.timeoutMs ?? 30_000;
+  const updates = new DockerUpdates({ socket: o.socket, timeoutMs: timeout });
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     const fromPackage = req.url?.startsWith(`${secret}/`) ?? false;
     const path = fromPackage ? req.url?.slice(secret.length) : req.url;
@@ -154,6 +159,11 @@ export async function startDockerBridge(
       res.writeHead(status, { "content-type": "application/json" });
       res.end(JSON.stringify({ message }));
     };
+    if (fromPackage && DockerUpdates.takes(path)) {
+      const { status, body } = await updates.answer(req.method, path!);
+      res.writeHead(status, { "content-type": "application/json" });
+      return void res.end(JSON.stringify(body));
+    }
     const why = dockerRefusal(req.method, path, fromPackage);
     if (why) return refuse(403, `refused by CustosHome: ${why}`);
     const image = imageToRemove(req.method, path);
@@ -196,5 +206,5 @@ export async function startDockerBridge(
   const address = server.address();
   const port = typeof address === "object" && address ? address.port : (o.port ?? 2375);
   const url = `http://127.0.0.1:${port}`;
-  return { server, url, packageUrl: url + secret };
+  return { server, url, packageUrl: url + secret, updates };
 }

@@ -1001,6 +1001,16 @@ export class PlanConfirmations extends Confirmations {
     const call = { ...input, args };
     const decision = await this.may.authorize({ account: actor.account, tool, through, args });
     if (decision === "deny") return super.run(call);
+    if (byKey && source && (await this.lockedForKey(source, tool, actor))) {
+      await this.note(
+        actor,
+        tool,
+        "failed",
+        { ...input.summary, reason: "rights" },
+        { kind: "write", input: args },
+      );
+      return { status: "denied", reason: "rights" };
+    }
     if (!byKey && tool === PROPOSE) {
       const proposed = args as ProposeInput;
       const id = (await this.plans.waitingId(actor, proposed)) ?? `plan_${newId()}`;
@@ -1126,6 +1136,17 @@ export class PlanConfirmations extends Confirmations {
       reading: plan.areas.map((area) => this.systemOf(area)),
     };
     return this.asks.departs(args, allowed, () => this.outside(noted, plan, decision, needs));
+  }
+
+  /**
+   * A change that is locked until somebody allows it (`assistant` of the tool, such as removing an image) is locked for
+   * API keys too: only a row of its own in the column of the key opens it, not what the key inherits.
+   */
+  private async lockedForKey(source: McpTool, tool: string, actor: Actor): Promise<boolean> {
+    if (!source.assistant || source.kind !== "write") return false;
+    const system: Actor = { account: null, via: "system", viaId: null };
+    const own = await this.may.column(system, { kind: "key", id: actor.viaId ?? "" });
+    return !(tool in own) && !(source.name in own);
   }
 
   /**
