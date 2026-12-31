@@ -28,7 +28,6 @@ import {
   useAiAssistants,
   useApiKeys,
   MaintenancePage,
-  BackupPage,
   BrandMark,
   ConnectionList,
   ConnectionPage,
@@ -79,6 +78,7 @@ import {
   WORKBENCH_BASE,
 } from "../../src/areas.ts";
 import { ApprovalsPage } from "./ApprovalsPage.tsx";
+import { Backup } from "./Backup.tsx";
 import { EncryptionPage } from "./EncryptionPage.tsx";
 import { FoundSection, SetupBar, useFound, useSetup } from "./Found.tsx";
 import { go, useWhere } from "./router.ts";
@@ -482,14 +482,7 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
         return { page: <MaintenancePage texts={texts} narrow={narrow} /> };
       case "backup":
         return {
-          page: (
-            <BackupPage
-              texts={texts}
-              narrow={narrow}
-              offsiteApi="/api/backup/offsite"
-              emergencySheetHref={href("encryption")}
-            />
-          ),
+          page: <Backup texts={texts} narrow={narrow} emergencySheetHref={href("encryption")} />,
         };
       case "encryption":
         return {
