@@ -23,6 +23,7 @@ import {
   ApiKeyPage,
   CallList,
   CallPage,
+  CallsSettingsPage,
   useCalls,
   AiAssistantPage,
   useAiAssistants,
@@ -249,7 +250,7 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
     if (!first) void reloadConnections();
   }, [installed, reloadConnections]);
   const assistants = useAiAssistants({ texts, enabled: area === "ai-assistants" });
-  const calls = useCalls({ visible: area === "calls" });
+  const calls = useCalls({ visible: area === "calls" || area === "call-log" });
   // Every API key of every account, for admins (basis-app #319).
   const apiKeys = useApiKeys({ visible: area === "api-keys" });
   // Every tool, as the REST API describes it for the person signed in (basis-app ADR 0005).
@@ -300,9 +301,12 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
   const users = useUsers(usersClient);
   const myRow = users.list?.find((u) => u.id === me?.id);
 
+  // The settings of the call log were a page of "Calls"; old links lead to their own area.
+  const redirect =
+    area === "calls" && location.id === "settings" ? href("call-log") : location.redirect;
   useEffect(() => {
-    if (location.redirect) go(location.redirect, true);
-  }, [location.redirect]);
+    if (redirect) go(redirect, true);
+  }, [redirect]);
   useEffect(() => {
     document.documentElement.lang = language;
     const name = account
@@ -519,15 +523,7 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
       case "calls":
         // Like the network panel of a browser (basis-app #322).
         return {
-          list: (
-            <CallList
-              view={calls}
-              texts={texts}
-              {...cur}
-              hrefOf={(e) => href("calls", e)}
-              settings
-            />
-          ),
+          list: <CallList view={calls} texts={texts} {...cur} hrefOf={(e) => href("calls", e)} />,
           page: (
             <CallPage
               view={calls}
@@ -535,9 +531,17 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
               {...(entry === undefined ? {} : { entry })}
               narrow={narrow}
               rightsHref={href("rights")}
+              logHref={href("call-log")}
+              connectionHref={(p, c) => (c ? href("connections", `${p}:${c}`) : null)}
               hrefOf={(e) => href("calls", e)}
               rightsApi="/api/rights"
             />
+          ),
+        };
+      case "call-log":
+        return {
+          page: (
+            <CallsSettingsPage view={calls} texts={texts} narrow={narrow} here={href("call-log")} />
           ),
         };
       case "maintenance-mode":
