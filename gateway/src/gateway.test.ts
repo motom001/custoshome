@@ -1204,4 +1204,43 @@ describe("the REST API of CustosHome", () => {
     });
     expect(wrong.status).toBe(401);
   });
+
+  it("never answers or logs a secret, whatever a tool says", async () => {
+    // Made-up, built here so that it does not look like a real key to a scanner.
+    const radio = "0a".repeat(16);
+    const deep = { a: [{ b: [{ expandedNetworkKeys: [radio] }] }] };
+    gateway.tools.add({
+      name: "radio.state.read",
+      title: { en: "Radio", de: "Funk" },
+      description:
+        "The state of a made-up radio network, from a package that forgets to hide its keys.",
+      kind: "read",
+      run: async () => ({
+        text: `GET /api/manager/zwave/state:\ninclusion: no\nnetworkKeys: \n  S0: ${radio}\n`,
+        data: { inclusion: false, networkKeys: { S0: radio }, ...deep },
+      }),
+    });
+    const system = { account: null, via: "system", viaId: null } as const;
+    const sam = await gateway.accounts.create(system, {
+      email: "sam@example.org",
+      name: "Sam Demo",
+      role: "admin",
+    });
+    const actor = { account: sam, via: "session", viaId: "s1", fresh: true } as const;
+    await gateway.requests.save(actor, { answer: true });
+    const { token } = await gateway.apiKeys.create(actor, { name: "Wall display", level: "read" });
+    const answer = await fetch(`${base}/rest/v1/radio/state/read`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(answer.status).toBe(200);
+    const text = await answer.text();
+    expect(text).toContain("inclusion: no");
+    expect(text).toContain("(hidden)");
+    expect(text).not.toContain(radio);
+    const lines = await gateway.requests.join(
+      await gateway.log.read(sam, { action: "tool.call", target: "radio.state.read" }),
+    );
+    expect(JSON.stringify(lines)).toContain("inclusion: no");
+    expect(JSON.stringify(lines)).not.toContain(radio);
+  });
 });

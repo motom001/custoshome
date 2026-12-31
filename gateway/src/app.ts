@@ -217,36 +217,42 @@ export function createGateway(options: {
     uploads,
   });
 
-  const tools = new McpTools(rights, [
-    {
-      name: "custoshome.gateway.status",
-      title: { en: "Gateway status", de: "Zustand des Gateways" },
-      description:
-        "Tells which version of CustosHome answers and which systems of the home are connected to it.",
-      kind: "read",
-      run: async () => {
-        const installed = await packages.manager.installed();
-        const upstream = new Map(packages.upstreams.list().map((u) => [u.id, u.state]));
-        const line = (p: { id: string; name: string; version: string }) => {
-          const u = upstream.get(p.id);
-          const state = !u
-            ? ""
-            : u.state === "connected"
-              ? ` (connected, ${u.tools} tools)`
-              : u.state === "not-set-up"
-                ? " (not set up yet: address and token missing)"
-                : " (not reachable, trying again every minute)";
-          return `${p.name} ${p.version}${state}`;
-        };
-        return [
-          `${NAME} ${VERSION}`,
-          installed.length === 0
-            ? "Connected systems: none yet. The admin installs a package per system in the Workbench."
-            : `Connected systems: ${installed.map(line).join(", ")}.`,
-        ].join("\n");
+  // The net below every package and every passed-through server: no password, token or key of a system in an answer, a
+  // preview or the log, also under a name the package does not know.
+  const tools = new McpTools(
+    rights,
+    [
+      {
+        name: "custoshome.gateway.status",
+        title: { en: "Gateway status", de: "Zustand des Gateways" },
+        description:
+          "Tells which version of CustosHome answers and which systems of the home are connected to it.",
+        kind: "read",
+        run: async () => {
+          const installed = await packages.manager.installed();
+          const upstream = new Map(packages.upstreams.list().map((u) => [u.id, u.state]));
+          const line = (p: { id: string; name: string; version: string }) => {
+            const u = upstream.get(p.id);
+            const state = !u
+              ? ""
+              : u.state === "connected"
+                ? ` (connected, ${u.tools} tools)`
+                : u.state === "not-set-up"
+                  ? " (not set up yet: address and token missing)"
+                  : " (not reachable, trying again every minute)";
+            return `${p.name} ${p.version}${state}`;
+          };
+          return [
+            `${NAME} ${VERSION}`,
+            installed.length === 0
+              ? "Connected systems: none yet. The admin installs a package per system in the Workbench."
+              : `Connected systems: ${installed.map(line).join(", ")}.`,
+          ].join("\n");
+        },
       },
-    },
-  ]);
+    ],
+    { hideSecrets: true },
+  );
 
   confirmations.tools = tools;
   for (const tool of planTools(plans)) tools.add(tool);
