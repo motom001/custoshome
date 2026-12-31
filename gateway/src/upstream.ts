@@ -231,10 +231,12 @@ interface Link {
 export type UpstreamState =
   | { state: "connected"; tools: number }
   | { state: "not-set-up" }
+  /** Disabled by a person for a while: no connection and no tools until it is enabled again. */
+  | { state: "disabled" }
   | { state: "failed"; reason: string };
 
 export interface UpstreamsOptions {
-  manager: Pick<PackageManager, "installed" | "contents" | "settingValues">;
+  manager: Pick<PackageManager, "installed" | "contents" | "settingValues" | "instances">;
   tools: McpTools;
   logger: Logger;
   /** Files on their way to the upstreams; without it, `uploads` of a package is ignored. */
@@ -311,7 +313,9 @@ export class Upstreams {
     const error =
       state?.state === "not-set-up"
         ? "the address or the key is missing"
-        : (this.problems.get(id) ?? "not reachable");
+        : state?.state === "disabled"
+          ? "the connection is disabled"
+          : (this.problems.get(id) ?? "not reachable");
     return { ok: false, ms, tool: CHECK_TOOL, error };
   }
 
@@ -426,8 +430,16 @@ export class Upstreams {
     this.titles.set(id, pkg.name);
     const upstream = (await this.o.manager.contents(id))[UPSTREAM_KIND] as Upstream | undefined;
     if (!upstream || checkUpstream(upstream).length) return;
+    clearTimeout(this.retries.get(id));
+    this.retries.delete(id);
     await this.o.calls?.add(pkg);
     await this.disconnect(id);
+    if ((await this.o.manager.instances(id)).some((i) => i.disabled)) {
+      this.setTools(id, []);
+      this.states.set(id, { state: "disabled" });
+      this.problems.delete(id);
+      return;
+    }
     const started = Date.now();
     try {
       const link = await this.open(id, upstream);

@@ -236,13 +236,14 @@ export class FileStorages {
     return content && !checkFileStorage(content).length ? (content as FileStorage) : null;
   }
 
-  /** The connections that are set up; null: none, or no package of this kind. */
+  /** The connections that are set up and not disabled; null: none, or no package of this kind. */
   private async placeOf(id: string): Promise<Place | null> {
     const p = (await this.o.manager.installed()).find((x) => x.id === id);
     const content = p && (await this.contentOf(id));
     if (!content) return null;
     const ready: { id: string; name: string }[] = [];
     for (const i of await this.o.manager.instances(id)) {
+      if (i.disabled) continue;
       const { server } = await this.o.manager.settingValues(id, i.id);
       if (typeof server === "string" && server.trim()) ready.push({ id: i.id, name: i.name });
     }
@@ -274,6 +275,9 @@ export class FileStorages {
     trace: ((step: ToolStep) => void) | "test" | undefined,
     work: (drive: Drive, target: Target) => Promise<T>,
   ): Promise<T> {
+    // Also for a call that waited for a yes while somebody disabled the connection.
+    if ((await this.o.manager.instances(id)).find((i) => i.id === instance)?.disabled)
+      throw new StorageError("This connection is disabled.");
     const target = targetOf(
       await this.o.manager.settingValues(id, instance),
       (await this.contentOf(id))?.protocols,

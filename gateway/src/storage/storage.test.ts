@@ -280,6 +280,7 @@ it("takes the protocol from the package, and says after the test what is not enc
   const storages = new FileStorages({
     manager: {
       contents: async () => ({ fileStorage: { protocols: ["ftp"] } }),
+      instances: async () => [],
       settingValues: async () => ({
         server: fake.at,
         folder: "/",

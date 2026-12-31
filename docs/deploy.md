@@ -84,7 +84,7 @@ What an AI assistant may change only after asking waits until you say yes yourse
 **Files.** An assistant can hand a file to a system, for example the ZIP of a page to DomusPagina. It gets an address of CustosHome that nobody can guess, good for 10 minutes and for several files. Nothing is passed on yet: the request shows the name and size of the file, and only after your yes CustosHome sends it to the system. Every file is asked on its own, a release for minutes does not cover it. CustosHome removes a file once it was passed on, at the latest after an hour or with a restart.
 
 - The environment of the chat must be allowed to reach the address of CustosHome, like any other address on the internet. If it is not, the assistant asks without a file, and you drop the file into the request yourself.
-- With **Web interface from the local network only** the path `/upload/` stays reachable from outside, as `/mcp` does; your reverse proxy must pass it on and allow files of this size (nginx: `client_max_body_size`).
+- Your reverse proxy must pass on the path `/upload/`, as `/mcp`, and allow files of this size (nginx: `client_max_body_size`).
 
 **Files on a server.** With the packages `sftp`, `nfs`, `webdav` and `ftp` (FTPS too) an assistant lists, stores and gets files on a NAS or server, only below the start folder you name. Storing works as above. To download a file it gets an address too (`/download/`), good for 10 minutes and for this one file; whoever has the address can get the file. Listing, reading and downloading run without asking unless you set reading to ask under **Rights**; storing, replacing, moving and deleting are rights of their own.
 
@@ -98,7 +98,7 @@ What an AI assistant may change only after asking waits until you say yes yourse
 **Notifications.** Open **My account → Notifications** on each device and switch them on there; "Send a test" shows whether they arrive. On an iPhone or iPad (iOS 16.4 or newer) first open CustosHome in Safari, choose **Share → Add to Home Screen**, open it from the new icon and sign in there. Tapping a notification opens the request.
 
 - CustosHome sends them, encrypted, through the push service of the browser maker (Apple, Google, Mozilla or Microsoft), so the container needs a way out to the internet. That service cannot read the text.
-- To answer away from home, the web interface has to be reachable there. With **Web interface from the local network only** (under **Users**) the notification still arrives, but you can answer only at home or through your VPN.
+- To answer away from home, the web interface has to be reachable there. If your reverse proxy keeps it closed from outside, the notification still arrives, but you can answer only at home or through your VPN. CustosHome itself answers every address: which way leads in from outside is up to your reverse proxy.
 
 ## Find devices in the home network
 

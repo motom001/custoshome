@@ -84,7 +84,7 @@ Was ein KI-Assistent nur mit Rückfrage ändern darf, wartet, bis du selbst Ja s
 **Dateien.** Ein Assistent kann einem System eine Datei übergeben, zum Beispiel DomusPagina die ZIP-Datei einer Seite. Dafür bekommt er eine Adresse von CustosHome, die niemand erraten kann; sie gilt 10 Minuten und nimmt mehrere Dateien an. Weitergegeben ist damit noch nichts: Die Anfrage zeigt Name und Größe der Datei, und erst nach deinem Ja schickt CustosHome sie an das System. Jede Datei wird einzeln gefragt, eine Freigabe für Minuten gilt dafür nicht. Ist eine Datei weitergegeben, löscht CustosHome sie, spätestens nach einer Stunde oder bei einem Neustart.
 
 - Die Umgebung des Chats muss die Adresse von CustosHome erreichen dürfen, wie jede andere Adresse im Internet. Darf sie das nicht, fragt der Assistent ohne Datei, und du ziehst sie selbst in die Anfrage.
-- Mit **Weboberfläche nur im lokalen Netz** bleibt der Pfad `/upload/` von außen erreichbar, wie `/mcp`; dein Reverse-Proxy muss ihn durchlassen und Dateien dieser Größe erlauben (nginx: `client_max_body_size`).
+- Dein Reverse-Proxy muss den Pfad `/upload/` durchlassen, wie `/mcp`, und Dateien dieser Größe erlauben (nginx: `client_max_body_size`).
 
 **Dateien auf einem Server.** Mit den Paketen `sftp`, `nfs`, `webdav` und `ftp` (auch FTPS) listet ein Assistent Dateien auf einem NAS oder Server auf, legt welche ab und holt sie, nur unterhalb des Startordners, den du einträgst. Das Ablegen läuft wie oben. Zum Herunterladen bekommt er ebenfalls eine Adresse (`/download/`), die 10 Minuten und nur für diese eine Datei gilt; wer die Adresse hat, kommt an die Datei. Auflisten, Lesen und Herunterladen laufen ohne Rückfrage, außer du stellst das Lesen unter **Rechte** auf Rückfrage; Ablegen, Ersetzen, Verschieben und Löschen sind eigene Rechte.
 
@@ -98,7 +98,7 @@ Was ein KI-Assistent nur mit Rückfrage ändern darf, wartet, bis du selbst Ja s
 **Mitteilungen.** Öffne **Mein Konto → Mitteilungen** auf jedem Gerät und schalte sie dort ein; „Test schicken“ zeigt, ob sie ankommen. Auf einem iPhone oder iPad (ab iOS 16.4) öffne CustosHome zuerst in Safari, wähle **Teilen → Zum Home-Bildschirm**, öffne es über das neue Symbol und melde dich dort an. Ein Tipp auf die Mitteilung öffnet die Rückfrage.
 
 - CustosHome schickt sie verschlüsselt über den Push-Dienst des Browser-Herstellers (Apple, Google, Mozilla oder Microsoft); der Container braucht dafür einen Weg ins Internet. Der Dienst kann den Text nicht lesen.
-- Um unterwegs zu antworten, muss die Weboberfläche dort erreichbar sein. Mit **Weboberfläche nur im lokalen Netz** (unter **Benutzer**) kommt die Mitteilung trotzdem an, antworten kannst du aber nur zu Hause oder über dein VPN.
+- Um unterwegs zu antworten, muss die Weboberfläche dort erreichbar sein. Sperrt dein Reverse-Proxy sie von außen, kommt die Mitteilung trotzdem an, antworten kannst du aber nur zu Hause oder über dein VPN. CustosHome selbst antwortet jeder Adresse: Welcher Weg von außen hineinführt, bestimmt dein Reverse-Proxy.
 
 ## Geräte im Heimnetz finden
 

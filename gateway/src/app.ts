@@ -17,12 +17,10 @@ import {
   SecondFactor,
   type RequestInfo,
   type ServerKey,
-  OUTSIDE_PATHS,
   Sessions,
   SignInFlow,
   SignInGuard,
   type Store,
-  WebAccess,
   WebPush,
   apiKeyRoutes,
   chain,
@@ -32,7 +30,6 @@ import {
   restCallers,
   restRoutes,
   sessionOf,
-  webAccessGuard,
   webAppRoutes,
 } from "@basis-app/server";
 import { type Blobs, type Logger, memoryBlobs } from "@basis-app/packages";
@@ -51,7 +48,7 @@ import { createMaintenance } from "./maintenance.ts";
 import { PlanApprovals, PlanConfirmations, Plans, planTools } from "./plans.ts";
 import { withInstructions } from "./together.ts";
 import { TextEdits } from "./text-edits.ts";
-import { DOWNLOAD_BASE, UPLOAD_BASE, UploadRequestLog, Uploads, uploadTool } from "./uploads.ts";
+import { UploadRequestLog, Uploads, uploadTool } from "./uploads.ts";
 import { NAME, VERSION } from "./version.ts";
 import { workbenchRoutes } from "./workbench.ts";
 
@@ -246,7 +243,9 @@ export function createGateway(options: {
                 ? ` (connected, ${u.tools} tools)`
                 : u.state === "not-set-up"
                   ? " (not set up yet: address and token missing)"
-                  : " (not reachable, trying again every minute)";
+                  : u.state === "disabled"
+                    ? " (disabled by the admin)"
+                    : " (not reachable, trying again every minute)";
             return `${p.name} ${p.version}${state}`;
           };
           return [
@@ -309,9 +308,6 @@ export function createGateway(options: {
           ...(options.fetch ? { fetch: options.fetch } : {}),
         })
       : undefined;
-  // "Web interface from the local network only" (basis-app #301): the admin switches it on the users page; AI
-  // assistants keep reaching /mcp and OAuth from outside.
-  const webAccess = new WebAccess(store.settings, log);
   // Stops every AI assistant and every key at once (#174).
   const maintenance = createMaintenance({ store, log, clock, sessions });
   const workbench = workbenchRoutes({
@@ -326,7 +322,6 @@ export function createGateway(options: {
     issuer,
     requests,
     account: { accounts, passwords: password, secondFactor, links },
-    webAccess,
     approvals,
     push,
     apiKeys,
@@ -351,8 +346,8 @@ export function createGateway(options: {
   );
 
   // The tools as a REST API with an OpenAPI description (basis-app ADR 0005), filtered by the caller's rights. What
-  // is set to "ask" waits for the person under Approvals, for a key as for an assistant. An API key, an AI assistant's token, or the session of the Workbench (only where the web
-  // interface may be reached: "local network only" keeps it home, keys work from outside like /mcp).
+  // is set to "ask" waits for the person under Approvals, for a key as for an assistant. An API key, an AI
+  // assistant's token, or the session of the Workbench.
   const callers = restCallers({ apiKeys, oauth, sessions });
   const rest = restRoutes({
     tools,
@@ -369,18 +364,7 @@ export function createGateway(options: {
         .map((a) => ({ id: a.id, name: a.name })),
       assistants: await oauth.connections(actor, { all: true }),
     }),
-    authenticate: async (request, info) => {
-      const caller = await callers(request, info);
-      if (
-        caller &&
-        !(caller instanceof Response) &&
-        caller.through === null &&
-        (await webAccess.mode()) === "local" &&
-        !webAccess.isLocal(info.address)
-      )
-        return null;
-      return caller;
-    },
+    authenticate: callers,
   });
   // "My account" → API keys, for every person signed in.
   const keysApi = apiKeyRoutes({
@@ -426,9 +410,6 @@ export function createGateway(options: {
       chain(
         ...(safekeeping ? [safekeeping.gate] : []),
         maintenance.gate,
-        webAccessGuard(webAccess, {
-          open: [...OUTSIDE_PATHS, "/rest", UPLOAD_BASE, DOWNLOAD_BASE],
-        }),
         uploads.handler,
         webApp,
         oauthRoutes(oauth),
