@@ -1,4 +1,4 @@
-import { PassThrough, Writable } from "node:stream";
+import { PassThrough, Writable, Readable } from "node:stream";
 import type { ConnectionOptions, TLSSocket } from "node:tls";
 import { Client, FTPError } from "basic-ftp";
 import { isUntrusted, lookAt, pinnedTo, publicOnly, untrusted } from "./certificate.ts";
@@ -143,6 +143,10 @@ export async function openFtp(target: Target): Promise<Drive> {
           await client.remove(part).catch(() => {});
           throw error;
         }
+      }),
+    overwrite: (path, content) =>
+      ask(async () => {
+        await client.uploadFrom(Readable.from([content]), await at(path));
       }),
     makeFolder: (path) =>
       ask(async () => {
