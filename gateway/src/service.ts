@@ -70,7 +70,7 @@ const isText = (x: unknown) => text(x) !== "" && text(x).length <= TEXT_MAX;
 const isSteps = (x: unknown): x is string[] =>
   Array.isArray(x) && x.length > 0 && x.length <= STEPS_MAX && x.every(isText);
 const isLink = (x: unknown) =>
-  typeof x === "string" && x.length <= TEXT_MAX && /^https:\/\//.test(x);
+  typeof x === "string" && x.length <= TEXT_MAX && x.startsWith("https://");
 
 /** Problems of a `service` content; none: it can be installed. */
 export function checkService(content: unknown): string[] {
