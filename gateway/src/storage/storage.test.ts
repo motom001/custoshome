@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import ssh2 from "ssh2";
 import { afterEach, describe, expect, it } from "vitest";
-import { checkFileStorage } from "../file-storage.ts";
+import { FileStorages, checkFileStorage } from "../file-storage.ts";
 import { type Fake, fakeFtp, fakeSftp, fakeWebdav } from "./fake-servers.test-support.ts";
 import { fakeNfs, fakeSmb } from "./fake-shares.test-support.ts";
 import { cmac, md4, ntowf, rc4 } from "./ntlm.ts";
@@ -312,6 +312,27 @@ describe("a Windows share", () => {
     await fake.stop();
     fake = await fakeSmb({ tampers: true });
     expect(await why(sign())).toContain("is not signed");
+  });
+
+  it("is what a package for SMB alone reaches, and the test says what is not encrypted", async () => {
+    fake = await fakeSmb();
+    const storages = new FileStorages({
+      manager: {
+        contents: async () => ({ fileStorage: { protocols: ["smb"] } }),
+        settingValues: async () => ({
+          server: fake.at,
+          share: "files",
+          folder: "/",
+          user: "sam",
+          password: "demo-pass",
+        }),
+      },
+      settings: { get: async () => null, set: async () => {} },
+    } as unknown as ConstructorParameters<typeof FileStorages>[0]);
+    expect(await storages.check("smb")).toMatchObject({
+      ok: true,
+      answer: expect.stringMatching(/^0 entries.*Signed but not encrypted/u),
+    });
   });
 
   it("refuses names that mean something else to Windows", async () => {
