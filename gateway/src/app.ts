@@ -246,7 +246,9 @@ export function createGateway(options: {
                 ? ` (connected, ${u.tools} tools)`
                 : u.state === "not-set-up"
                   ? " (not set up yet: address and token missing)"
-                  : " (not reachable, trying again every minute)";
+                  : u.state === "disabled"
+                    ? " (disabled by the admin)"
+                    : " (not reachable, trying again every minute)";
             return `${p.name} ${p.version}${state}`;
           };
           return [

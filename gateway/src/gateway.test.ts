@@ -1058,6 +1058,20 @@ settings:
       expect(all).not.toMatch(/butter|bread/u);
     });
 
+    it("leaves a disabled connection alone until it is enabled again (#197)", async () => {
+      const { manager, fileStorages } = gateway.packages;
+      await manager.enableInstance("storage", "cellar", false, admin);
+      await fileStorages.refresh("storage");
+      expect(gateway.tools.list().some((t) => t.name.startsWith("storage."))).toBe(false);
+      expect(await fileStorages.check("storage", "cellar")).toMatchObject({
+        ok: false,
+        error: "This connection is disabled.",
+      });
+      await manager.enableInstance("storage", "cellar", true, admin);
+      await fileStorages.refresh("storage");
+      expect(text(await call("list", { instance: "cellar" }))).toContain("note.txt");
+    });
+
     it("keeps several servers apart and tests each connection", async () => {
       const { manager, fileStorages } = gateway.packages;
       const attic = await manager.addInstance("storage", "Attic", admin);

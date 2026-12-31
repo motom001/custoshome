@@ -194,6 +194,27 @@ describe("passing an MCP server through (Home Assistant)", () => {
     void system;
   });
 
+  it("disconnects while the connection is disabled, and comes back with its settings (#197)", async () => {
+    await install();
+    const { manager, upstreams } = gateway.packages;
+    await manager.saveSettings("home_assistant", { url: address, token: TOKEN }, admin);
+    const state = () => upstreams.list()[0]?.state.state;
+    await expect.poll(state).toBe("connected");
+    await manager.enableInstance("home_assistant", "default", false, admin);
+    await expect.poll(state).toBe("disabled");
+    expect(gateway.tools.list().map((t) => t.name)).toEqual(GATEWAY_TOOLS);
+    // Neither a start nor a test connects.
+    await upstreams.start();
+    expect(await upstreams.check("home_assistant")).toMatchObject({
+      ok: false,
+      error: "the connection is disabled",
+    });
+    expect(state()).toBe("disabled");
+    await manager.enableInstance("home_assistant", "default", true, admin);
+    await expect.poll(state).toBe("connected");
+    expect(gateway.tools.list()).toHaveLength(GATEWAY_TOOLS.length + 3);
+  });
+
   it("drops the tools with a wrong token, and when the package is removed", async () => {
     await install();
     await gateway.packages.manager.saveSettings(
