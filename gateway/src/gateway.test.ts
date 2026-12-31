@@ -822,6 +822,43 @@ settings:
       expect(text(await call("read", { path: "a.pdf" }))).toContain("storage_files_download");
     });
 
+    it("shows how the connection is and its last call in the Workbench (#195)", async () => {
+      const { manager, fileStorages } = gateway.packages;
+      const attic = await manager.addInstance("storage", "Attic", admin);
+      await manager.saveSettings("storage", values(), admin, attic.id);
+      const get = async (path: string) =>
+        (await fetch(`${base}/api/workbench/packages${path}`, { headers: headers() })).json();
+      const mark = async (id: string) => {
+        const { packages } = (await get("/instances")) as {
+          packages: {
+            id: string;
+            instances: { id: string; state: { kind: string; reason: string } }[];
+          }[];
+        };
+        return packages.find((p) => p.id === "storage")!.instances.find((i) => i.id === id)!.state;
+      };
+      expect(await mark("cellar")).toMatchObject({ kind: "todo", reason: "untested" });
+      expect(await fileStorages.check("storage", "cellar")).toMatchObject({ ok: true });
+      expect(await mark("cellar")).toMatchObject({ kind: "ok" });
+      // Each connection has its own mark.
+      expect(await mark(attic.id)).toMatchObject({ kind: "todo", reason: "untested" });
+
+      // A file that is not there says nothing about the connection.
+      await call("read", { path: "nothing.txt", instance: "cellar" });
+      expect(await mark("cellar")).toMatchObject({ kind: "ok" });
+      await manager.saveSettings("storage", { ...values(), password: "wrong" }, admin, "cellar");
+      expect(await mark("cellar")).toMatchObject({ kind: "todo", reason: "changed" });
+      await call("list", { instance: "cellar" });
+      expect(await mark("cellar")).toMatchObject({
+        kind: "failed",
+        error: "The server did not accept the user or password (401).",
+      });
+      const item = (await get("/item/storage")) as { state: { history: { instance: string }[] } };
+      expect(item.state.history.every((h) => h.instance === "cellar")).toBe(true);
+      expect(JSON.stringify(item.state)).not.toContain("nothing.txt");
+      expect(await get("/item/storage/usage?days=7")).toMatchObject({ calls: 2, failures: 1 });
+    });
+
     it("asks before it reads where the rights say so", async () => {
       const [grant] = await gateway.oauth.connections(session(), { all: true });
       await gateway.rights.setGrant(session(), {
