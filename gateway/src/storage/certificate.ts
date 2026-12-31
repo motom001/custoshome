@@ -14,13 +14,19 @@ const plain = (fingerprint: string) =>
     .replace(/[^0-9a-f]/giu, "")
     .toUpperCase();
 
+/** A fingerprint for people: in groups, so that it wraps on a narrow page. Pasted back, the spaces do not count. */
+export const readable = (fingerprint: string) =>
+  plain(fingerprint)
+    .replace(/(..)(?=.)/gu, "$1:")
+    .replace(/((?:..:){7}..):/gu, "$1 ");
+
 const servername = (host: string) => (isIP(host) ? {} : { servername: host });
 
 /** The options that take only the certificate `cert`, whose fingerprint the admin named. */
 export function pinnedTo(cert: PeerCertificate, target: Target): ConnectionOptions {
   if (plain(cert.fingerprint256) !== plain(target.fingerprint))
     throw new StorageError(
-      `The server shows another certificate than the one in the settings. It shows ${cert.fingerprint256}. ` +
+      `The server shows another certificate than the one in the settings. It shows ${readable(cert.fingerprint256)}. ` +
         "Only an admin should enter it, after comparing it with the server.",
     );
   const base64 = cert.raw.toString("base64").replace(/.{1,64}/gu, "$&\n");
@@ -68,5 +74,5 @@ export const isUntrusted = (error: unknown) =>
 export const untrusted = (cert: PeerCertificate) =>
   new StorageError(
     "No public authority vouches for the certificate of the server, or it is for another name. If it is yours, " +
-      `compare its fingerprint and enter it in the settings (admin): ${cert.fingerprint256}`,
+      `compare its fingerprint and enter it in the settings (admin): ${readable(cert.fingerprint256)}`,
   );
