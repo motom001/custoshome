@@ -1,6 +1,6 @@
 import type { ApprovalRequest, Store } from "@basis-app/server";
 import { short } from "./origin.ts";
-import type { RunsOfRelease } from "./release-runs.ts";
+import type { ReleaseRun, RunsOfRelease } from "./release-runs.ts";
 import { PROPOSE_TOOL, type Waiting, markOf } from "./same-kind.ts";
 
 /**
@@ -45,15 +45,19 @@ export interface PastRequest extends Pick<
   plan?: string;
   /** What ran through the plan or the release. */
   runs?: RunsOfRelease;
+  /** How the one call went that the yes was about; missing while the assistant has not come back for it. */
+  own?: ReleaseRun;
   /** The plan or the release still goes on. */
   open?: true;
 }
 
-type Stored = Omit<PastRequest, "outcome" | "runs" | "open"> & {
+type Stored = Omit<PastRequest, "outcome" | "runs" | "own" | "open"> & {
   /** The connection of the assistant: never sent to the page. */
   connection: string;
   /** The tool with what it acts on, to find the same action again. */
   action: string;
+  /** Finds the request again when its call runs. */
+  call?: string;
   outcome?: "allowed" | "denied";
 };
 
@@ -98,6 +102,7 @@ export class RequestHistory {
       until,
       connection: markOf(asked)?.connection ?? "",
       action: actionIn(shown),
+      call: markOf(asked)?.call ?? "",
       ...(chat ? { chat } : {}),
       ...(shown.purpose ? { purpose: shown.purpose } : {}),
       ...(shown.table ? { table: shown.table } : {}),
@@ -161,8 +166,14 @@ export class RequestHistory {
 
   async list(accountId: string): Promise<PastRequest[]> {
     return (await this.over(accountId)).map(
-      ({ connection: _connection, action: _action, ...rest }) => rest,
+      ({ connection: _connection, action: _action, call: _call, ...rest }) => rest,
     );
+  }
+
+  /** The newest request for this very call. */
+  async idOf(accountId: string, call: string): Promise<string | null> {
+    const mine = (await this.stored(accountId)).filter((s) => s.call === call);
+    return mine.sort((a, b) => b.askedAt - a.askedAt)[0]?.id ?? null;
   }
 
   /** The connection an answered request came from. */
