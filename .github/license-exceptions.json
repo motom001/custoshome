@@ -1,0 +1,17 @@
+[
+  {
+    "package": "ssh2@1.17.0",
+    "license": "",
+    "reason": "Only the field is missing: the LICENSE file of the package is MIT, read on 2026-12-31"
+  },
+  {
+    "package": "cpu-features@0.0.10",
+    "license": "",
+    "reason": "Only the field is missing: the LICENSE file of the package is MIT, read on 2026-12-31. Optional native helper of ssh2, not built in the image"
+  },
+  {
+    "package": "buildcheck@0.0.7",
+    "license": "",
+    "reason": "Only the field is missing: the LICENSE file of the package is MIT, read on 2026-12-31. Build helper of cpu-features"
+  }
+]

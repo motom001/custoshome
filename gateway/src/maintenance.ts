@@ -10,7 +10,7 @@ import {
   sessionOf,
 } from "@basis-app/server";
 import { NAME, VERSION } from "./version.ts";
-import { UPLOAD_BASE } from "./uploads.ts";
+import { DOWNLOAD_BASE, UPLOAD_BASE } from "./uploads.ts";
 
 /**
  * Maintenance mode of basis-app for CustosHome (#174): while it is on, no AI assistant and no API key gets through, and
@@ -30,7 +30,7 @@ export function createMaintenance(options: {
     clock,
     appName: NAME,
     version: VERSION,
-    apiPrefixes: ["/mcp", "/rest", UPLOAD_BASE],
+    apiPrefixes: ["/mcp", "/rest", UPLOAD_BASE, DOWNLOAD_BASE],
     log: {
       record: async ({ action, actor, details }) => {
         await log.record({

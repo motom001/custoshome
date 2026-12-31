@@ -60,6 +60,7 @@ import {
 import type { Safekeeping } from "./backup.ts";
 import type { Discovery } from "./discovery.ts";
 import { UploadRefused } from "./uploads.ts";
+import type { FileStorages } from "./file-storage.ts";
 import type { Upstreams } from "./upstream.ts";
 import { COMMIT, IMAGE, NAME, VERSION } from "./version.ts";
 
@@ -82,6 +83,7 @@ export function workbenchRoutes(options: {
     discovery?: Discovery;
     /** Pass-through packages: "Test connection" connects to their MCP server, they have no code to call. */
     upstreams?: Pick<Upstreams, "check">;
+    fileStorages?: Pick<FileStorages, "check">;
     /** The system accounts the packages run under, shown in the users area. */
     serviceAccounts?: ServiceAccounts;
   };
@@ -126,7 +128,7 @@ export function workbenchRoutes(options: {
   };
 
   const runner = options.packages.runner;
-  const upstreams = options.packages.upstreams;
+  const { upstreams, fileStorages } = options.packages;
   const packages = createPackagesServer({
     manager: options.packages.manager,
     catalogues: options.packages.catalogues,
@@ -139,7 +141,9 @@ export function workbenchRoutes(options: {
       switchOn: (...a) => runner.switchOn(...a),
       // A pass-through package (DomusVox, Home Assistant …) is tested at its MCP server, not by its code.
       checkConnection: async (id, instance) =>
-        (await upstreams?.check(id)) ?? runner.checkConnection(id, instance),
+        (await upstreams?.check(id)) ??
+        (await fileStorages?.check(id, instance)) ??
+        runner.checkConnection(id, instance),
     },
     store: options.packages.store,
     actor: async (request) => {
