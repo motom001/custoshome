@@ -16,6 +16,7 @@
  *   - the page "Approvals" (#149) is missing in the Workbench or on its own,
  *   - on a phone, a waiting plan does not fit the screen (#172), something on it sticks out or overlaps, or "all of this kind" does not reach the server (#158),
  *   - a release (#164) does not list what ran through it,
+ *   - on "Approvals" (#194) a filter hides what waits or lists the wrong ones, or the list jumps when one is chosen,
  *   - a request that waits for a file (#162) can be allowed without it,
  *   - a request whose changed lines (#192) are lost can be allowed,
  *   - an open page does not say that CustosHome is away, or that a newer version runs after it is back,
@@ -38,6 +39,8 @@ const EMAIL = "admin@example.org";
 const PASSWORD = "Lange-Passphrase-nur-zum-Testen-2026";
 const OUT = new URL("./out/", import.meta.url).pathname;
 const SCHEMES = ["light", "dark"] as const;
+/** The filters of "Approvals", in their order. */
+const FILTERS = ["all", "open", "runs", "allowed", "denied", "failed", "expired"];
 
 const problems: string[] = [];
 const data = mkdtempSync(join(tmpdir(), "custoshome-look-"));
@@ -292,10 +295,39 @@ async function approvalsOnPhone(from: Page) {
       system: { en: "Homey", de: "Homey" },
     },
   ];
+  const kindRuns = {
+    count: 3,
+    failed: 1,
+    latest: (dark
+      ? ["Wintergarten", "Waschküche", "Hobbyraum"]
+      : ["Conservatory", "Laundry", "Hobby room"]
+    ).map((room, i) => ({
+      id: `run${String(i)}`,
+      at: now - i * 60_000,
+      title: entries,
+      choices: ["create", "area"],
+      input: `items: [{"name":"${room}"}]`,
+      answer:
+        i === 1
+          ? dark
+            ? "Diesen Bereich gibt es schon."
+            : "This area exists already."
+          : dark
+            ? `Bereich „${room}“ angelegt.`
+            : `Created the area “${room}”.`,
+      failed: i === 1,
+    })),
+  };
   let locks: { id: string; app: string; since: number }[] = [];
   const card = (id: string) => page.locator(`[id="${id}"].ch-ap__card`);
-  /** Turns the pages to a request. */
+  /** Turns the pages to a request; where the list stands beside it, picks it there. */
   const turnTo = async (id: string) => {
+    const line = page.locator(`.ch-ap-list a[href$="/approvals/${id}"]`);
+    if (await line.isVisible()) {
+      await line.click();
+      await card(id).waitFor({ timeout: 5000 });
+      return;
+    }
     const [before, next] = [0, 1].map((i) => page.locator(".ch-ap__arrow").nth(i));
     while (await before!.isEnabled()) await before!.click();
     while (!(await card(id).count()) && (await next!.isEnabled())) await next!.click();
@@ -476,29 +508,7 @@ async function approvalsOnPhone(from: Page) {
             since: now,
             until: now + 12 * 60_000,
             sameKind: { title: entries, choices: ["create", "area"] },
-            runs: {
-              count: 3,
-              failed: 1,
-              latest: (dark
-                ? ["Wintergarten", "Waschküche", "Hobbyraum"]
-                : ["Conservatory", "Laundry", "Hobby room"]
-              ).map((room, i) => ({
-                id: `run${String(i)}`,
-                at: now - i * 60_000,
-                title: entries,
-                choices: ["create", "area"],
-                input: `items: [{"name":"${room}"}]`,
-                answer:
-                  i === 1
-                    ? dark
-                      ? "Diesen Bereich gibt es schon."
-                      : "This area exists already."
-                    : dark
-                      ? `Bereich „${room}“ angelegt.`
-                      : `Created the area “${room}”.`,
-                failed: i === 1,
-              })),
-            },
+            runs: kindRuns,
           },
           {
             id: "r2",
@@ -603,8 +613,22 @@ async function approvalsOnPhone(from: Page) {
             deletes: false,
             preview: dark ? "Legt den Bereich „Diele“ an." : "Creates the area “Entrance”.",
             device: iPhone,
-            how: { minutes: 15, kind: true },
-            runs: { count: 0, failed: 0, latest: [] },
+            how: { minutes: 15, kind: true, release: "kind_1" },
+            open: true,
+            own: ran(70, "C", dark ? "Diele" : "Entrance", {
+              answer: dark ? "Bereich „Diele“ angelegt." : "Created the area “Entrance”.",
+            }),
+            runs: kindRuns,
+          }),
+          past("d5", 200, {
+            preview: dark ? "Löscht den Bereich „Keller“." : "Deletes the area “Cellar”.",
+            device: windows,
+            own: ran(170, "D", dark ? "Keller" : "Cellar", {
+              answer: dark
+                ? "Diesen Bereich gibt es nicht mehr."
+                : "This area does not exist any more.",
+              failed: true,
+            }),
           }),
           past("d4", 60 * 26, {
             tool: "docker.containers.restart",
@@ -620,14 +644,31 @@ async function approvalsOnPhone(from: Page) {
     }),
   );
   const theme = dark ? "dark" : "light";
-  // Several wait: the list by chat comes first, then one request after the other (#173).
+  // Several wait: the list comes first, with the open ones on top; then one request after the other (#173, #194).
   await page.goto(`${BASE}/approvals`);
-  await page.waitForSelector(".ch-ap__item", { timeout: 15_000 });
+  await page.waitForSelector(".ch-ap-list__open a", { timeout: 15_000 });
   await check(page, "approvals-list", { appBar: true });
-  await page.locator(".ch-ap [role=tab]").nth(1).click();
-  await page.waitForSelector(".ch-ap__item--done", { timeout: 5000 });
+  const open = await page.locator(".ch-ap-list__open a").count();
+  const lines = page.locator(".ch-ap-list [href*='/approvals/']");
+  for (const [filter, ids] of [
+    ["allowed", ["d1"]],
+    ["denied", ["d2"]],
+    ["failed", ["d5", "d3"]],
+    ["expired", ["d4"]],
+  ] as const) {
+    await page.locator(".ch-ap-list .ba-pk-chip").nth(FILTERS.indexOf(filter)).click();
+    const shown = (await lines.evaluateAll((all) =>
+      all.map((a) => (a as HTMLAnchorElement).pathname.split("/").at(-1)),
+    )) as string[];
+    if (shown.slice(open).sort().join() !== [...ids].sort().join())
+      problems.push(`approvals: the filter "${filter}" lists ${shown.slice(open).join()} (#194)`);
+    if ((await page.locator(".ch-ap-list__open a").count()) !== open)
+      problems.push("approvals: a filter hides what waits (#194)");
+  }
+  await page.locator(".ch-ap-list__day").first().scrollIntoViewIfNeeded();
   await check(page, "approvals-done", { appBar: true });
-  await page.locator(".ch-ap__item--done").first().click();
+  await page.locator(".ch-ap-list .ba-pk-chip").first().click();
+  await page.locator('.ch-ap-list a[href$="/approvals/d1"]').click();
   await page.waitForSelector(".ch-ap__did", { timeout: 5000 });
   await check(page, "approvals-done-plan", { appBar: true });
   // The notification of a request that was answered elsewhere leads to it.
@@ -639,10 +680,6 @@ async function approvalsOnPhone(from: Page) {
   await page.goto(`${BASE}/approvals#plan`);
   await page.reload();
   await page.waitForSelector(".ch-ap__card", { timeout: 15_000 });
-  await page.waitForSelector(".ch-ap__rows", { timeout: 15_000 });
-  await page.locator(".ch-ap__runs .ba-disclosure").click();
-  if ((await page.locator(".ch-ap__runs li:visible").count()) !== 3)
-    problems.push("approvals: a release does not list what ran through it (#164)");
   for (const [id, width] of ["plan", "a", "departs", "b", "file0", "lines"].flatMap((id) =>
     [375, 320].map((width) => [id, width] as const),
   )) {
@@ -708,25 +745,46 @@ async function approvalsOnPhone(from: Page) {
   });
   await look("a", "one");
   await look("departs", "departs");
-  await page.locator(".ch-alone").evaluate((el) => {
-    el.scrollTop = el.scrollHeight;
-  });
-  await page.screenshot({ path: join(OUT, `approvals-phone-end-${dark ? "dark" : "light"}.png`) });
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(`${BASE}/workbench/approvals`);
   await page.waitForSelector(".ch-ap__card", { timeout: 15_000 });
   await check(page, "approvals-waiting", { appBar: true });
   await page.setViewportSize({ width: 1500, height: 900 });
   await page.screenshot({ path: join(OUT, `approvals-wide-${theme}.png`) });
-  await page.locator(".ch-ap [role=tab]").nth(1).click();
+  // Nothing jumps from one that waits to one that is done (#194).
+  const placeOfList = () =>
+    page.locator(".ch-ap-list").evaluate((el) => {
+      const { left, top, width } = el.getBoundingClientRect();
+      let scrolled = 0;
+      for (let up = el.parentElement; up; up = up.parentElement) scrolled += up.scrollTop;
+      return [left, top + scrolled, width].map(Math.round);
+    });
+  const before = await placeOfList();
+  await page.locator('.ch-ap-list a[href$="/approvals/d1"]').click();
   await page.waitForSelector(".ch-ap__did", { timeout: 5000 });
   await page.screenshot({ path: join(OUT, `approvals-wide-done-${theme}.png`) });
-  await page.locator(".ch-ap [role=tab]").first().click();
+  const after = await placeOfList();
+  if (before.join() !== after.join())
+    problems.push(`approvals: the list jumps from ${before.join()} to ${after.join()} (#194)`);
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.locator(".ch-ap__runs .ba-disclosure").click();
-  await page
-    .locator(".ch-ap > section:has(.ch-ap__runs)")
-    .screenshot({ path: join(OUT, `approvals-runs-${dark ? "dark" : "light"}.png`) });
+  await page.locator('.ch-ap-list a[href$="/approvals/d3"]').click();
+  await page.waitForSelector(".ch-ap__ran", { timeout: 5000 });
+  if ((await page.locator(".ch-ap__did").last().locator("li").count()) !== 3)
+    problems.push("approvals: a release does not list what ran through it (#164)");
+  await page.screenshot({ path: join(OUT, `approvals-runs-${theme}.png`) });
+  // The devices that are told stand in "My account" (#194).
+  for (const [width, name] of [
+    [1280, "notifications"],
+    [375, "notifications-phone"],
+  ] as const) {
+    await page.setViewportSize({ width, height: 812 });
+    await page.goto(`${BASE}/account/notifications`);
+    await page.waitForSelector(".ch-push .ch-ap__rows li:nth-child(2)", { timeout: 15_000 });
+    await check(page, name, { appBar: true });
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`${BASE}/workbench/approvals`);
+  await page.waitForSelector(".ch-ap__card", { timeout: 15_000 });
   // A file dropped anywhere on the card goes to the server.
   const sent: string[] = [];
   await page.route("**/api/approvals/*/file?*", (route) => {
@@ -783,7 +841,9 @@ async function approvalsOnPhone(from: Page) {
   await check(page, "approvals-stop-all", { appBar: true });
   await page.locator(".ch-ap__answers--main .ba-button").first().click();
   await page.locator(".ch-ap__option--warn").click();
-  await page.waitForSelector(".ch-ap__stopped", { timeout: 5000 });
+  await page.waitForSelector(".ch-ap__said", { timeout: 5000 });
+  await page.goto(`${BASE}/approvals`);
+  await page.waitForSelector(".ch-ap__stopped", { timeout: 15_000 });
   await check(page, "approvals-locked", { appBar: true });
   if (!asked.some((url) => url.endsWith("/a/lock")))
     problems.push("approvals: locking the access did not reach the server");

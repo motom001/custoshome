@@ -79,6 +79,7 @@ export const AREAS = [
   {
     path: "approvals",
     group: "accounts",
+    middle: true,
     counter: "approvals",
     onTheGo: 1,
     help: "approvals/",

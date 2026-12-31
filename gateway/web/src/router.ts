@@ -6,9 +6,9 @@ import { useSyncExternalStore } from "react";
 import { ACCOUNT_BASE, APPROVALS_BASE, WORKBENCH_BASE } from "../../src/areas.ts";
 
 const listeners = new Set<() => void>();
-let where = { pathname: location.pathname, search: location.search };
+let where = { pathname: location.pathname, search: location.search, hash: location.hash };
 const tell = () => {
-  where = { pathname: location.pathname, search: location.search };
+  where = { pathname: location.pathname, search: location.search, hash: location.hash };
   for (const listener of listeners) listener();
 };
 
@@ -41,7 +41,7 @@ export function startRouter() {
     const under = (base: string) => url.pathname === base || url.pathname.startsWith(`${base}/`);
     const inside =
       under(WORKBENCH_BASE) ||
-      url.pathname === APPROVALS_BASE ||
+      under(APPROVALS_BASE) ||
       (under(ACCOUNT_BASE) && !under(`${ACCOUNT_BASE}/second-factor`));
     if (url.origin !== location.origin || !inside) return;
     event.preventDefault();

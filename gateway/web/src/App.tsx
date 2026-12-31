@@ -4,7 +4,7 @@
  * (connections in the columns, systems with their groups and tools in the rows), and the users with the system
  * accounts of the packages (#85).
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   APP_BAR_TEXTS_DE,
   APP_BAR_TEXTS_EN,
@@ -48,6 +48,7 @@ import {
   UsersLead,
   VersionsPage,
   WebAccessSetting,
+  WorkArea,
   Workbench,
   createAreaList,
   createTexts,
@@ -77,9 +78,12 @@ import {
   OVERVIEW_COUNT,
   WORKBENCH_BASE,
 } from "../../src/areas.ts";
-import { ApprovalsPage } from "./ApprovalsPage.tsx";
+import { ApprovalList } from "./ApprovalList.tsx";
+import { ApprovalPage } from "./ApprovalPage.tsx";
 import { Backup } from "./Backup.tsx";
 import { EncryptionPage } from "./EncryptionPage.tsx";
+import { Notifications } from "./Notifications.tsx";
+import { useApprovals } from "./useApprovals.ts";
 import { FoundSection, SetupBar, useFound, useSetup } from "./Found.tsx";
 import { go, useWhere } from "./router.ts";
 import { useWaitingApprovals } from "./waiting.ts";
@@ -110,6 +114,8 @@ const TEXTS = {
       "A short name, e.g. “Before the update”. It is shown in the list, when restoring and in the log.",
     "workbench.backup.restore.done":
       "The backup {name} has been restored. CustosHome is starting again; reload the page in a moment. Sign in again if you are asked to, with the password from the time of the backup.",
+    "workbench.approvals.push.lead":
+      "You get a notification as soon as something waits for you, also while CustosHome is closed. It names the assistant, the system and the action.",
     "custoshome.encryption.open": "Open Encryption",
     "custoshome.encryption.notice.code-used":
       "The emergency code of your emergency sheet was used and no longer works. Download a new sheet.",
@@ -141,6 +147,8 @@ const TEXTS = {
       "Ein kurzer Name, z. B. „Vor dem Update“. Er steht in der Liste, beim Wiederherstellen und im Protokoll.",
     "workbench.backup.restore.done":
       "Die Sicherung {name} ist wiederhergestellt. CustosHome startet gerade neu; lade die Seite gleich neu. Melde dich neu an, wenn du gefragt wirst, mit dem Passwort aus der Zeit der Sicherung.",
+    "workbench.approvals.push.lead":
+      "Du bekommst eine Mitteilung, sobald etwas auf dich wartet, auch wenn CustosHome zu ist. Darin stehen der Assistent, das System und die Aktion.",
     "custoshome.encryption.open": "Verschlüsselung öffnen",
     "custoshome.encryption.notice.code-used":
       "Der Notfallcode deines Notfallblatts wurde benutzt und gilt nicht mehr. Lade ein neues Notfallblatt herunter.",
@@ -160,6 +168,13 @@ function accountAt(pathname: string): { group?: string; item?: string } | null {
 }
 const accountHref = (group: string, item?: string) =>
   `${ACCOUNT_BASE}/${group}${item ? `/${item}` : ""}`;
+
+/** `/approvals/<id>`: the page for people without the Workbench, and the one notifications lead to. */
+function approvalAt(pathname: string): { entry?: string } | null {
+  if (pathname !== APPROVALS_BASE && !pathname.startsWith(`${APPROVALS_BASE}/`)) return null;
+  const entry = pathname.slice(APPROVALS_BASE.length + 1);
+  return entry ? { entry: decodeURIComponent(entry) } : {};
+}
 
 /** Rows of the rights that are CustosHome itself, not a package to open. */
 const OWN_ROWS: ReadonlySet<string> = new Set(["custoshome", "home"]);
@@ -254,6 +269,30 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
   const href = (to: string, entry?: string) => areas.href(to, entry);
   const me = useMe();
   const account = accountAt(where.pathname);
+  const alone = approvalAt(where.pathname);
+  const inWorkbench = alone === null;
+  const approvalHref = useCallback(
+    (entry?: string) =>
+      inWorkbench
+        ? areas.href("approvals", entry)
+        : `${APPROVALS_BASE}${entry ? `/${encodeURIComponent(entry)}` : ""}`,
+    [inWorkbench],
+  );
+  const openApproval = useCallback(
+    (id: string) => {
+      go(approvalHref(id), true);
+    },
+    [approvalHref],
+  );
+  const onApprovals = alone !== null || (account === null && area === "approvals");
+  const approvals = useApprovals({
+    texts,
+    visible: onApprovals,
+    narrow,
+    entry: alone ? alone.entry : onApprovals ? location.id : undefined,
+    hash: where.hash.slice(1),
+    open: openApproval,
+  });
   const usersClient = useMemo(() => usersApi(), []);
   const users = useUsers(usersClient);
   const myRow = users.list?.find((u) => u.id === me?.id);
@@ -265,14 +304,14 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
     document.documentElement.lang = language;
     const name = account
       ? t("workbench.account.title")
-      : where.pathname === APPROVALS_BASE
+      : alone
         ? t("workbench.area.approvals.name")
         : areas.get(area)
           ? t(`workbench.area.${area}.name`)
           : t("workbench.name");
     // Like a mail program: what waits for a yes stands first, so that it shows in a narrow tab too.
     document.title = `${waiting ? `(${waiting}) ` : ""}${name} · ${t("custoshome.name")}`;
-  }, [account, area, language, t, waiting, where.pathname]);
+  }, [account, alone, area, language, t, waiting, where.pathname]);
 
   const content = (current: string, entry: string | undefined): AreaContent | null => {
     const cur = entry === undefined ? {} : { current: entry };
@@ -437,7 +476,27 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
           ),
         };
       case "approvals":
-        return { page: <ApprovalsPage texts={texts} narrow={narrow} /> };
+        // Like Calls (#194): what waits, runs and is done in the middle, one request beside it.
+        return {
+          list: (
+            <ApprovalList
+              view={approvals}
+              texts={texts}
+              {...cur}
+              hrefOf={approvalHref}
+              notificationsHref={accountHref("notifications")}
+            />
+          ),
+          page: (
+            <ApprovalPage
+              view={approvals}
+              texts={texts}
+              {...(entry === undefined ? {} : { entry })}
+              narrow={narrow}
+              open={openApproval}
+            />
+          ),
+        };
       case "api-keys":
         return {
           list: (
@@ -555,10 +614,34 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
         />
       )}
       <main className="ch-main">
-        {where.pathname === APPROVALS_BASE ? (
-          <div className="ch-alone">
-            <ApprovalsPage texts={texts} narrow={narrow} over={t("custoshome.name")} />
-          </div>
+        {alone ? (
+          <WorkArea
+            name={t("workbench.area.approvals.name")}
+            texts={texts}
+            home={APPROVALS_BASE}
+            open={alone.entry}
+            place="approvals"
+            storagePrefix="custoshome:"
+            list={
+              <ApprovalList
+                view={approvals}
+                texts={texts}
+                {...(alone.entry === undefined ? {} : { current: alone.entry })}
+                hrefOf={approvalHref}
+                notificationsHref={accountHref("notifications")}
+              />
+            }
+            page={
+              <ApprovalPage
+                view={approvals}
+                texts={texts}
+                {...alone}
+                narrow={narrow}
+                over={t("custoshome.name")}
+                open={openApproval}
+              />
+            }
+          />
         ) : account ? (
           <MyAccount
             texts={texts}
@@ -571,6 +654,14 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
             back={{ href: WORKBENCH_BASE, label: t("custoshome.back") }}
             hide={NOT_SERVED}
             apiDocs={`${WORKBENCH_BASE}/tools`}
+            sections={[
+              {
+                id: "notifications",
+                title: t("workbench.approvals.push"),
+                icon: "activity",
+                content: <Notifications texts={texts} />,
+              },
+            ]}
             storagePrefix="custoshome:"
           />
         ) : (

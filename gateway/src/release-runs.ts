@@ -6,7 +6,7 @@ import type { Kind } from "./same-kind.ts";
 /**
  * What ran without asking through a release for minutes (#164), so that the person sees how often and what. It lives in
  * the short-lived state of the store and stays some days, for the list of answered requests (#173); the log of calls
- * stays as it is. What ran in a plan is noted the same way.
+ * stays as it is. What ran in a plan is noted the same way, and so is the one call a yes was about.
  */
 
 const RUN = "release.run";
@@ -70,6 +70,12 @@ const inputText = (args: Record<string, unknown>, kind: Kind | null) =>
     TEXT_MAX,
   ) ?? "";
 
+const summed = (all: ReleaseRun[]): RunsOfRelease => ({
+  count: all.length,
+  failed: all.filter((r) => r.failed).length,
+  latest: all.sort((a, b) => b.at - a.at).slice(0, RUNS_SHOWN),
+});
+
 export class ReleaseRuns {
   private readonly store: Store;
   private readonly clock: () => number;
@@ -89,6 +95,12 @@ export class ReleaseRuns {
   through(release: Covering | null): void {
     const call = this.call.getStore();
     if (call && release) call.by = release;
+  }
+
+  /** The person allowed exactly this call: it is noted under its request. */
+  byItself(request: string): void {
+    const call = this.call.getStore();
+    if (call) call.by ??= { id: request, until: 0 };
   }
 
   /** Runs the tool, and notes it when a release let it through. */
@@ -139,14 +151,23 @@ export class ReleaseRuns {
   }
 
   async of(accountId: string, releaseId: string): Promise<RunsOfRelease> {
-    const all = (await this.store.short.list(RUN, `${accountId}:${releaseId}:`)).map(
-      (e) => e.value as ReleaseRun,
+    return summed(
+      (await this.store.short.list(RUN, `${accountId}:${releaseId}:`)).map(
+        (e) => e.value as ReleaseRun,
+      ),
     );
-    return {
-      count: all.length,
-      failed: all.filter((r) => r.failed).length,
-      latest: all.sort((a, b) => b.at - a.at).slice(0, RUNS_SHOWN),
-    };
+  }
+
+  /** What ran, by the plan, the release or the request that let it through. */
+  async all(accountId: string): Promise<(id: string) => RunsOfRelease> {
+    const by = new Map<string, ReleaseRun[]>();
+    for (const { key, value } of await this.store.short.list(RUN, `${accountId}:`)) {
+      const id = key.slice(accountId.length + 1, key.lastIndexOf(":"));
+      const runs = by.get(id) ?? [];
+      runs.push(value as ReleaseRun);
+      by.set(id, runs);
+    }
+    return (id) => summed(by.get(id) ?? []);
   }
 
   async allowAlong(accountId: string, call: string): Promise<void> {
