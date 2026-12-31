@@ -475,7 +475,7 @@ export function workbenchRoutes(options: {
       options.account !== undefined &&
       inside(ACCOUNT_BASE) &&
       !inside(`${ACCOUNT_BASE}/second-factor`);
-    const alone = account || path === APPROVALS_BASE;
+    const alone = account || inside(APPROVALS_BASE);
     if (!inside(WORKBENCH_BASE) && !alone) return null;
     // The built files under /workbench/assets/ hold no data; every page needs a session.
     const rest = alone ? "" : path.slice(WORKBENCH_BASE.length);
