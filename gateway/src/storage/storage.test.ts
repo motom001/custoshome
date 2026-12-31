@@ -13,7 +13,8 @@ import ssh2 from "ssh2";
 import { afterEach, describe, expect, it } from "vitest";
 import { FileStorages, checkFileStorage } from "../file-storage.ts";
 import { type Fake, fakeFtp, fakeSftp, fakeWebdav } from "./fake-servers.test-support.ts";
-import { fakeNfs } from "./fake-shares.test-support.ts";
+import { fakeNfs, fakeSmb } from "./fake-shares.test-support.ts";
+import { cmac, md4, ntowf, rc4 } from "./ntlm.ts";
 import { openDrive } from "./open.ts";
 import { partsOf, plainKey, targetOf } from "./target.ts";
 import { type Drive, reasonOf } from "./types.ts";
@@ -73,7 +74,8 @@ describe("settings of a file storage", () => {
       { protocol: "ftp", server: "nas", user: "sam\r\nDELE x" },
       { protocol: "ftp", server: "nas", fingerprint: "AA:BB" },
       { protocol: "gopher", server: "nas" },
-      { protocol: "nfs", server: "nas" },
+      { protocol: "smb", server: "nas" },
+      { protocol: "smb", server: "nas", share: "files/in" },
       { protocol: "nfs", server: "nas", share: "/volume1/../etc" },
       { protocol: "nfs", server: "nas", share: "/volume1", uid: "sam" },
     ])
@@ -81,6 +83,11 @@ describe("settings of a file storage", () => {
   });
 
   it("reads shares, and keeps to the protocols of the package", () => {
+    expect(targetOf({ server: "nas", share: "\\\\nas\\Documents" }, ["smb"])).toMatchObject({
+      protocol: "smb",
+      port: 445,
+      share: "Documents",
+    });
     expect(targetOf({ server: "nas", share: "/volume1/docs/", gid: 100 }, ["nfs"])).toMatchObject({
       protocol: "nfs",
       share: "/volume1/docs",
@@ -131,7 +138,7 @@ it("reads lists of a WebDAV server whatever its prefixes are", () => {
   expect(() => readMultistatus("<html><p>Hello</html>")).toThrow("no WebDAV address");
 });
 
-describe.each(["sftp", "ftp", "webdav", "nfs"])("files over %s", (protocol) => {
+describe.each(["sftp", "ftp", "webdav", "smb", "nfs"])("files over %s", (protocol) => {
   let fake: Fake | undefined;
   let drive: Drive | undefined;
   afterEach(async () => {
@@ -142,7 +149,7 @@ describe.each(["sftp", "ftp", "webdav", "nfs"])("files over %s", (protocol) => {
     const target = targetOf({
       protocol,
       server: protocol === "webdav" ? `http://${fake!.at}/dav` : fake!.at,
-      ...(protocol === "nfs" ? { share: "files" } : {}),
+      ...(protocol === "smb" || protocol === "nfs" ? { share: "files" } : {}),
       folder: "home",
       user: "sam",
       password: "demo-pass",
@@ -156,6 +163,7 @@ describe.each(["sftp", "ftp", "webdav", "nfs"])("files over %s", (protocol) => {
       sftp: () => fakeSftp(hostKey()),
       ftp: fakeFtp,
       webdav: fakeWebdav,
+      smb: () => fakeSmb(),
       nfs: fakeNfs,
     }[protocol]!();
     mkdirSync(join(fake.dir, "home"));
@@ -265,25 +273,77 @@ describe("an SFTP server", () => {
   });
 });
 
-it("takes the protocol from the package, and says after the test what is not encrypted", async () => {
-  const fake = await fakeFtp();
-  const storages = new FileStorages({
-    manager: {
-      contents: async () => ({ fileStorage: { protocols: ["ftp"] } }),
-      settingValues: async () => ({
+it("has the old cryptography of Windows right", () => {
+  const hex = (b: Buffer) => b.toString("hex");
+  // RFC 1320, MS-NLMP 4.2.4.1.1, RFC 4493.
+  expect(hex(md4(Buffer.from("abc")))).toBe("a448017aaf21d8525fc10ae87aa6729d");
+  expect(hex(md4(Buffer.alloc(80, "1234567890")))).toBe("e33b4ddc9c38f2199c3e7b164fcc0536");
+  expect(hex(ntowf("Domain\\User", "Password"))).toBe("0c868a403bfd7a93a3001ef22ef02e3f");
+  expect(hex(rc4(Buffer.from("Key"), Buffer.from("Plaintext")))).toBe("bbf316e8d940af0ad3");
+  const key = Buffer.from("2b7e151628aed2a6abf7158809cf4f3c", "hex");
+  const text = Buffer.from(
+    "6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e5130c81c46a35ce411",
+    "hex",
+  );
+  expect(hex(cmac(key, text.subarray(0, 0)))).toBe("bb1d6929e95937287fa37d129b756746");
+  expect(hex(cmac(key, text.subarray(0, 16)))).toBe("070a16b46b4d4144f79bdd9dd04a287c");
+  expect(hex(cmac(key, text))).toBe("dfa66747de9ae63030ca32611497c827");
+});
+
+describe("a Windows share", () => {
+  let fake: Fake;
+  afterEach(() => fake.stop());
+  const sign = (values: Record<string, unknown> = {}) =>
+    openDrive(
+      targetOf({
+        protocol: "smb",
         server: fake.at,
-        folder: "/",
+        share: "files",
         user: "sam",
         password: "demo-pass",
-      }),
-    },
-    settings: { get: async () => null, set: async () => {} },
-  } as unknown as ConstructorParameters<typeof FileStorages>[0]);
-  expect(await storages.check("ftp")).toMatchObject({
-    ok: true,
-    answer: expect.stringMatching(/^0 entries.*Not encrypted/u),
+        ...values,
+      })!,
+      { key: null, saw: async () => {} },
+    );
+
+  it("lets nobody in as a guest and takes no answer that was changed", async () => {
+    fake = await fakeSmb({ guest: true });
+    expect(await why(sign({ user: "nobody" }))).toContain("only as a guest");
+    await fake.stop();
+    fake = await fakeSmb({ tampers: true });
+    expect(await why(sign())).toContain("is not signed");
   });
-  await fake.stop();
+
+  it("is what a package for SMB alone reaches, and the test says what is not encrypted", async () => {
+    fake = await fakeSmb();
+    const storages = new FileStorages({
+      manager: {
+        contents: async () => ({ fileStorage: { protocols: ["smb"] } }),
+        settingValues: async () => ({
+          server: fake.at,
+          share: "files",
+          folder: "/",
+          user: "sam",
+          password: "demo-pass",
+        }),
+      },
+      settings: { get: async () => null, set: async () => {} },
+    } as unknown as ConstructorParameters<typeof FileStorages>[0]);
+    expect(await storages.check("smb")).toMatchObject({
+      ok: true,
+      answer: expect.stringMatching(/^0 entries.*Signed but not encrypted/u),
+    });
+  });
+
+  it("refuses names that mean something else to Windows", async () => {
+    fake = await fakeSmb();
+    expect(await why(sign({ share: "nope" }))).toContain("no share of this name");
+    const drive = await sign();
+    writeFileSync(join(fake.dir, "a.txt"), "x");
+    for (const path of ["/a.txt:hidden", "/*", "/a?"])
+      expect(await why(drive.stat(path))).toContain("must not have");
+    drive.close();
+  });
 });
 
 it("follows no link over NFS", async () => {

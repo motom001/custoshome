@@ -6,6 +6,7 @@ const PORTS: Record<Protocol, number> = {
   ftps_implicit: 990,
   ftp: 21,
   webdav: 443,
+  smb: 445,
   nfs: 2049,
 };
 
@@ -39,11 +40,21 @@ export function plainKey(pasted: string): string {
   return [`-----BEGIN ${m[1]}-----`, ...body, `-----END ${m[1]}-----`, ""].join("\n");
 }
 
-/** The shared folder of an NFS server. */
+const MISSING = {
+  smb: "The name of the share is missing.",
+  nfs: "The shared folder is missing.",
+};
+
+/** The share of SMB (a name) or NFS (a folder of the server). */
 function shareOf(protocol: Protocol, value: string): string {
-  if (protocol !== "nfs") return "";
-  if (!value) throw new StorageError("The shared folder is missing.");
-  return `/${partsOf(value).join("/")}`;
+  if (protocol !== "smb" && protocol !== "nfs") return "";
+  if (!value) throw new StorageError(MISSING[protocol]);
+  if (protocol === "nfs") return `/${partsOf(value).join("/")}`;
+  // As Windows writes it, or only the name.
+  const name = value.replace(/^\\\\[^\\]+\\/u, "");
+  if (!/^[^\p{Cc}\\/:*?"<>|]{1,80}$/u.test(name))
+    throw new StorageError("The share is only its name; write the folder into its own field.");
+  return name;
 }
 
 /** A number of a user or a group (NFS); 1000 is the first person on most servers. */
@@ -116,7 +127,7 @@ export function targetOf(
   }
   if (
     more.fingerprint &&
-    (["ftp", "nfs"].includes(protocol) || (protocol === "webdav" && scheme === "http"))
+    (["ftp", "smb", "nfs"].includes(protocol) || (protocol === "webdav" && scheme === "http"))
   )
     throw new StorageError(
       "A fingerprint needs an encrypted connection: SFTP, FTPS or an address with https.",
