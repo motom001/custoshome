@@ -179,6 +179,10 @@ async function approvalsFollow(page: Page) {
   await item.waitFor({ timeout: 15_000 });
   const quiet = await page.title();
   if (quiet.startsWith("(")) problems.push(`approvals: nothing waits, but the title is "${quiet}"`);
+  // What waits stands right below the overview (#194).
+  const second = page.locator("nav a[data-anchor^='workbench.area:']").nth(1);
+  if ((await second.getAttribute("href")) !== "/workbench/approvals")
+    problems.push("approvals: they do not stand right below the overview");
   waiting = 2;
   await page
     .waitForFunction(() => document.title.startsWith("(2) "), undefined, { timeout: 10_000 })

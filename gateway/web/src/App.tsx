@@ -91,6 +91,8 @@ import { useWaitingApprovals } from "./waiting.ts";
 const TEXTS = {
   en: {
     "custoshome.name": "CustosHome",
+    // No title: Approvals stands right below the overview.
+    "workbench.group.first": "",
     "custoshome.kind.discovery": "How CustosHome recognises it",
     "custoshome.kind.fileStorage": "Files on servers",
     "custoshome.kind.home": "Answers in the shared language of smart homes",
@@ -124,6 +126,7 @@ const TEXTS = {
   },
   de: {
     "custoshome.name": "CustosHome",
+    "workbench.group.first": "",
     "custoshome.kind.discovery": "Woran CustosHome es erkennt",
     "custoshome.kind.fileStorage": "Dateien auf Servern",
     "custoshome.kind.home": "Antwortet in der gemeinsamen Sprache der Smart Homes",

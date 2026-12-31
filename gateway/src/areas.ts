@@ -46,8 +46,17 @@ export const WORKBENCH_BASE = "/workbench";
 export const ACCOUNT_BASE = "/account";
 /** "Approvals" on a page of its own, for everyone signed in; a notification opens it (#149). */
 export const APPROVALS_BASE = "/approvals";
-export const GROUPS = ["build", "accounts", "data", "settings", "maintenance"] as const;
+/** "first" has no title: what stands right below the overview. */
+export const GROUPS = ["first", "build", "accounts", "data", "settings", "maintenance"] as const;
 export const AREAS = [
+  {
+    path: "approvals",
+    group: "first",
+    middle: true,
+    counter: "approvals",
+    onTheGo: 0,
+    help: "approvals/",
+  },
   {
     path: "packages",
     group: "build",
@@ -76,14 +85,6 @@ export const AREAS = [
   },
   { path: "api-keys", group: "accounts", middle: true, sensitive: true },
   { path: "rights", group: "accounts", onTheGo: 2, help: "rights/" },
-  {
-    path: "approvals",
-    group: "accounts",
-    middle: true,
-    counter: "approvals",
-    onTheGo: 1,
-    help: "approvals/",
-  },
   { path: "backup", group: "data", sensitive: true, help: "backup/" },
   { path: "encryption", group: "data", sensitive: true, help: "backup/#emergency-sheet" },
   { path: "calls", group: "maintenance", middle: true },
