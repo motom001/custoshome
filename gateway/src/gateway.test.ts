@@ -287,9 +287,9 @@ describe("connecting Claude to CustosHome", () => {
     );
     const waiting = async (browser: string) =>
       (
-        (await (
-          await fetch(`${base}/api/approvals`, { headers: { cookie: browser } })
-        ).json()) as { waiting: { id: string }[] }
+        (await (await fetch(`${base}/api/approvals`, { headers: { cookie: browser } })).json()) as {
+          waiting: { id: string }[];
+        }
       ).waiting;
     const allow = async (browser: string, id: string) =>
       (
