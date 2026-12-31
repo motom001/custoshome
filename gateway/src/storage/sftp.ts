@@ -1,8 +1,16 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import { PassThrough } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import ssh2, { type SFTPWrapper, type Stats } from "ssh2";
-import { CONNECT_MS, type Drive, type Entry, IDLE_MS, StorageError, type Target } from "./types.ts";
+import {
+  CONNECT_MS,
+  type Drive,
+  type Entry,
+  IDLE_MS,
+  StorageError,
+  type Target,
+  partName,
+} from "./types.ts";
 
 const { Client } = ssh2;
 
@@ -170,7 +178,7 @@ export async function openSftp(
       const before = await stat(path);
       if (before && !replace) throw new StorageError("There is a file of this name already.");
       // Whole or not at all: under a name of its own first.
-      const part = `${parentOf(path).replace(/\/$/u, "")}/.custoshome-${randomBytes(8).toString("hex")}.part`;
+      const part = partName(path);
       try {
         await pipeline(source, sftp.createWriteStream(part, { flags: "wx" })).catch(
           (error: unknown) => {

@@ -88,7 +88,7 @@ const TEXTS = {
   en: {
     "custoshome.name": "CustosHome",
     "custoshome.kind.discovery": "How CustosHome recognises it",
-    "custoshome.kind.fileStorage": "Files on servers (SFTP, FTPS, FTP, WebDAV)",
+    "custoshome.kind.fileStorage": "Files on servers",
     "custoshome.kind.home": "Answers in the shared language of smart homes",
     "workbench.area.packages.name": "Packages",
     "workbench.area.packages.when": "connect a system of your home: Docker, the network, the NAS …",
@@ -118,7 +118,7 @@ const TEXTS = {
   de: {
     "custoshome.name": "CustosHome",
     "custoshome.kind.discovery": "Woran CustosHome es erkennt",
-    "custoshome.kind.fileStorage": "Dateien auf Servern (SFTP, FTPS, FTP, WebDAV)",
+    "custoshome.kind.fileStorage": "Dateien auf Servern",
     "custoshome.kind.home": "Antwortet in der gemeinsamen Sprache der Smart Homes",
     "custoshome.kind.mcpUpstream": "Durchreichen an einen MCP-Server",
     "workbench.area.packages.name": "Pakete",

@@ -16,7 +16,7 @@ export interface Fake {
   stop(): Promise<void>;
 }
 
-async function start(
+export async function start(
   server: Pick<Server, "listen" | "close" | "address">,
   dir: string,
   seen: string[],
@@ -35,7 +35,7 @@ async function start(
     },
   } satisfies Fake;
 }
-const folder = () => fs.realpathSync(mkdtempSync(join(tmpdir(), "custoshome-fake-")));
+export const folder = () => fs.realpathSync(mkdtempSync(join(tmpdir(), "custoshome-fake-")));
 
 /** WebDAV, with prefixes and encodings of its own like the real ones. */
 export function fakeWebdav(): Promise<Fake> {
