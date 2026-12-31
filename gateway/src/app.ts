@@ -343,8 +343,8 @@ export function createGateway(options: {
     ),
   );
 
-  // The tools as a REST API with an OpenAPI description (basis-app ADR 0005): reading only for now, filtered by the
-  // caller's rights. An API key, an AI assistant's token, or the session of the Workbench (only where the web
+  // The tools as a REST API with an OpenAPI description (basis-app ADR 0005), filtered by the caller's rights. What
+  // is set to "ask" waits for the person under Approvals, for a key as for an assistant. An API key, an AI assistant's token, or the session of the Workbench (only where the web
   // interface may be reached: "local network only" keeps it home, keys work from outside like /mcp).
   const callers = restCallers({ apiKeys, oauth, sessions });
   const rest = restRoutes({
@@ -352,6 +352,7 @@ export function createGateway(options: {
     rights,
     confirmations,
     log,
+    writes: true,
     info: { title: NAME, version: VERSION },
     publicUrl: issuer,
     account: (id) => store.accounts.get(id),
