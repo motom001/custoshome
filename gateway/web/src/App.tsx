@@ -19,6 +19,7 @@ import {
 } from "@basis-app/ui";
 import {
   AiAssistantList,
+  callsOfHref,
   ApiKeyList,
   ApiKeyPage,
   CallList,
@@ -249,6 +250,8 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
     if (!first) void reloadConnections();
   }, [installed, reloadConnections]);
   const assistants = useAiAssistants({ texts, enabled: area === "ai-assistants" });
+  // The caller a link to Calls asks for (`callsOfHref`).
+  const caller = new URLSearchParams(where.search).get("who");
   const calls = useCalls({ visible: area === "calls" });
   // Every API key of every account, for admins (basis-app #319).
   const apiKeys = useApiKeys({ visible: area === "api-keys" });
@@ -473,6 +476,8 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
               {...(entry === undefined ? {} : { entry })}
               narrow={narrow}
               rightsHref={href("rights")}
+              rightsApi="/api/rights"
+              callsHref={(a) => callsOfHref(href("calls"), "assistant", a.id)}
               hrefOf={(e) => href("ai-assistants", e)}
               go={(to) => go(to)}
             />
@@ -526,6 +531,7 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
               {...cur}
               hrefOf={(e) => href("calls", e)}
               settings
+              {...(caller ? { who: caller } : {})}
             />
           ),
           page: (
