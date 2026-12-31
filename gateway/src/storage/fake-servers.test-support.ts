@@ -51,6 +51,17 @@ export function fakeWebdav(): Promise<Fake> {
       return res.writeHead(401, { "www-authenticate": 'Basic realm="x"' }).end();
     if (!path.startsWith("/dav")) return end(404);
     const file = join(dir, path.slice(4));
+    if (req.method === "PUT") {
+      const body = Buffer.concat(chunks);
+      try {
+        fs.writeFileSync(file, body, { flag: "wx" });
+        return end(201);
+      } catch {
+        if (req.headers["if-none-match"] === "*") return end(412);
+        fs.writeFileSync(file, body);
+        return end(204);
+      }
+    }
     const there = fs.existsSync(file);
     if (req.method === "PROPFIND") {
       if (!there) return end(404);
@@ -73,15 +84,6 @@ export function fakeWebdav(): Promise<Fake> {
       );
     }
     if (req.method === "GET") return there ? end(200, readFileSync(file) as never) : end(404);
-    if (req.method === "PUT") {
-      const flag = req.headers["if-none-match"] === "*" ? "wx" : "w";
-      try {
-        fs.writeFileSync(file, Buffer.concat(chunks), { flag });
-      } catch {
-        return end(412);
-      }
-      return end(there ? 204 : 201);
-    }
     if (req.method === "MKCOL") return there ? end(405) : (fs.mkdirSync(file), end(201));
     if (req.method === "DELETE") return (rmSync(file, { recursive: true }), end(204));
     if (req.method === "MOVE") {
