@@ -28,6 +28,7 @@ import {
 import { Discovery, finderTools } from "./discovery.ts";
 import { FileStorages } from "./file-storage.ts";
 import { HOME_KIND, Home } from "./home.ts";
+import { SERVICE_KIND, Services } from "./service.ts";
 import type { Uploads } from "./uploads.ts";
 import { Upstreams } from "./upstream.ts";
 import { NETWORK_RIGHT_TEXTS, NETWORK_RIGHTS, networkApi } from "./network/api.ts";
@@ -239,6 +240,9 @@ export function createPackages(options: {
       // The tools that ask every smart home system at once (ADR 0003), while a package answers them.
       if (options.tools.list().some((t) => t.name.startsWith("home.")))
         groups.push({ name: "home", title: { en: "Whole smart home", de: "Ganzes Smart Home" } });
+      // The tools that ask every service for its state (ADR 0004).
+      if (options.tools.list().some((t) => t.name.startsWith("service.")))
+        groups.push({ name: "service", title: { en: "All services", de: "Alle Dienste" } });
       for (const name of named) options.rights.unregisterGroup(name);
       for (const group of groups) options.rights.registerGroup(group);
       named = groups.map((g) => g.name);
@@ -253,6 +257,8 @@ export function createPackages(options: {
   let fileStorages: FileStorages | undefined;
   // Packages name their tools that speak the shared language `home` (ADR 0003); CustosHome asks them all at once.
   const home = new Home({ tools: options.tools });
+  // Packages say how their service is doing (ADR 0004); CustosHome asks them all at once, too.
+  const services = new Services({ tools: options.tools });
   // Packages name the signs they are recognised by (content kind `discovery`, ADR 0002).
   // oxlint-disable-next-line prefer-const -- set below, after the manager it reads
   let discovery: Discovery | undefined;
@@ -263,6 +269,7 @@ export function createPackages(options: {
         ...(fileStorages ? [fileStorages.kind()] : []),
         ...(discovery ? [discovery.kind()] : []),
         home.kind(),
+        services.kind(),
       ],
     },
     store,
@@ -327,11 +334,14 @@ export function createPackages(options: {
     dockerSocket: !!options.local?.docker,
     logger,
   });
-  // The `home` tools of packages installed before this start.
+  // The `home` and `service` tools of packages installed before this start.
   void (async () => {
-    for (const p of await manager.installed())
-      home.declare(p, (await manager.contents(p.id))[HOME_KIND] ?? null);
-  })().catch((error: unknown) => logger.warn(`home: ${String(error)}`));
+    for (const p of await manager.installed()) {
+      const contents = await manager.contents(p.id);
+      home.declare(p, contents[HOME_KIND] ?? null);
+      services.declare(p, contents[SERVICE_KIND] ?? null);
+    }
+  })().catch((error: unknown) => logger.warn(`home and service: ${String(error)}`));
   const connected = upstreams;
   const storages = fileStorages;
   manager.onSettings((id) => void connected.refresh(id));

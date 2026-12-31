@@ -28,7 +28,6 @@ import {
   useAiAssistants,
   useApiKeys,
   MaintenancePage,
-  BackupPage,
   BrandMark,
   ConnectionList,
   ConnectionPage,
@@ -79,6 +78,7 @@ import {
   WORKBENCH_BASE,
 } from "../../src/areas.ts";
 import { ApprovalsPage } from "./ApprovalsPage.tsx";
+import { Backup } from "./Backup.tsx";
 import { EncryptionPage } from "./EncryptionPage.tsx";
 import { FoundSection, SetupBar, useFound, useSetup } from "./Found.tsx";
 import { go, useWhere } from "./router.ts";
@@ -90,6 +90,7 @@ const TEXTS = {
     "custoshome.kind.discovery": "How CustosHome recognises it",
     "custoshome.kind.fileStorage": "Files on servers",
     "custoshome.kind.home": "Answers in the shared language of smart homes",
+    "custoshome.kind.service": "Says how its service is doing",
     "workbench.area.packages.name": "Packages",
     "workbench.area.packages.when": "connect a system of your home: Docker, the network, the NAS …",
     "custoshome.kind.mcpUpstream": "Pass-through to an MCP server",
@@ -120,6 +121,7 @@ const TEXTS = {
     "custoshome.kind.discovery": "Woran CustosHome es erkennt",
     "custoshome.kind.fileStorage": "Dateien auf Servern",
     "custoshome.kind.home": "Antwortet in der gemeinsamen Sprache der Smart Homes",
+    "custoshome.kind.service": "Sagt, wie es seinem Dienst geht",
     "custoshome.kind.mcpUpstream": "Durchreichen an einen MCP-Server",
     "workbench.area.packages.name": "Pakete",
     "workbench.area.packages.when":
@@ -480,14 +482,7 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
         return { page: <MaintenancePage texts={texts} narrow={narrow} /> };
       case "backup":
         return {
-          page: (
-            <BackupPage
-              texts={texts}
-              narrow={narrow}
-              offsiteApi="/api/backup/offsite"
-              emergencySheetHref={href("encryption")}
-            />
-          ),
+          page: <Backup texts={texts} narrow={narrow} emergencySheetHref={href("encryption")} />,
         };
       case "encryption":
         return {

@@ -33,7 +33,7 @@ CustosHome runs as one container. It gets the Docker socket mounted and passes o
 
 ## Docker socket
 
-CustosHome passes on only a fixed list of reading requests to the socket (GET of containers, their logs and stats without streaming, images, volumes, networks, info and version), and one that [removes an unused image](#remove-unused-images), and refuses everything else before it reaches the socket. Inside the container this list answers at `http://127.0.0.1:2375`; the docker package uses it when its address is empty.
+CustosHome passes on only a fixed list of reading requests to the socket (GET of containers, their logs and stats without streaming, images, volumes, networks, info and version), one that [removes an unused image](#remove-unused-images), and the five steps to [update a container](#update-a-container), and refuses everything else before it reaches the socket. Inside the container this list answers at `http://127.0.0.1:2375`; the docker package uses it when its address is empty.
 
 **Be clear about what this means.** `:ro` on the socket does not make the Docker API read-only: whoever can open the socket can start a container with the host's disk mounted, which is root on the host. The reading list of CustosHome is the guard; a mistake in CustosHome would be root on your server or NAS.
 
@@ -43,9 +43,27 @@ The container starts as root only to give its unprivileged user the group that o
 
 Old images fill the disk. The docker package (from 0.7.1) can remove them. You decide that in one place, under **Rights**: the tool `docker.images.remove` is locked for every AI assistant until you allow **delete** in its own row. Allowing the whole package does not open it. Set to ask, it shows each image with name, age and size first and removes only the list you confirm.
 
-For this CustosHome passes exactly one changing request to Docker: remove a single image by its full id. It refuses an image that a container uses, running or stopped, and never forces anything. Containers, volumes and networks stay out of reach. The request passes only from the docker package: its address carries a secret that is new with every start, so other programs that reach port 2375 (with `network_mode: host`) can only read.
+For this CustosHome passes one changing request to Docker: remove a single image by its full id. It refuses an image that a container uses, running or stopped, and never forces anything. The request passes only from the docker package: its address carries a secret that is new with every start, so other programs that reach port 2375 (with `network_mode: host`) can only read.
 
 A removed image can usually be pulled again; one you built yourself or an old version without a name may be gone for good.
+
+### Update a container
+
+For programs such as DomusVigil CustosHome offers five narrow steps, each a tool of the docker package (from 0.9.0) with a right of its own, all locked until you allow them under **Rights**. Set them to ask, and each step waits for your yes.
+
+- **Pull an image:** only another version of the image the container already uses.
+- **Move the container to it:** ports, volumes, networks, variables and everything else stay as they are. The old container is stopped and kept as `<name>-custoshome-old`. If the new one does not start, CustosHome goes back by itself.
+- **Bring the old container back**, or **remove the kept one**; its volumes always stay.
+- **State:** what runs, what is done, what failed, and which old containers are kept. This one only reads.
+
+Order, backup and checking whether the new version works lie with whoever calls. Mind this:
+
+- **Data does not go back.** Old and new container use the same volumes. If the new version changed a database, the old one may no longer read it. Back up first.
+- **The compose file does not change.** If it names a fixed version, the next `docker compose up` goes back to it: change the version there too. That command also removes the kept old container.
+- CustosHome itself and the reverse proxy (known images, or whoever publishes port 443) stay out of reach, and so do containers started with `--rm`, those of a Swarm service, and one whose network another container uses.
+- If CustosHome restarts in the middle of a step, it brings the old container back at the start.
+
+Nobody can name another image or another setting: CustosHome takes them from the container that runs. Whoever may choose those is root on the host. Like removing an image, these steps pass only from the docker package.
 
 ## Connect Home Assistant
 
@@ -60,6 +78,8 @@ What an AI assistant may change only after asking waits until you say yes yourse
 **Plans.** For several changes the assistant hands in a plan first. Your yes allows its actions, for example "areas: change, delete", in any order, as often as needed and for any entry, also when they delete. Reading in the same systems is part of it, except reading you set to ask: the plan has to name that. Another action, such as lights instead of areas, or a further right waits for you as "Not in the plan you allowed"; if you deny it, the plan ends. CustosHome cannot tell whether the assistant picked the right entry, so read the planned steps before you allow deleting. Each chat has its own plan, and several can run at the same time. They stand under **Approvals**, where you can end them. A plan ends by itself 15 minutes after its last call, at the latest after two hours. A second change within 10 minutes without a plan goes back to the assistant once before you are asked; a single change stays a single request. Where a step says "Still open", the assistant fills in those details later, for example the answers of a setup.
 
 **Who asks.** Below the connection, which CustosHome checked, a request shows what the assistant says about itself: its chat or topic, why it wants this, and the program (user agent) the call came with. The assistant is asked for chat and reason, not forced; without them the request says "not given". Nobody checks these words, and they can be made up: take them as help to place a request, never as proof. A release always covers the whole connection, so all its chats.
+
+**API keys.** "Ask" means the same over every interface: a script or app that calls the REST API (`/rest/v1`) with an API key waits for your yes on the same page, for reading as for changes. It gets no code to confirm with. The call waits up to 40 seconds, then it answers 202 with `status: "waiting"`; the same call sent again goes on waiting, and after your yes it runs. After a no it answers 403. A key that was created to change things starts with asking at most; under **Rights** you set each tool per key, and switch it off again there. A change that is locked until you allow it, such as removing an image or updating a container, stays locked for a key too until you allow it in the row of that tool. A key has no plans and names no chat. After a no you can lock it on the same page like an assistant.
 
 **Files.** An assistant can hand a file to a system, for example the ZIP of a page to DomusPagina. It gets an address of CustosHome that nobody can guess, good for 10 minutes and for several files. Nothing is passed on yet: the request shows the name and size of the file, and only after your yes CustosHome sends it to the system. Every file is asked on its own, a release for minutes does not cover it. CustosHome removes a file once it was passed on, at the latest after an hour or with a restart.
 

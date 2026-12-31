@@ -246,6 +246,146 @@ describe("connecting Claude to CustosHome", () => {
     await client.close();
   });
 
+  it("keeps a change that locks itself closed for an API key until its own row allows it", async () => {
+    await (await connect()).close();
+    gateway.tools.add({
+      name: "docker.images.remove",
+      title: { en: "Remove images", de: "Images löschen" },
+      description: "Made-up tool for this test.",
+      kind: "write",
+      rights: ["D"],
+      assistant: "none",
+      preview: async () => "Would remove.",
+      run: async () => "Done.",
+    });
+    const session = { account: sam, via: "session", viaId: "s", fresh: true } as const;
+    const { key, token } = await gateway.apiKeys.create(session, {
+      name: "Watcher",
+      level: "write",
+    });
+    const allow = (row: string) =>
+      gateway.rights.setGrant(session, {
+        column: { kind: "key", id: key.id },
+        row,
+        rights: ["D"],
+        grant: "ask",
+      });
+    const remove = () =>
+      fetch(`${base}/rest/v1/docker/images/remove`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: "{}",
+      });
+    const waiting = async () =>
+      (
+        (await (await fetch(`${base}/api/approvals`, { headers: { cookie } })).json()) as {
+          waiting: { id: string }[];
+        }
+      ).waiting;
+    expect((await remove()).status).toBe(404);
+    // Allowing the whole package does not open it.
+    await allow("docker");
+    expect((await remove()).status).toBe(404);
+    expect(await waiting()).toEqual([]);
+    await allow("docker.images.remove");
+    const call = remove();
+    await expect.poll(waiting).toHaveLength(1);
+    const [asked] = await waiting();
+    await fetch(`${base}/api/approvals/${asked!.id}`, {
+      method: "POST",
+      headers: { cookie, origin: base, "content-type": "application/json" },
+      body: JSON.stringify({ allow: true }),
+    });
+    expect((await call).status).toBe(200);
+  });
+
+  it("asks the person before an API key reads or changes something, and lets them lock the key", async () => {
+    // Signs Sam in at the browser.
+    await (await connect()).close();
+    const ran: string[] = [];
+    for (const [name, kind] of [
+      ["custoshome.gateway.restart", "write"],
+      ["custoshome.gateway.report", "read"],
+    ] as const)
+      gateway.tools.add({
+        name,
+        title: { en: name, de: name },
+        description: "Made-up tool for this test.",
+        kind,
+        inputSchema: { type: "object", properties: { mode: { type: "string" } } },
+        ...(kind === "write" ? { preview: async () => "Would restart." } : {}),
+        run: async () => {
+          ran.push(name);
+          return "Done.";
+        },
+      });
+    const session = { account: sam, via: "session", viaId: "s", fresh: true } as const;
+    const { key, token } = await gateway.apiKeys.create(session, {
+      name: "Watcher",
+      level: "write",
+    });
+    await gateway.rights.setGrant(session, {
+      column: { kind: "key", id: key.id },
+      row: "custoshome.gateway.report",
+      rights: ["R"],
+      grant: "ask",
+    });
+    const browser = (path: string, body?: unknown) =>
+      fetch(`${base}${path}`, {
+        ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }),
+        headers: { cookie, origin: base, "content-type": "application/json" },
+      });
+    const waiting = async () =>
+      (
+        (await (await browser("/api/approvals")).json()) as {
+          waiting: { id: string; app: string }[];
+        }
+      ).waiting;
+    const auth = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+    const restart = (mode: string) =>
+      fetch(`${base}/rest/v1/custoshome/gateway/restart`, {
+        method: "POST",
+        headers: auth,
+        body: JSON.stringify({ mode }),
+      });
+    const answer = async (allow: boolean) => {
+      await expect.poll(waiting).toHaveLength(1);
+      const [asked] = await waiting();
+      expect(asked).toMatchObject({ app: "API key Watcher" });
+      expect((await browser(`/api/approvals/${asked!.id}`, { allow })).status).toBe(204);
+      return asked!.id;
+    };
+
+    // Reading that asks: the key gets nothing it could confirm with, only the person's yes runs it.
+    const read = fetch(`${base}/rest/v1/custoshome/gateway/report`, { headers: auth });
+    await expect.poll(waiting).toHaveLength(1);
+    expect(ran).toEqual([]);
+    await answer(true);
+    expect((await read).status).toBe(200);
+    expect(ran).toEqual(["custoshome.gateway.report"]);
+
+    // A second change right after the first is asked too; a key has no plans to be sent to.
+    for (const mode of ["soft", "hard"]) {
+      const change = restart(mode);
+      await answer(true);
+      expect((await change).status).toBe(200);
+    }
+    expect(ran).toHaveLength(3);
+
+    const denied = restart("again");
+    const id = await answer(false);
+    const no = await denied;
+    expect(no.status).toBe(403);
+    expect(await no.text()).not.toContain("bas_cf_");
+    expect(ran).toHaveLength(3);
+
+    expect((await browser(`/api/approvals/${id}/lock`, {})).status).toBe(204);
+    const locked = await restart("locked");
+    expect(await locked.text()).toContain("locked your access");
+    expect(await waiting()).toEqual([]);
+    expect(ran).toHaveLength(3);
+  });
+
   describe("files (#162)", () => {
     let client: Client;
     let pages: Server;

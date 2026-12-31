@@ -62,7 +62,7 @@ import {
 } from "./origin.ts";
 import { hashOf } from "./input-hash.ts";
 import { type Covering, type PlannedCall, ReleaseRuns } from "./release-runs.ts";
-import { type AccessLock, AccessLocks } from "./access-locks.ts";
+import { type AccessLock, AccessLocks, stands } from "./access-locks.ts";
 import { type How, type PastRequest, RequestHistory } from "./request-history.ts";
 import { ADDRESS_TOOL, FILE_INPUT, type HeldFile, type Uploads } from "./uploads.ts";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/validators/ajv";
@@ -662,7 +662,7 @@ export class PlanApprovals extends Approvals {
     return out;
   }
 
-  /** Whether the person stopped the assistant that calls. */
+  /** Whether the person stopped the assistant or the API key that calls. */
   async locked(actor: Actor): Promise<boolean> {
     return this.locks.locked(actor.account!.id, actor.viaId ?? "");
   }
@@ -677,7 +677,7 @@ export class PlanApprovals extends Approvals {
     await super.releases(actor); // Only the person themselves.
     const accountId = actor.account!.id;
     const from = await this.past.connectionOf(accountId, requestId);
-    if (!from || !(await this.kept.oauth.getGrant(from.connection))) throw new Refused("not-found");
+    if (!from || !(await stands(this.kept, from.connection))) throw new Refused("not-found");
     const { connection, app } = from;
     // First the lock: nothing new gets in while the rest ends.
     await this.locks.lock(accountId, connection, app);
@@ -975,7 +975,10 @@ export class PlanConfirmations extends Confirmations {
 
   override async run<P, R>(input: Run<P, R>): Promise<GuardedResult<P, R>> {
     const { actor, tool, through } = input;
-    if (actor.via !== "connection" || !actor.account || !through) return super.run(input);
+    // An API key is held for the person like an assistant; it has no plans, no chat and hands in no reason.
+    const byKey = actor.via === "api";
+    if ((actor.via !== "connection" && !byKey) || !actor.account || !through)
+      return super.run(input);
     const given = (input.args ?? {}) as Record<string, unknown>;
     if (await this.asks.locked(actor)) {
       await this.note(
@@ -986,28 +989,38 @@ export class PlanConfirmations extends Confirmations {
         { kind: input.kind ?? "read", input: given },
       );
       const text =
-        "Nothing has happened: the person locked your access, for all your chats. Do not try again by yourself. Tell them " +
+        `Nothing has happened: the person locked your access${byKey ? "" : ", for all your chats"}. Do not try again by yourself. Tell them ` +
         `that they can unlock it at ${this.asks.url}.`;
       return { status: "done", result: { text, failed: true } as R };
     }
     // What the assistant says about itself is no input: the plan, the person's answer and the log go without it.
     const source = this.sourceOf(tool);
-    const args = withoutOrigin(source, given);
-    const origin = originOf(saidWith(source, given));
+    const args = byKey ? given : withoutOrigin(source, given);
+    const origin = byKey ? null : originOf(saidWith(source, given));
     if (origin) this.asks.comesFrom(args, origin);
     const call = { ...input, args };
     const decision = await this.may.authorize({ account: actor.account, tool, through, args });
     if (decision === "deny") return super.run(call);
-    if (tool === PROPOSE) {
+    if (byKey && source && (await this.lockedForKey(source, tool, actor))) {
+      await this.note(
+        actor,
+        tool,
+        "failed",
+        { ...input.summary, reason: "rights" },
+        { kind: "write", input: args },
+      );
+      return { status: "denied", reason: "rights" };
+    }
+    if (!byKey && tool === PROPOSE) {
       const proposed = args as ProposeInput;
       const id = (await this.plans.waitingId(actor, proposed)) ?? `plan_${newId()}`;
       return this.propose(call, id, proposed, through);
     }
-    if (tool === STATUS && typeof args.plan === "string") {
+    if (!byKey && tool === STATUS && typeof args.plan === "string") {
       const waits = await this.plans.waitingOf(actor, args.plan);
       if (waits) return this.propose(call, args.plan, waits, through);
     }
-    if (PLAN_TOOLS.has(tool)) return super.run(call);
+    if (!byKey && PLAN_TOOLS.has(tool)) return super.run(call);
     const takes = this.uploads?.takes(tool);
     if (takes) {
       if (args[FILE_INPUT] === undefined)
@@ -1054,18 +1067,20 @@ export class PlanConfirmations extends Confirmations {
       choices: seen.choices,
       rights: RIGHTS.filter((r) => needs.includes(r)),
     });
-    const id = planWith(source, given);
+    const id = byKey ? undefined : planWith(source, given);
     if (id === undefined) {
-      if (decision !== "confirm" || takes) return super.run(call);
+      const guarded = (c: Run<P, R>) => (byKey ? this.askForKey(c, needs) : super.run(c));
+      if (decision !== "confirm" || takes) return guarded(call);
       const kind = (!reads && source && kindOf(source, tool, args, needs)) || null;
-      const planned = (await this.plans.ofConnection(actor)).some((p) => covers(p, seen));
+      const planned = !byKey && (await this.plans.ofConnection(actor)).some((p) => covers(p, seen));
       if (
+        !byKey &&
         (planned || !reads) &&
         !(await this.asks.passes(actor, tool, needs, kind)) &&
         (await this.together.advise(actor, hashOf([tool, args]), planned))
       )
         return failed(planned ? WHICH_PLAN : SECOND_CHANGE, "plan");
-      if (reads) return super.run(call);
+      if (reads) return guarded(call);
       if (kind) this.asks.hasKind(args, kind);
       const title = this.may.info(tool)?.title ?? { en: tool, de: tool };
       const { runs } = this.asks;
@@ -1074,7 +1089,7 @@ export class PlanConfirmations extends Confirmations {
           result: input.logged?.result,
           failed: input.failed,
         });
-      return runs.during(() => super.run({ ...call, run }));
+      return runs.during(() => guarded({ ...call, run }));
     }
 
     const plan = await this.plans.open(actor, id);
@@ -1121,6 +1136,60 @@ export class PlanConfirmations extends Confirmations {
       reading: plan.areas.map((area) => this.systemOf(area)),
     };
     return this.asks.departs(args, allowed, () => this.outside(noted, plan, decision, needs));
+  }
+
+  /**
+   * A change that is locked until somebody allows it (`assistant` of the tool, such as removing an image) is locked for
+   * API keys too: only a row of its own in the column of the key opens it, not what the key inherits.
+   */
+  private async lockedForKey(source: McpTool, tool: string, actor: Actor): Promise<boolean> {
+    if (!source.assistant || source.kind !== "write") return false;
+    const system: Actor = { account: null, via: "system", viaId: null };
+    const own = await this.may.column(system, { kind: "key", id: actor.viaId ?? "" });
+    return !(tool in own) && !(source.name in own);
+  }
+
+  /**
+   * A call with an API key that has to be asked. `Confirmations` would give the key a one-time confirmation it could send
+   * back by itself (basis-app #629), so the gateway keeps it, asks the person and uses it only after their yes.
+   */
+  private async askForKey<P, R>(
+    call: Run<P, R>,
+    needs: readonly Right[],
+  ): Promise<GuardedResult<P, R>> {
+    const { actor, tool } = call;
+    const args = call.args as Record<string, unknown>;
+    const first = await super.run({ ...call, token: null });
+    if (first.status !== "preview") return first;
+    const confirmed = () => super.run({ ...call, token: first.token });
+    if (await this.asks.released(actor, tool, needs)) return confirmed();
+    const held = await this.asks.hold({
+      actor,
+      tool,
+      args,
+      ask: async () => ({
+        app: call.app ?? null,
+        title: this.may.info(tool)?.title ?? { en: tool, de: tool },
+        groups: this.may.groups(),
+        needs,
+        preview: call.logged?.preview
+          ? call.logged.preview(first.preview)
+          : typeof first.preview === "string"
+            ? first.preview
+            : JSON.stringify(first.preview),
+      }),
+    });
+    if (held.outcome === "waiting")
+      return { status: "waiting", preview: held.preview, url: this.asks.url, until: held.until };
+    if (held.outcome === "allowed") return confirmed();
+    await this.note(
+      actor,
+      tool,
+      "failed",
+      { ...call.summary, reason: "person" },
+      { kind: call.kind ?? "read", input: args },
+    );
+    return { status: "denied", reason: "person" };
   }
 
   /** The system of a tool as the person knows it, with its connection where the package has several. */

@@ -40,6 +40,8 @@ import {
   headline,
   kindInWords,
   minutesLeft,
+  appInWords,
+  isKey,
 } from "./approvals.ts";
 
 const API = "/api/approvals";
@@ -221,7 +223,8 @@ export function ApprovalsPage({
     return false;
   };
   const showsOne = opened && (tab === "current" ? request !== undefined || denied !== null : true);
-  const nameOf = (app: string | null) => app ?? t("workbench.approvals.assistant");
+  const nameOf = (app: string | null) =>
+    app === null ? t("workbench.approvals.assistant") : appInWords(app, lang);
   const time = (at: number) =>
     new Intl.DateTimeFormat(texts.language, { hour: "2-digit", minute: "2-digit" }).format(at);
   const reply = (r: Request, key: string, how: Reply) => {
@@ -240,7 +243,7 @@ export function ApprovalsPage({
     );
     if (how === "deny")
       void sent.then((ok) => {
-        if (ok) setDenied({ id: r.id, what, app: nameOf(r.app) });
+        if (ok) setDenied({ id: r.id, what, app: nameOf(r.app), byKey: isKey(r.app) });
       });
   };
   const releaseInWords = (r: Release) =>

@@ -1,10 +1,10 @@
 import { type Store, newId } from "@basis-app/server";
 
 /**
- * The person stops one AI assistant at once, with every chat it has, and lets it go on later (#174). Its connection stays
- * as it is: nothing has to be connected again. `PlanConfirmations` asks here before every call.
+ * The person stops one AI assistant at once, with every chat it has, or one API key, and lets it go on later (#174). Its
+ * connection stays as it is: nothing has to be connected again. `PlanConfirmations` asks here before every call.
  *
- * A lock has no end of its own. It goes with the account or with the connection.
+ * A lock has no end of its own. It goes with the account, the connection or the key.
  */
 export interface AccessLock {
   id: string;
@@ -13,6 +13,10 @@ export interface AccessLock {
 }
 
 const LOCK = "access.lock";
+
+/** Whether the access still exists: the connection of an assistant, or an API key. */
+export const stands = async (store: Store, access: string): Promise<boolean> =>
+  (await store.oauth.getGrant(access)) !== null || (await store.apiKeys.get(access)) !== null;
 
 export class AccessLocks {
   private readonly store: Store;
@@ -37,7 +41,7 @@ export class AccessLocks {
     const out = [];
     for (const e of await this.store.short.list(LOCK, prefix)) {
       const connection = e.key.slice(prefix.length);
-      if (await this.store.oauth.getGrant(connection))
+      if (await stands(this.store, connection))
         out.push({ connection, lock: e.value as AccessLock });
       // Disconnected since: nothing is left to unlock.
       else await this.store.short.delete(LOCK, e.key);

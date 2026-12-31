@@ -220,6 +220,76 @@ body {
   font-size: 0.9rem;
 }
 
+/* Backup: sections with a jump bar as in Ablago, how things stand on top of the first one (Backup.tsx). */
+.ch-backup .ba-backup {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ch-backup .ba-backup > * {
+  margin-block: 0;
+}
+.ch-backup :is(.ba-jumps, .ba-section) {
+  background: var(--ba-surface);
+}
+/* The state stands in the lines above it. */
+.ch-backup .ba-backup__state {
+  display: none;
+}
+/* The form puts its parts at the start; the bar takes the whole width. */
+.ch-backup .ba-savebar {
+  justify-self: stretch;
+  margin-top: 4px;
+  background: var(--ba-surface);
+}
+.ch-backup__standing dl {
+  margin: 0 0 16px;
+}
+.ch-backup__standing dl > div {
+  display: grid;
+  grid-template-columns: minmax(12rem, 16rem) 1fr;
+  gap: 2px 16px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--ba-line);
+}
+.ch-backup__standing dt {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-weight: 600;
+}
+.ch-backup__standing dt::before {
+  content: "";
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--ba-good);
+}
+.ch-backup__standing [data-tone="warn"] dt::before {
+  background: var(--ba-warn);
+}
+.ch-backup__standing [data-tone="bad"] dt::before {
+  background: var(--ba-bad);
+}
+.ch-backup__standing dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 0;
+}
+.ch-backup__standing dd a {
+  font-weight: 600;
+}
+@media (max-width: 640px) {
+  .ch-backup__standing dl > div {
+    grid-template-columns: 1fr;
+  }
+  .ch-backup__standing dd {
+    padding-left: 19px;
+  }
+}
+
 /* "Approvals" (#158): short cards, made for a phone in one hand. */
 .ch-ap {
   max-width: 74rem;

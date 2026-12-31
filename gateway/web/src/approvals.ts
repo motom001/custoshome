@@ -230,13 +230,14 @@ export const WORDS = {
       `Otherwise ${app} may go on asking, also for the same thing again.`,
     lock: (app: string) => `Lock the access of ${app}`,
     lockAll: "Stops all your chats, not only this one.",
+    lockKey: "Stops every call with this key.",
     lockHelp:
       "Its plans, releases and waiting requests end too. You can unlock it later without connecting it again.",
     locked: (app: string) => `${app} is locked. What has run already stays as it is.`,
     isLocked: (app: string) => `${app} is locked`,
-    isLockedHelp: (since: string) => `Since ${since}, for all its chats. No call gets through.`,
+    isLockedHelp: (since: string) => `Since ${since}. No call gets through.`,
     unlock: "Unlock",
-    unlocked: "Unlocked. The assistant may call again.",
+    unlocked: "Unlocked. Calls get through again.",
     stopAll: "Switch on maintenance mode",
     stopAllHelp: "Every AI assistant and API key stands still, everyone else is signed out.",
     stopAsk: "Stop everything?",
@@ -394,13 +395,14 @@ export const WORDS = {
       `Sonst darf ${app} weiter fragen, auch noch einmal nach derselben Sache.`,
     lock: (app: string) => `Zugang von ${app} sperren`,
     lockAll: "Trifft alle deine Chats, nicht nur diesen.",
+    lockKey: "Stoppt jeden Aufruf mit diesem Schlüssel.",
     lockHelp:
       "Auch Pläne, Freigaben und wartende Anfragen enden. Später wieder freigeben geht, ohne neu zu verbinden.",
     locked: (app: string) => `${app} ist gesperrt. Was schon ausgeführt wurde, bleibt bestehen.`,
     isLocked: (app: string) => `${app} ist gesperrt`,
-    isLockedHelp: (since: string) => `Seit ${since}, für alle Chats. Kein Aufruf kommt durch.`,
+    isLockedHelp: (since: string) => `Seit ${since}. Kein Aufruf kommt durch.`,
     unlock: "Wieder freigeben",
-    unlocked: "Wieder freigegeben. Der Assistent darf wieder zugreifen.",
+    unlocked: "Wieder freigegeben. Aufrufe kommen wieder durch.",
     stopAll: "Wartungsmodus einschalten",
     stopAllHelp:
       "Alle KI-Assistenten und API-Schlüssel stehen still, alle anderen werden abgemeldet.",
@@ -539,6 +541,12 @@ export const HINT_TONE = {
   known: "good",
   some: undefined,
 } as const satisfies Record<Hint["why"], "bad" | "warn" | "good" | undefined>;
+/** How the server names an API key in a request; the page says it in the language of the person. */
+const KEY = "API key ";
+export const isKey = (app: string | null) => app?.startsWith(KEY) === true;
+export const appInWords = (app: string, lang: Lang) =>
+  lang === "de" && isKey(app) ? `API-Schlüssel ${app.slice(KEY.length)}` : app;
+
 export const OUTCOME_TONE = { allowed: "good", denied: "bad", expired: "warn" } as const;
 
 export const RIGHTS = ["C", "R", "U", "D", "X"] as const;

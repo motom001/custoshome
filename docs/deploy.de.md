@@ -33,7 +33,7 @@ CustosHome läuft als ein Container. Es bekommt den Docker-Socket gemountet und 
 
 ## Docker-Socket
 
-CustosHome reicht nur eine feste Liste lesender Anfragen an den Socket weiter (GET auf Container, ihre Logs und Statistiken ohne Streaming, Images, Volumes, Netzwerke, Info und Version), dazu eine, die [ein ungenutztes Image löscht](#ungenutzte-images-löschen), und weist alles andere ab, bevor es den Socket erreicht. Im Container antwortet diese Liste unter `http://127.0.0.1:2375`; das Paket docker nimmt sie, wenn seine Adresse leer ist.
+CustosHome reicht nur eine feste Liste lesender Anfragen an den Socket weiter (GET auf Container, ihre Logs und Statistiken ohne Streaming, Images, Volumes, Netzwerke, Info und Version), dazu eine, die [ein ungenutztes Image löscht](#ungenutzte-images-löschen), und die fünf Schritte, um [einen Container zu aktualisieren](#einen-container-aktualisieren), und weist alles andere ab, bevor es den Socket erreicht. Im Container antwortet diese Liste unter `http://127.0.0.1:2375`; das Paket docker nimmt sie, wenn seine Adresse leer ist.
 
 **Was das bedeutet:** `:ro` am Socket macht die Docker-API nicht schreibgeschützt. Wer den Socket öffnen kann, kann einen Container mit der Festplatte des Hosts starten, also Root auf dem Host. Die Leseliste von CustosHome ist der Schutz; ein Fehler in CustosHome wäre Root auf deinem Server oder NAS.
 
@@ -43,9 +43,27 @@ Der Container startet nur als Root, um seinem Benutzer ohne Rechte die Gruppe de
 
 Alte Images füllen die Festplatte. Das Paket docker (ab 0.7.1) kann sie löschen. Das entscheidest du an einer Stelle, unter **Berechtigungen**: Das Werkzeug `docker.images.remove` ist für jeden KI-Assistenten gesperrt, bis du in seiner eigenen Zeile das **Löschen** erlaubst. Das ganze Paket zu erlauben öffnet es nicht. Mit Nachfrage zeigt es vorher jedes Image mit Name, Alter und Größe und löscht nur die Liste, die du bestätigst.
 
-Dafür reicht CustosHome genau eine ändernde Anfrage an Docker weiter: ein einzelnes Image über seine volle Kennung löschen. Ein Image, das ein Container nutzt, ob er läuft oder gestoppt ist, weist es ab, und es erzwingt nie etwas. Container, Volumes und Netzwerke bleiben unerreichbar. Die Anfrage geht nur vom Paket docker aus durch: Seine Adresse trägt ein Geheimnis, das bei jedem Start neu ist. Andere Programme, die Port 2375 erreichen (mit `network_mode: host`), können also nur lesen.
+Dafür reicht CustosHome eine ändernde Anfrage an Docker weiter: ein einzelnes Image über seine volle Kennung löschen. Ein Image, das ein Container nutzt, ob er läuft oder gestoppt ist, weist es ab, und es erzwingt nie etwas. Die Anfrage geht nur vom Paket docker aus durch: Seine Adresse trägt ein Geheimnis, das bei jedem Start neu ist. Andere Programme, die Port 2375 erreichen (mit `network_mode: host`), können also nur lesen.
 
 Ein gelöschtes Image lässt sich meist neu laden; ein selbst gebautes oder ein alter Stand ohne Namen kann endgültig weg sein.
+
+### Einen Container aktualisieren
+
+Für Programme wie DomusVigil bietet CustosHome fünf enge Schritte an, jeder ein Werkzeug des Pakets docker (ab 0.9.0) mit eigenem Recht, alle gesperrt, bis du sie unter **Berechtigungen** erlaubst. Stellst du sie auf Rückfrage, wartet jeder Schritt auf dein Ja.
+
+- **Image laden:** nur eine andere Version des Images, das der Container schon nutzt.
+- **Container darauf umstellen:** Ports, Volumes, Netzwerke, Variablen und alles Übrige bleiben, wie sie sind. Der alte Container wird gestoppt und als `<Name>-custoshome-old` aufgehoben. Startet der neue nicht, geht CustosHome von selbst zurück.
+- **Alten Container zurückholen** oder **den aufgehobenen entfernen**; seine Volumes bleiben immer.
+- **Stand:** was läuft, was fertig ist, was fehlgeschlagen ist und welche alten Container aufgehoben sind. Dieser Schritt liest nur.
+
+Reihenfolge, Sicherung und die Prüfung, ob die neue Version funktioniert, liegen bei dem, der aufruft. Beachte dabei:
+
+- **Daten gehen nicht mit zurück.** Alter und neuer Container nutzen dieselben Volumes. Hat die neue Version eine Datenbank umgebaut, kann die alte sie vielleicht nicht mehr lesen. Sichere vorher.
+- **Die Compose-Datei ändert sich nicht.** Steht darin eine feste Version, stellt das nächste `docker compose up` sie wieder her: Ändere die Version auch dort. Derselbe Befehl entfernt auch den aufgehobenen alten Container.
+- CustosHome selbst und der Reverse Proxy (bekannte Images oder wer Port 443 veröffentlicht) bleiben außer Reichweite, ebenso Container, die mit `--rm` gestartet wurden, solche eines Swarm-Dienstes und einer, dessen Netzwerk ein anderer Container mitnutzt.
+- Startet CustosHome mitten in einem Schritt neu, holt es den alten Container beim Start zurück.
+
+Ein anderes Image oder andere Einstellungen kann niemand mitgeben: CustosHome nimmt sie vom laufenden Container. Wer sie wählen dürfte, wäre Root auf dem Host. Wie das Löschen eines Images gehen diese Schritte nur vom Paket docker aus durch.
 
 ## Home Assistant anbinden
 
@@ -60,6 +78,8 @@ Was ein KI-Assistent nur mit Rückfrage ändern darf, wartet, bis du selbst Ja s
 **Pläne.** Für mehrere Änderungen reicht der Assistent zuerst einen Plan ein. Dein Ja erlaubt dessen Aktionen, zum Beispiel „Bereiche: ändern, löschen“, in beliebiger Reihenfolge, so oft wie nötig und für jeden Eintrag, auch beim Löschen. Lesen in denselben Systemen gehört dazu, außer du hast es auf Rückfrage gestellt: Dann muss der Plan es nennen. Eine andere Aktion, etwa Lichter statt Bereiche, oder ein weiteres Recht wartet als „Nicht im zugelassenen Plan“ auf dich; lehnst du ab, endet der Plan. CustosHome erkennt nicht, ob der Assistent den richtigen Eintrag nimmt; lies deshalb die geplanten Schritte, bevor du Löschen zulässt. Jeder Chat hat seinen eigenen Plan, mehrere können gleichzeitig laufen. Sie stehen unter **Rückfragen**, dort kannst du sie beenden. Von selbst endet ein Plan 15 Minuten nach seinem letzten Aufruf, spätestens nach zwei Stunden. Eine zweite Änderung ohne Plan innerhalb von 10 Minuten geht einmal an den Assistenten zurück, bevor du gefragt wirst; eine einzelne Änderung bleibt eine einzelne Rückfrage. Steht an einem Schritt „Noch offen“, setzt der Assistent diese Angaben später ein, etwa die Antworten einer Einrichtung.
 
 **Wer fragt.** Unter der Verbindung, die CustosHome geprüft hat, zeigt eine Anfrage, was der Assistent über sich selbst sagt: seinen Chat oder sein Thema, warum er das möchte, und das Programm (User-Agent), mit dem der Aufruf kam. Um Chat und Grund wird der Assistent gebeten, nicht gezwungen; fehlen sie, steht an der Anfrage „nicht angegeben“. Diese Angaben prüft niemand, und sie können erfunden sein: Sie helfen beim Zuordnen, sind aber kein Beweis. Eine Freigabe gilt immer für die ganze Verbindung, also für alle ihre Chats.
+
+**API-Schlüssel.** „Mit Rückfrage“ bedeutet über jede Schnittstelle dasselbe: Ein Skript oder Programm, das die REST-API (`/rest/v1`) mit einem API-Schlüssel aufruft, wartet auf derselben Seite auf dein Ja, beim Lesen wie beim Ändern. Einen Code zum Bestätigen bekommt es nicht. Der Aufruf wartet bis zu 40 Sekunden, dann antwortet er mit 202 und `status: "waiting"`; derselbe Aufruf noch einmal wartet weiter, und nach deinem Ja läuft er. Nach einem Nein antwortet er mit 403. Ein Schlüssel, der ändern darf, beginnt höchstens mit Rückfrage; unter **Berechtigungen** stellst du jedes Werkzeug je Schlüssel ein und schaltest es dort auch wieder ab. Eine Änderung, die gesperrt ist, bis du sie erlaubst, etwa ein Image zu löschen oder einen Container zu aktualisieren, bleibt auch für einen Schlüssel gesperrt, bis du sie in der Zeile dieses Werkzeugs erlaubst. Ein Schlüssel hat keine Pläne und nennt keinen Chat. Nach einem Nein kannst du ihn auf derselben Seite sperren wie einen Assistenten.
 
 **Dateien.** Ein Assistent kann einem System eine Datei übergeben, zum Beispiel DomusPagina die ZIP-Datei einer Seite. Dafür bekommt er eine Adresse von CustosHome, die niemand erraten kann; sie gilt 10 Minuten und nimmt mehrere Dateien an. Weitergegeben ist damit noch nichts: Die Anfrage zeigt Name und Größe der Datei, und erst nach deinem Ja schickt CustosHome sie an das System. Jede Datei wird einzeln gefragt, eine Freigabe für Minuten gilt dafür nicht. Ist eine Datei weitergegeben, löscht CustosHome sie, spätestens nach einer Stunde oder bei einem Neustart.
 

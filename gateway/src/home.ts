@@ -6,14 +6,8 @@
  * merged or stored; a source that fails or is too slow is named, the others still answer.
  */
 import type { ContentKind, PackageRef } from "@basis-app/packages";
-import {
-  instancePath,
-  mcpNameOf,
-  type McpTool,
-  type McpToolContext,
-  type McpToolResult,
-  type McpTools,
-} from "@basis-app/server";
+import type { McpTool, McpToolContext, McpToolResult, McpTools } from "@basis-app/server";
+import { type Item, type Source, askEvery } from "./ask-every.ts";
 
 /** The content kind a package declares its `home` tools in. */
 export const HOME_KIND = "home";
@@ -33,6 +27,8 @@ export interface Declaration {
   tool: string;
   name: string;
 }
+
+export type { Source };
 
 const isObj = (x: unknown): x is Record<string, unknown> =>
   typeof x === "object" && x !== null && !Array.isArray(x);
@@ -90,17 +86,6 @@ export function readHome(content: unknown): Declaration[] {
   }
   return out;
 }
-
-/** Where an entry comes from. */
-export interface Source {
-  package: string;
-  /** The connection (ADR 0004), null for a package with one. */
-  connection: string | null;
-  /** For people and the assistant: the connection's name, or the package's. */
-  name: string;
-}
-
-type Item = Record<string, unknown> & { source: Source };
 
 const LIST: Record<Shared, "rooms" | "devices" | "scenes"> = {
   "rooms.list": "rooms",
@@ -209,68 +194,18 @@ export class Home {
     input: Record<string, unknown>,
     context: McpToolContext,
   ): Promise<McpToolResult> {
-    const { may } = context;
     const field = LIST[shared];
-    const calls: Array<Promise<{ source: Source; items?: Item[]; failed?: string }>> = [];
-    for (const [id, p] of [...this.declared].sort(([a], [b]) => a.localeCompare(b))) {
-      const d = p.tools.find((t) => t.shared === shared);
-      const tool = d ? this.o.tools.get(`${id}.${d.tool}`) : undefined;
-      if (!d) continue;
-      if (!tool || tool.kind !== "read") {
-        calls.push(
-          Promise.resolve({
-            source: { package: id, connection: null, name: p.name },
-            failed: "its tool is not running",
-          }),
-        );
-        continue;
-      }
-      const connections = tool.instances?.length ? tool.instances : [null];
-      for (const c of connections) {
-        const source: Source = { package: id, connection: c?.id ?? null, name: c?.name ?? p.name };
-        const path = c ? instancePath(tool.name, c.id) : tool.name;
-        calls.push(
-          (async () => {
-            // Only what the caller may read, by the rules of each connection (ADR 0003, decision 3).
-            const decision = may ? await may(path) : "deny";
-            if (decision === "deny") return { source };
-            // One question cannot stand for several systems: the assistant asks this one by its own tool (#168).
-            if (decision === "confirm")
-              return {
-                source,
-                failed: `the person is asked before it is read, call ${mcpNameOf(tool)} for it`,
-              };
-            try {
-              const answer = await this.within(
-                tool.run(c ? { ...input, instance: c.id } : { ...input }, {
-                  actor: context.actor,
-                  scopes: context.scopes,
-                  ...(context.trace ? { trace: context.trace } : {}),
-                }),
-              );
-              // The package says why it could not read its system (a refused key, an address nobody answers at).
-              if (typeof answer !== "string" && answer.failed && !hasItems(answer.data?.[field]))
-                return { source, failed: reasonOf(answer.text) };
-              const list = typeof answer === "string" ? undefined : answer.data?.[field];
-              if (!Array.isArray(list)) return { source, failed: "its answer is not in home 1" };
-              const items = list.filter(isObj).map((x) => ({ ...x, source }) as Item);
-              return { source, items };
-            } catch (error) {
-              return {
-                source,
-                failed: error instanceof Timeout ? "no answer in time" : "its call failed",
-              };
-            }
-          })(),
-        );
-      }
-    }
-    const answers = await Promise.all(calls);
-    const asked = answers.filter((a) => a.items || a.failed);
-    const items = asked.flatMap((a) => a.items ?? []);
+    const { items, sources, failed } = await askEvery({
+      tools: this.o.tools,
+      declared: this.declared.entries(),
+      wanted: (d) => d.shared === shared,
+      field,
+      language: `home ${HOME_VERSION}`,
+      sourceMs: this.o.sourceMs ?? SOURCE_MS,
+      input,
+      context,
+    });
     items.sort(byRoomAndName);
-    const failed = asked.filter((a) => a.failed).map((a) => ({ ...a.source, reason: a.failed! }));
-    const sources = asked.filter((a) => a.items).map((a) => a.source);
     return {
       text: textOf(shared, items, sources, failed),
       data: { [field]: items, sources, failed },
@@ -278,25 +213,7 @@ export class Home {
       ...(failed.length && !sources.length ? { failed: true as const } : {}),
     };
   }
-
-  private within<T>(work: Promise<T>): Promise<T> {
-    const ms = this.o.sourceMs ?? SOURCE_MS;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Timeout()), ms);
-    });
-    return Promise.race([work, late]).finally(() => clearTimeout(timer));
-  }
 }
-
-class Timeout extends Error {}
-
-/** A package may mark an answer as failed and still list its device as not reachable: that is worth showing. */
-const hasItems = (x: unknown) => Array.isArray(x) && x.length > 0;
-
-/** The first line of a failed answer, without the full stop, as the reason a source did not answer. */
-const reasonOf = (answer: string) =>
-  (answer.trim().split("\n")[0] ?? "").slice(0, 200).replace(/\.$/u, "") || "its call failed";
 
 const text = (x: unknown) => (typeof x === "string" ? x : "");
 
