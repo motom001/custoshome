@@ -58,6 +58,7 @@ import {
   WORKBENCH_BASE,
 } from "./areas.ts";
 import type { Safekeeping } from "./backup.ts";
+import { type ConnectionCalls, withConnectionCalls } from "./connection-calls.ts";
 import type { Discovery } from "./discovery.ts";
 import { UploadRefused } from "./uploads.ts";
 import type { FileStorages } from "./file-storage.ts";
@@ -84,6 +85,8 @@ export function workbenchRoutes(options: {
     /** Pass-through packages: "Test connection" connects to their MCP server, they have no code to call. */
     upstreams?: Pick<Upstreams, "check">;
     fileStorages?: Pick<FileStorages, "check">;
+    /** How the calls of those two went, for the mark of their connections (#195). */
+    calls?: ConnectionCalls;
     /** The system accounts the packages run under, shown in the users area. */
     serviceAccounts?: ServiceAccounts;
   };
@@ -133,9 +136,8 @@ export function workbenchRoutes(options: {
     manager: options.packages.manager,
     catalogues: options.packages.catalogues,
     runner: {
-      states: () => runner.states(),
+      ...withConnectionCalls(runner, options.packages.calls),
       action: (...a) => runner.action(...a),
-      usage: (...a) => runner.usage(...a),
       tryOut: (...a) => runner.tryOut(...a),
       switchedOff: (...a) => runner.switchedOff(...a),
       switchOn: (...a) => runner.switchOn(...a),
