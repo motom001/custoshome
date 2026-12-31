@@ -18,6 +18,7 @@ import {
   instancePath,
   mcpNameOf,
 } from "@basis-app/server";
+import type { ConnectionCalls } from "./connection-calls.ts";
 import { oneLine } from "./origin.ts";
 import { openDrive } from "./storage/open.ts";
 import { partsOf, targetOf } from "./storage/target.ts";
@@ -28,6 +29,7 @@ import {
   type Protocol,
   StorageError,
   type Target,
+  notReached,
   reasonOf,
 } from "./storage/types.ts";
 import {
@@ -108,6 +110,8 @@ export interface FileStoragesOptions {
   uploads?: Uploads;
   /** Without it no text file can be changed in place. */
   edits?: TextEdits;
+  /** Remembers how each call went, for the mark of the connection (#195). */
+  calls?: ConnectionCalls;
   issuer: string;
   connected: (actor: McpToolContext["actor"]) => Promise<boolean>;
 }
@@ -162,6 +166,7 @@ export class FileStorages {
       apply: async (pkg: PackageRef, content: unknown) => {
         if (content === null) {
           this.setTools(pkg.id, []);
+          await this.o.calls?.remove(pkg.id);
           await this.o.settings.set(keysOf(pkg.id), null);
         } else {
           // The manager writes the package down after this.
@@ -183,6 +188,8 @@ export class FileStorages {
     const next = (this.busy.get(id) ?? Promise.resolve())
       .then(async () => {
         const place = await this.placeOf(id);
+        const pkg = place && (await this.o.manager.installed()).find((p) => p.id === id);
+        if (pkg) await this.o.calls?.add(pkg, pkg.instances === "many");
         if (place) this.setTools(id, this.toolsOf(place));
       })
       .catch((error: unknown) =>
@@ -205,7 +212,7 @@ export class FileStorages {
       ...more,
     });
     try {
-      const { answer, open } = await this.with(id, instance, undefined, async (drive, target) => ({
+      const { answer, open } = await this.with(id, instance, "test", async (drive, target) => ({
         answer: (await drive.list(target.root)).length,
         open:
           target.protocol === "nfs"
@@ -265,7 +272,7 @@ export class FileStorages {
   private async with<T>(
     id: string,
     instance: string,
-    trace: ((step: ToolStep) => void) | undefined,
+    trace: ((step: ToolStep) => void) | "test" | undefined,
     work: (drive: Drive, target: Target) => Promise<T>,
   ): Promise<T> {
     // Also for a call that waited for a yes while somebody disabled the connection.
@@ -280,6 +287,15 @@ export class FileStorages {
     const keys = (await this.o.settings.get<KnownKeys>(keysOf(id))) ?? {};
     const known = Object.hasOwn(keys, instance) ? keys[instance] : undefined;
     let drive: Drive | undefined;
+    const started = Date.now();
+    const note = (error?: string) =>
+      this.o.calls?.note(id, {
+        name: trace === "test" ? "files.list" : "files",
+        ok: error === undefined,
+        ms: Date.now() - started,
+        ...(error === undefined ? {} : { error }),
+        instance,
+      });
     try {
       drive = await openDrive(target, {
         key: known?.server === server ? known.key : null,
@@ -288,19 +304,26 @@ export class FileStorages {
           await this.o.settings.set(keysOf(id), { ...now, [instance]: { server, key } });
         },
       });
-      return await work(drive, target);
+      const result = await work(drive, target);
+      note();
+      return result;
+    } catch (error) {
+      // "No such file" says nothing about the connection; a test fails with everything.
+      if (!drive || trace === "test" || notReached(error)) note(reasonOf(error));
+      throw error;
     } finally {
       drive?.close();
       // Which server and how, never which file.
-      trace?.({
-        kind: "net",
-        method: target.protocol.toUpperCase(),
-        host: server,
-        status: null,
-        count: 1,
-        sent: 0,
-        received: 0,
-      });
+      if (trace !== "test")
+        trace?.({
+          kind: "net",
+          method: target.protocol.toUpperCase(),
+          host: server,
+          status: null,
+          count: 1,
+          sent: 0,
+          received: 0,
+        });
     }
   }
 

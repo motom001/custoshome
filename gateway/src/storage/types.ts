@@ -59,6 +59,25 @@ export interface Target {
 /** Why something did not work, in words for the assistant and the person. Never holds a password or an answer. */
 export class StorageError extends Error {}
 
+/** The server does not take the user. Some protocols say so only with the first request. */
+export class SignInError extends StorageError {}
+
+const NETWORK_CODES = new Set([
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "EPIPE",
+  "ETIMEDOUT",
+]);
+
+/** Whether the connection itself failed, not only what was asked of the server. */
+export const notReached = (error: unknown): boolean =>
+  error instanceof SignInError ||
+  NETWORK_CODES.has(String((error as { code?: unknown } | null)?.code ?? ""));
+
 /** Nobody moves for this long: the server counts as gone. */
 export const IDLE_MS = 30_000;
 export const CONNECT_MS = 15_000;

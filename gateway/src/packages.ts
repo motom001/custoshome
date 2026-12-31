@@ -25,6 +25,7 @@ import {
   seal,
   unseal,
 } from "@basis-app/server";
+import { ConnectionCalls } from "./connection-calls.ts";
 import { Discovery, finderTools } from "./discovery.ts";
 import { FileStorages } from "./file-storage.ts";
 import { HOME_KIND, Home } from "./home.ts";
@@ -313,10 +314,12 @@ export function createPackages(options: {
     }
     return out;
   };
+  const calls = new ConnectionCalls({ store, logger });
   upstreams = new Upstreams({
     manager,
     tools: options.tools,
     logger,
+    calls,
     ...(options.uploads ? { uploads: options.uploads } : {}),
     ...(options.fetch ? { fetch: options.fetch } : {}),
   });
@@ -325,6 +328,7 @@ export function createPackages(options: {
     tools: options.tools,
     settings: options.store.settings,
     logger,
+    calls,
     ...(options.uploads ? { uploads: options.uploads } : {}),
     ...(options.edits ? { edits: options.edits } : {}),
     issuer: options.issuer ?? "",
@@ -358,6 +362,7 @@ export function createPackages(options: {
     store,
     upstreams: connected,
     fileStorages: storages,
+    calls,
     discovery,
     home,
     serviceAccounts: accounts,

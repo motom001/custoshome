@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { Client, ProtocolError, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import type {
   ConnectionCheck,
   ContentKind,
@@ -8,6 +8,7 @@ import type {
   PackageRef,
 } from "@basis-app/packages";
 import { type McpTool, type McpTools, type ToolStep, mcpNameOf } from "@basis-app/server";
+import type { ConnectionCalls } from "./connection-calls.ts";
 import { oneLine } from "./origin.ts";
 import { ADDRESS_TOOL, FILE_INPUT, type Uploads, sizeOf } from "./uploads.ts";
 import { NAME, VERSION } from "./version.ts";
@@ -240,6 +241,8 @@ export interface UpstreamsOptions {
   logger: Logger;
   /** Files on their way to the upstreams; without it, `uploads` of a package is ignored. */
   uploads?: Uploads;
+  /** Remembers how each connection and call went, for the mark of the connection (#195). */
+  calls?: ConnectionCalls;
   /** For tests: the fetch the MCP client uses. */
   fetch?: typeof fetch;
   clock?: () => number;
@@ -331,7 +334,7 @@ export class Upstreams {
     clearTimeout(this.retries.get(pkg.id));
     const timer = setTimeout(() => {
       this.retries.delete(pkg.id);
-      void this.connect(pkg);
+      void this.connect(pkg, ms > 0);
     }, ms);
     timer.unref?.();
     this.retries.set(pkg.id, timer);
@@ -345,6 +348,7 @@ export class Upstreams {
     this.states.delete(id);
     this.titles.delete(id);
     this.problems.delete(id);
+    await this.o.calls?.remove(id);
   }
 
   private async disconnect(id: string) {
@@ -409,8 +413,10 @@ export class Upstreams {
   }
 
   /** One connection attempt at a time per package: saving the settings and a test may ask at once. */
-  private connect(pkg: PackageRef): Promise<void> {
-    const next = (this.busy.get(pkg.id) ?? Promise.resolve()).then(() => this.connectNow(pkg));
+  private connect(pkg: PackageRef, again = false): Promise<void> {
+    const next = (this.busy.get(pkg.id) ?? Promise.resolve()).then(() =>
+      this.connectNow(pkg, again),
+    );
     const done = next.catch(() => {});
     this.busy.set(pkg.id, done);
     void done.then(() => {
@@ -419,13 +425,14 @@ export class Upstreams {
     return next;
   }
 
-  private async connectNow(pkg: PackageRef): Promise<void> {
+  private async connectNow(pkg: PackageRef, again: boolean): Promise<void> {
     const id = pkg.id;
     this.titles.set(id, pkg.name);
     const upstream = (await this.o.manager.contents(id))[UPSTREAM_KIND] as Upstream | undefined;
     if (!upstream || checkUpstream(upstream).length) return;
     clearTimeout(this.retries.get(id));
     this.retries.delete(id);
+    await this.o.calls?.add(pkg);
     await this.disconnect(id);
     if ((await this.o.manager.instances(id)).some((i) => i.disabled)) {
       this.setTools(id, []);
@@ -433,6 +440,7 @@ export class Upstreams {
       this.problems.delete(id);
       return;
     }
+    const started = Date.now();
     try {
       const link = await this.open(id, upstream);
       if (!link) {
@@ -452,6 +460,7 @@ export class Upstreams {
       const tools = this.toolsOf(id, pkg.name, upstream, listed);
       this.setTools(id, tools);
       this.states.set(id, { state: "connected", tools: tools.length });
+      this.o.calls?.note(id, { name: CHECK_TOOL, ok: true, ms: Date.now() - started });
       this.o.logger.info("Upstream connected", { package: id, tools: tools.length });
     } catch (error) {
       await this.disconnect(id);
@@ -459,7 +468,16 @@ export class Upstreams {
       // Only the kind of error: a message of the upstream may echo the address or more.
       const reason = error instanceof Error ? error.name : "error";
       this.states.set(id, { state: "failed", reason });
-      this.problems.set(id, problemOf(error));
+      const problem = problemOf(error);
+      // A system that is off is tried again and again: the same answer is written down once.
+      if (!again || this.problems.get(id) !== problem)
+        this.o.calls?.note(id, {
+          name: CHECK_TOOL,
+          ok: false,
+          ms: Date.now() - started,
+          error: problem,
+        });
+      this.problems.set(id, problem);
       this.o.logger.warn("Upstream not reachable", { package: id, reason });
       this.later(pkg, RETRY_MS);
     }
@@ -660,7 +678,7 @@ export class Upstreams {
       await this.refresh(id);
       link = this.links.get(id);
     }
-    if (!link) throw new Error("Upstream not connected");
+    if (!link) throw new NotConnected("Upstream not connected");
     return link;
   }
 
@@ -673,6 +691,18 @@ export class Upstreams {
   ) {
     type Answer = { content?: Content[]; isError?: boolean };
     let result: Answer;
+    const started = Date.now();
+    const note = (error?: unknown) => {
+      // Without a connection there was no call; why is written down where it was tried.
+      if (error instanceof NotConnected) return;
+      const ok = error === undefined || answered(error);
+      this.o.calls?.note(id, {
+        name: tool,
+        ok,
+        ms: Date.now() - started,
+        ...(ok ? {} : { error: problemOf(error) }),
+      });
+    };
     try {
       result = (await (
         await this.linkOf(id, false)
@@ -682,17 +712,24 @@ export class Upstreams {
       })) as Answer;
     } catch (error) {
       if (!retry) {
+        note(error);
         await this.refresh(id);
         throw error;
       }
       // The upstream restarted and forgot the session, or the connection broke: once more, newly connected.
-      result = (await (
-        await this.linkOf(id, true)
-      ).client.callTool({
-        name: tool,
-        arguments: input,
-      })) as Answer;
+      try {
+        result = (await (
+          await this.linkOf(id, true)
+        ).client.callTool({
+          name: tool,
+          arguments: input,
+        })) as Answer;
+      } catch (second) {
+        note(second);
+        throw second;
+      }
     }
+    note();
     const text = (result.content ?? [])
       .map((c) => (c.type === "text" ? (c.text ?? "") : `[${c.type}]`))
       .join("\n");
@@ -703,6 +740,11 @@ export class Upstreams {
       : answer;
   }
 }
+
+class NotConnected extends Error {}
+
+/** An error the MCP server itself answered with (an unknown tool, a wrong input): the connection stands. */
+const answered = (error: unknown) => error instanceof ProtocolError;
 
 /**
  * Why a connection failed, for the person who tests it: the HTTP status or the network code, never the message
