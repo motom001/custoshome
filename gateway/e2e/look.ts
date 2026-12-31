@@ -654,13 +654,31 @@ async function approvalsOnPhone(from: Page) {
   await check(page, "approvals-list", { appBar: true });
   const open = await page.locator(".ch-ap-list__open a").count();
   const lines = page.locator(".ch-ap-list [href*='/approvals/']");
+  const chip = (filter: string) =>
+    page.locator(".ch-ap-list .ba-pk-chip").nth(FILTERS.indexOf(filter));
+  /** The list shows only what waits, as it does whenever somebody comes to it. */
+  const onlyOpen = async (when: string) => {
+    if (
+      (await chip("open").getAttribute("aria-pressed")) !== "true" ||
+      (await lines.count()) !== open
+    )
+      problems.push(`approvals: the list does not start with what is open, ${when}`);
+  };
+  await onlyOpen("on the first visit");
+  // Who looks for a word looks in everything.
+  await page.locator('.ch-ap-list input[type="search"]').fill("demo-photos");
+  if (!(await page.locator('.ch-ap-list a[href$="/approvals/d4"]').isVisible()))
+    problems.push("approvals: the search does not find what is done");
+  await page.reload();
+  await page.waitForSelector(".ch-ap-list__open a", { timeout: 15_000 });
+  await onlyOpen("after loading again");
   for (const [filter, ids] of [
     ["allowed", ["d1"]],
     ["denied", ["d2"]],
     ["failed", ["d5", "d3"]],
     ["expired", ["d4"]],
   ] as const) {
-    await page.locator(".ch-ap-list .ba-pk-chip").nth(FILTERS.indexOf(filter)).click();
+    await chip(filter).click();
     const shown = (await lines.evaluateAll((all) =>
       all.map((a) => (a as HTMLAnchorElement).pathname.split("/").at(-1)),
     )) as string[];
@@ -671,10 +689,15 @@ async function approvalsOnPhone(from: Page) {
   }
   await page.locator(".ch-ap-list__day").first().scrollIntoViewIfNeeded();
   await check(page, "approvals-done", { appBar: true });
-  await page.locator(".ch-ap-list .ba-pk-chip").first().click();
+  await chip("allowed").click();
   await page.locator('.ch-ap-list a[href$="/approvals/d1"]').click();
   await page.waitForSelector(".ch-ap__did", { timeout: 5000 });
   await check(page, "approvals-done-plan", { appBar: true });
+  // On a phone the way back leads to the same list.
+  await page.goBack();
+  await page.waitForSelector(".ch-ap-list__open a", { timeout: 5000 });
+  if ((await chip("allowed").getAttribute("aria-pressed")) !== "true")
+    problems.push("approvals: the way back from a request forgets the filter");
   // The notification of a request that was answered elsewhere leads to it.
   await page.goto(`${BASE}/approvals#d2`);
   await page.reload();
@@ -763,6 +786,8 @@ async function approvalsOnPhone(from: Page) {
       for (let up = el.parentElement; up; up = up.parentElement) scrolled += up.scrollTop;
       return [left, top + scrolled, width].map(Math.round);
     });
+  await onlyOpen("in the Workbench");
+  await chip("all").click();
   const before = await placeOfList();
   await page.locator('.ch-ap-list a[href$="/approvals/d1"]').click();
   await page.waitForSelector(".ch-ap__did", { timeout: 5000 });
@@ -776,6 +801,12 @@ async function approvalsOnPhone(from: Page) {
   if ((await page.locator(".ch-ap__did").last().locator("li").count()) !== 3)
     problems.push("approvals: a release does not list what ran through it (#164)");
   await page.screenshot({ path: join(OUT, `approvals-runs-${theme}.png`) });
+  // Another area and back: it starts with what is open again.
+  await page.locator('a[href$="/workbench/calls"]').first().click();
+  await page.waitForSelector(".ch-ap-list", { state: "detached", timeout: 5000 });
+  await page.locator('a[href$="/workbench/approvals"]').first().click();
+  await page.waitForSelector(".ch-ap-list__open a", { timeout: 5000 });
+  await onlyOpen("after another area");
   // The devices that are told stand in "My account" (#194).
   for (const [width, name] of [
     [1280, "notifications"],
