@@ -7,6 +7,7 @@ import { maintenanceChanged } from "@basis-app/ui";
 import { type Texts, countsChangedOnChange } from "@basis-app/workbench";
 import type { Denied } from "./AfterDeny.tsx";
 import {
+  RESULTS,
   WORDS,
   type Answer,
   type Lang,
@@ -24,6 +25,15 @@ import {
 } from "./approvals.ts";
 
 export const API = "/api/approvals";
+/** What the list can show. What waits is always there; "open" shows nothing else, and the page starts with it. */
+export const FILTERS = ["all", "open", "runs", ...RESULTS] as const;
+export interface Wanted {
+  readonly filter: (typeof FILTERS)[number];
+  readonly chat: string;
+  readonly search: string;
+}
+const START: Wanted = { filter: "open", chat: "", search: "" };
+
 const EVERY_MS = 3000;
 const DONE_EVERY_MS = 10_000;
 
@@ -78,6 +88,11 @@ export function useApprovals({
   // After a no the page asks whether that is enough (#174).
   const [denied, setDenied] = useState<Denied | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  // Kept here, so that on a phone the way back from a request leads to the same list; who leaves the page starts anew.
+  const [wanted, setWanted] = useState(START);
+  useEffect(() => {
+    if (!visible) setWanted(START);
+  }, [visible]);
   const counted = useMemo(() => countsChangedOnChange(), []);
 
   const loadDone = useCallback(async () => {
@@ -213,6 +228,15 @@ export function useApprovals({
     denied,
     now,
     byItself,
+    wanted,
+    /** A chat or a word is looked for in everything, not only in what waits. */
+    want: (change: Partial<Wanted>) => {
+      setWanted((was) => {
+        const next = { ...was, ...change };
+        const looks = change.chat || change.search;
+        return looks && next.filter === "open" ? { ...next, filter: "all" } : next;
+      });
+    },
     nameOf,
     reply: async (r: Request, key: string, how: Reply) => {
       const what = headline(r, lang);

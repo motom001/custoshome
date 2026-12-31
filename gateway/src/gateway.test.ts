@@ -55,8 +55,16 @@ describe("connecting Claude to CustosHome", () => {
     ).toString(),
   });
 
-  /** Registration, sign-in, consent and token, as Claude and the person's browser do it. */
-  async function connect(): Promise<Client> {
+  const signIn = async (email: string, password: string) =>
+    (await fetch(`${base}/signin`, form({ email, password, next: "/" }))).headers
+      .get("set-cookie")!
+      .split(";")[0]!;
+
+  /**
+   * Registration, sign-in, consent and token, as Claude and the person's browser do it. Sam opens pairing; `as` is
+   * the browser of the person who approves, default Sam's.
+   */
+  async function connect(as?: string): Promise<Client> {
     const meta = (await (await fetch(`${base}/.well-known/oauth-authorization-server`)).json()) as {
       registration_endpoint: string;
     };
@@ -86,11 +94,7 @@ describe("connecting Claude to CustosHome", () => {
         "location",
       )!,
     );
-    const signedIn = await fetch(
-      `${base}/signin`,
-      form({ email: "sam@example.org", password: "demo-password-sam", next: "/" }),
-    );
-    cookie = signedIn.headers.get("set-cookie")!.split(";")[0]!;
+    cookie = await signIn("sam@example.org", "demo-password-sam");
     // A new AI assistant is accepted only while the admin has opened pairing (basis-app #299).
     const pairing = await fetch(`${base}/api/assistants/pairing`, {
       method: "PUT",
@@ -106,7 +110,7 @@ describe("connecting Claude to CustosHome", () => {
           decision: "allow",
           scope: ["mcp:read", "mcp:write"],
         },
-        { cookie },
+        { cookie: as ?? cookie },
       ),
     );
     const code = new URL(back.headers.get("location")!).searchParams.get("code")!;
@@ -244,6 +248,75 @@ describe("connecting Claude to CustosHome", () => {
     expect(text(await call)).toBe("Restarted.");
     expect(restarts).toBe(1);
     await client.close();
+  });
+
+  it("brings the requests of an AI assistant only to the person who approved it", async () => {
+    const ran: string[] = [];
+    gateway.tools.add({
+      name: "demo.light",
+      title: { en: "Switch a light", de: "Licht schalten" },
+      description: "Made-up write tool for this test.",
+      kind: "write",
+      preview: async () => "Would switch.",
+      run: async (_, { actor }) => {
+        ran.push(actor.account!.name);
+        return "Switched.";
+      },
+    });
+    const system = { account: null, via: "system", viaId: null } as const;
+    const lea = await gateway.accounts.create(system, {
+      email: "lea@example.org",
+      name: "Lea Demo",
+    });
+    await gateway.password.setPassword(system, lea.id, "demo-password-lea");
+    const leasBrowser = await signIn("lea@example.org", "demo-password-lea");
+    // Both use Claude, from the same address: two connections, one per person.
+    const sams = await connect();
+    const leas = await connect(leasBrowser);
+    const samsBrowser = cookie;
+    const session = { account: sam, via: "session", viaId: "s", fresh: true } as const;
+    const connections = await gateway.oauth.connections(session, { all: true });
+    expect(connections.map((c) => c.accountId).sort()).toEqual([sam.id, lea.id].sort());
+    await gateway.rights.setMany(
+      session,
+      connections.map((c) => ({
+        column: { kind: "connection" as const, id: c.id },
+        row: "demo.light",
+        level: "confirm" as const,
+      })),
+    );
+    const waiting = async (browser: string) =>
+      (
+        (await (await fetch(`${base}/api/approvals`, { headers: { cookie: browser } })).json()) as {
+          waiting: { id: string }[];
+        }
+      ).waiting;
+    const allow = async (browser: string, id: string) =>
+      (
+        await fetch(`${base}/api/approvals/${id}`, {
+          method: "POST",
+          headers: { cookie: browser, origin: base, "content-type": "application/json" },
+          body: JSON.stringify({ allow: true }),
+        })
+      ).status;
+
+    for (const [client, own, other, name] of [
+      [leas, leasBrowser, samsBrowser, "Lea Demo"],
+      [sams, samsBrowser, leasBrowser, "Sam Demo"],
+    ] as const) {
+      const call = client.callTool({ name: "demo_light", arguments: {} });
+      await expect.poll(() => waiting(own)).toHaveLength(1);
+      // The other one neither sees nor answers it, not even the admin.
+      expect(await waiting(other)).toEqual([]);
+      const [asked] = await waiting(own);
+      expect(await allow(other, asked!.id)).toBe(404);
+      expect(ran).not.toContain(name);
+      expect(await allow(own, asked!.id)).toBe(204);
+      expect(text(await call)).toBe("Switched.");
+      expect(ran).toContain(name);
+    }
+    await leas.close();
+    await sams.close();
   });
 
   it("keeps a change that locks itself closed for an API key until its own row allows it", async () => {
@@ -1093,6 +1166,20 @@ settings:
       );
       expect(all).toContain('"edits":"(not kept)"');
       expect(all).not.toMatch(/butter|bread/u);
+    });
+
+    it("leaves a disabled connection alone until it is enabled again (#197)", async () => {
+      const { manager, fileStorages } = gateway.packages;
+      await manager.enableInstance("storage", "cellar", false, admin);
+      await fileStorages.refresh("storage");
+      expect(gateway.tools.list().some((t) => t.name.startsWith("storage."))).toBe(false);
+      expect(await fileStorages.check("storage", "cellar")).toMatchObject({
+        ok: false,
+        error: "This connection is disabled.",
+      });
+      await manager.enableInstance("storage", "cellar", true, admin);
+      await fileStorages.refresh("storage");
+      expect(text(await call("list", { instance: "cellar" }))).toContain("note.txt");
     });
 
     it("keeps several servers apart and tests each connection", async () => {

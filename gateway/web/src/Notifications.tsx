@@ -2,11 +2,10 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Notice, Tag } from "@basis-app/ui";
 import { type PushAnswer, type Texts, browserPush, deviceName } from "@basis-app/workbench";
-import { WORDS, type Answer, type Said } from "./approvals.ts";
-import { API, langOf, useSend } from "./useApprovals.ts";
+import { WORDS, type Said } from "./approvals.ts";
+import { langOf, useSend } from "./useApprovals.ts";
 
 const PUSH_API = "/api/push";
-const ignore = () => undefined;
 
 /** The id the server gives a device: the SHA-256 of its address at the push service. */
 async function deviceIdOf(endpoint: string): Promise<string> {
@@ -42,7 +41,6 @@ export function Notifications({ texts }: { readonly texts: Texts }) {
   const t = texts.t;
   const lang = langOf(texts);
   const send = useSend(texts);
-  const [localOnly, setLocalOnly] = useState(false);
   const w = WORDS[lang];
   const push = useMemo(() => browserPush(), []);
   const [answer, setAnswer] = useState<PushAnswer | null>(null);
@@ -60,10 +58,7 @@ export function Notifications({ texts }: { readonly texts: Texts }) {
   }, [push, send]);
   useEffect(() => {
     load().catch(() => undefined);
-    void send(API).then(async (response) => {
-      if (response.ok) setLocalOnly(((await response.json()) as Answer).localOnly);
-    }, ignore);
-  }, [load, send]);
+  }, [load]);
 
   const act = async (key: string, work: () => Promise<Said | null>) => {
     setBusy(key);
@@ -130,7 +125,6 @@ export function Notifications({ texts }: { readonly texts: Texts }) {
   return (
     <div className="ch-ap ch-push">
       <p className="ch-ap__quiet">{t("workbench.approvals.push.lead")}</p>
-      {localOnly && <Notice tone="warn">{t("workbench.approvals.push.local-only")}</Notice>}
       {support !== "yes" ? (
         <Notice tone="info">{t(`workbench.approvals.push.${support}`)}</Notice>
       ) : (
