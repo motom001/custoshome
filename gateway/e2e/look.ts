@@ -170,7 +170,6 @@ async function approvalsFollow(page: Page) {
         waiting: Array.from({ length: waiting }, (_, i) => ({ id: String(i) })),
         releases: [],
         releaseMinutes: [15, 60],
-        localOnly: false,
       },
     }),
   );
@@ -528,7 +527,6 @@ async function approvalsOnPhone(from: Page) {
         sameMinutes: 15,
         locks,
         maintenance: { on: false, may: true },
-        localOnly: false,
       },
     }),
   );

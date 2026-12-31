@@ -47,7 +47,6 @@ import {
   UserList,
   UsersLead,
   VersionsPage,
-  WebAccessSetting,
   WorkArea,
   Workbench,
   createAreaList,
@@ -437,10 +436,9 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
                 onRemoved={() => go(href("users"))}
               />
             ) : (
-              // Sign-in protection for everyone (no passkeys in CustosHome yet) and "local network only".
+              // Sign-in protection for everyone (no passkeys in CustosHome yet).
               <UsersLead texts={texts} narrow={narrow}>
                 <SignInProtection texts={texts} />
-                <WebAccessSetting texts={texts} />
               </UsersLead>
             ),
         };

@@ -25,7 +25,7 @@
     "gateway"
   ],
   "overrides": {
-    "@basis-app/packages": "0.15.1-next.202612310217",
-    "@basis-app/ui": "0.11.1-next.202612300939"
+    "@basis-app/packages": "0.15.1-next.202612312011",
+    "@basis-app/ui": "0.11.1-next.202612312011"
   }
 }
