@@ -7,6 +7,8 @@ export interface Denied {
   readonly id: string;
   readonly what: string;
   readonly app: string;
+  /** An API key asked, not an assistant. */
+  readonly byKey: boolean;
 }
 
 function Option({
@@ -116,7 +118,8 @@ export function AfterDeny({
           disabled={busy !== null}
           onChoose={onLock}
         >
-          <strong className="ch-ap__tone--warn">{w.lockAll}</strong> {w.lockHelp}
+          <strong className="ch-ap__tone--warn">{denied.byKey ? w.lockKey : w.lockAll}</strong>{" "}
+          {w.lockHelp}
         </Option>
         {mayStopAll && (
           <Option
