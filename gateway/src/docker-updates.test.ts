@@ -375,6 +375,21 @@ describe("steps of an update", () => {
     expect(asked).toEqual([]);
   });
 
+  it("never touches the container whose network it uses", async () => {
+    containers.push(
+      garden({
+        Id: hex("c"),
+        Name: "/custos",
+        HostConfig: { NetworkMode: `container:${hex("a")}` },
+      }),
+    );
+    updates = new DockerUpdates({ socket, self: hex("c") });
+    const r = await step("POST", "garden/replace?tag=2");
+    expect(r).toMatchObject({ status: 403 });
+    expect(r.body.message).toContain("CustosHome uses the network of garden");
+    expect(asked).toEqual([]);
+  });
+
   it("takes a container and a tag, nothing else", async () => {
     for (const [method, path] of [
       ["POST", "garden/replace?tag=2&image=evil"],

@@ -520,8 +520,8 @@ export class DockerUpdates {
     if (c.Id === this.self || /(^|\/)custoshome$/u.test(repository))
       throw new NotTaken(`${name} is CustosHome itself. ${manual}`, 403);
     if (this.self) {
-      const me = await this.container(this.self).catch(() => null);
-      const mode = me?.HostConfig.NetworkMode ?? "";
+      const me = (await this.list()).find((l) => l.Id === this.self);
+      const mode = me?.HostConfig?.NetworkMode ?? "";
       if (mode === `container:${c.Id}` || mode === `container:${name}`)
         throw new NotTaken(`CustosHome uses the network of ${name}. ${manual}`, 403);
     }
