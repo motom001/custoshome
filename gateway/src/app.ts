@@ -50,6 +50,7 @@ import { toolsWithOrigin, withProgram } from "./origin.ts";
 import { createMaintenance } from "./maintenance.ts";
 import { PlanApprovals, PlanConfirmations, Plans, planTools } from "./plans.ts";
 import { withInstructions } from "./together.ts";
+import { TextEdits } from "./text-edits.ts";
 import { DOWNLOAD_BASE, UPLOAD_BASE, UploadRequestLog, Uploads, uploadTool } from "./uploads.ts";
 import { NAME, VERSION } from "./version.ts";
 import { workbenchRoutes } from "./workbench.ts";
@@ -195,6 +196,9 @@ export function createGateway(options: {
     ...(data ? { dir: join(data.dir, "incoming") } : {}),
   });
   accounts.onAccessEnded(async (id) => uploads.endAccount(id));
+  // Changes of text files: the person sees the lines, no log does (#192).
+  const edits = new TextEdits(clock);
+  requests.contentOf = (tool) => edits.reads(tool);
   // CustosHome itself asks the person before an AI assistant changes something (#149): the call waits until they
   // answered in the browser, told by a notification on their devices. The assistant gets no code to confirm with.
   const push = new WebPush({ settings: store.settings, key, subject: issuer, clock });
@@ -204,6 +208,7 @@ export function createGateway(options: {
     { store, log, clock, push, url: `${new URL(issuer).origin}${APPROVALS_BASE}` },
     plans,
     uploads,
+    edits,
   );
   accounts.onAccessEnded((id) => approvals.endAccount(id));
   accounts.onAccessEnded((id) => push.endAccount(id));
@@ -216,6 +221,7 @@ export function createGateway(options: {
     approvals,
     plans,
     uploads,
+    edits,
   });
 
   // The net below every package and every passed-through server: no password, token or key of a system in an answer, a
@@ -279,6 +285,7 @@ export function createGateway(options: {
     tools,
     rights,
     uploads,
+    edits,
     issuer: new URL(issuer).origin,
     connected,
     blobs: options.blobs ?? memoryBlobs(),

@@ -200,6 +200,17 @@ export async function openSftp(
         throw error;
       }
     },
+    overwrite: async (path, content) => {
+      await fence(path);
+      const file = await ask<Buffer>((done) => sftp.open(path, "r+", done));
+      try {
+        if (content.length)
+          await ask<void>((done) => sftp.write(file, content, 0, content.length, 0, done));
+        await ask<void>((done) => sftp.fsetstat(file, { size: content.length } as never, done));
+      } finally {
+        await ask<void>((done) => sftp.close(file, done));
+      }
+    },
     makeFolder: async (path) => {
       await fence(parentOf(path));
       await ask<void>((done) => sftp.mkdir(path, done));

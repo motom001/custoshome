@@ -9,6 +9,11 @@ export interface Drive {
   read(path: string): Promise<Readable>;
   /** Without `replace` an existing file stays as it is and the call fails. */
   write(path: string, source: Readable, bytes: number, replace: boolean): Promise<void>;
+  /**
+   * New content for a small file that is there. It stays the same file, so its owner and rights do not change; unlike
+   * `write` it can break off half way, so the caller checks.
+   */
+  overwrite(path: string, content: Buffer): Promise<void>;
   makeFolder(path: string): Promise<void>;
   /** Never onto something that is there. */
   move(from: string, to: string): Promise<void>;

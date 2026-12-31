@@ -23,6 +23,7 @@ const NFS = 100003;
 const MOUNT = 100005;
 const PROC = {
   getattr: 1,
+  setattr: 2,
   lookup: 3,
   read: 6,
   write: 7,
@@ -486,6 +487,33 @@ export async function openNfs(target: Target): Promise<Drive> {
         await ask(PROC.remove, opaque(folder), text(part)).catch(() => {});
         throw error;
       }
+    },
+    overwrite: async (path, content) => {
+      const { handle, is } = await walk(path);
+      if (is.type === LINK) throw new StorageError("Links are not followed over NFS.");
+      for (let at = 0; at < content.length;) {
+        const piece = content.subarray(at, at + writeMax);
+        // 2: on the disk before the server answers.
+        const r = await ask(
+          PROC.write,
+          opaque(handle),
+          u64(BigInt(at)),
+          u32(piece.length, 2),
+          opaque(piece),
+        );
+        r.change();
+        const n = r.u32();
+        if (!n) throw new StorageError("The file did not arrive whole.");
+        at += n;
+      }
+      // Only the size: no rights, no owner, no times, no condition.
+      await ask(
+        PROC.setattr,
+        opaque(handle),
+        u32(0, 0, 0, 1),
+        u64(BigInt(content.length)),
+        u32(0, 0, 0),
+      );
     },
     makeFolder: async (path) => {
       const { folder, name } = await folderOf(path);

@@ -317,7 +317,11 @@ export function fakeSftp(key: string): Promise<Fake> {
           }),
         );
         sftp.on("SETSTAT", (id) => void sftp.status(id, S.OK));
-        sftp.on("FSETSTAT", (id) => void sftp.status(id, S.OK));
+        sftp.on("FSETSTAT", (id, h, to) =>
+          attempt(id, () => {
+            if (to.size !== undefined) fs.ftruncateSync(at(h) as number, to.size);
+          }),
+        );
         sftp.on("MKDIR", (id, path) => attempt(id, () => fs.mkdirSync(on(path))));
         sftp.on("RMDIR", (id, path) => attempt(id, () => fs.rmdirSync(on(path))));
         sftp.on("REMOVE", (id, path) => attempt(id, () => fs.unlinkSync(on(path))));

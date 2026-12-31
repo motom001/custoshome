@@ -15,6 +15,8 @@ export interface Request extends WaitingApproval {
     readonly endings: readonly string[];
     readonly given?: { readonly name: string; readonly bytes: number };
   };
+  /** The lines it changes in a text file (#192); null: the server no longer knows them. */
+  readonly changes?: readonly LineChange[] | null;
   /** Asked every time: no release covers it. */
   readonly always?: true;
   /** Which rights on what (#172). */
@@ -33,6 +35,13 @@ export interface Request extends WaitingApproval {
   /** What the assistant says about itself; nobody checked it. */
   readonly origin?: { readonly chat?: string; readonly why?: string; readonly program?: string };
 }
+export type LineChange =
+  | {
+      readonly kind: "same" | "removed" | "added";
+      readonly line: number;
+      readonly text: string;
+    }
+  | { readonly kind: "gap" };
 type Outcome = "allowed" | "denied" | "expired";
 export interface Hint {
   readonly why: "denied" | "same-denied" | "no-chat" | "first" | "known" | "some";
@@ -294,6 +303,11 @@ export const WORDS = {
     turnOn: "Switch on",
     turnOff: "Switch off",
     since: (date: string) => `since ${date}`,
+    lines: "What changes in the file",
+    lineRemoved: "Old",
+    lineAdded: "New",
+    lineGap: "Lines in between stay as they are",
+    linesLost: "The changed lines can no longer be shown. Please deny this request.",
     fileMissing: (app: string) =>
       `${app} could not send the file itself. Drop it here or choose it; then you can allow this.`,
     fileChoose: "Choose a file",
@@ -462,6 +476,11 @@ export const WORDS = {
     turnOn: "Einschalten",
     turnOff: "Ausschalten",
     since: (date: string) => `seit ${date}`,
+    lines: "Was sich in der Datei ändert",
+    lineRemoved: "Alt",
+    lineAdded: "Neu",
+    lineGap: "Zeilen dazwischen bleiben, wie sie sind",
+    linesLost: "Die geänderten Zeilen lassen sich nicht mehr zeigen. Bitte lehne die Anfrage ab.",
     fileMissing: (app: string) =>
       `${app} konnte die Datei nicht selbst schicken. Zieh sie hier hinein oder wähl sie aus, dann kannst du zulassen.`,
     fileChoose: "Datei auswählen",

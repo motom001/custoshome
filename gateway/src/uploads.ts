@@ -93,7 +93,7 @@ const hash = (text: string) => createHash("sha256").update(text).digest("base64u
 const ownerOf = (actor: Actor) => `${actor.account!.id}:${actor.viaId ?? ""}`;
 
 /** Files belong to a tool, whichever connection of a package it is called for: `nas.@cellar.files.store`. */
-const toolOf = (path: string) => path.replace(/\.@[^.]+/u, "");
+export const toolOf = (path: string) => path.replace(/\.@[^.]+/u, "");
 
 /** `1.2 MB`, `1,2 MB`. */
 export function sizeOf(bytes: number, lang: "en" | "de" = "en"): string {
@@ -569,9 +569,30 @@ export function uploadTool(
 
 const SECRET = /(\/(?:upload|download)\/)[\w-]{43}/gu;
 
-/** Keeps the addresses out of the log of calls, whatever it is set to keep. */
+/** Keeps the addresses and the content of files (#192) out of the log of calls, whatever it is set to keep. */
 export class UploadRequestLog extends RequestLog {
-  override record(call: RequestCall) {
+  /** Whether the answer of this tool is the content of a file. */
+  contentOf: (tool: string) => boolean = () => false;
+
+  override record(given: RequestCall) {
+    let call =
+      given.answer !== undefined && this.contentOf(given.line.target ?? "")
+        ? { ...given, answer: "(content of a file, not kept)" }
+        : given;
+    // A plan that names such a change is refused, but its call is logged.
+    const { steps } = (call.input ?? {}) as { steps?: unknown };
+    if (Array.isArray(steps))
+      call = {
+        ...call,
+        input: {
+          ...(call.input as object),
+          steps: (steps as ({ input?: { edits?: unknown } } | null)[]).map((s) =>
+            s?.input?.edits === undefined
+              ? s
+              : { ...s, input: { ...s.input, edits: "(not kept)" } },
+          ),
+        },
+      };
     const text = JSON.stringify(call);
     return super.record(
       text.includes(`${UPLOAD_BASE}/`) || text.includes(`${DOWNLOAD_BASE}/`)

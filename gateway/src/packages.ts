@@ -29,6 +29,7 @@ import { Discovery, finderTools } from "./discovery.ts";
 import { FileStorages } from "./file-storage.ts";
 import { HOME_KIND, Home } from "./home.ts";
 import { SERVICE_KIND, Services } from "./service.ts";
+import type { TextEdits } from "./text-edits.ts";
 import type { Uploads } from "./uploads.ts";
 import { Upstreams } from "./upstream.ts";
 import { NETWORK_RIGHT_TEXTS, NETWORK_RIGHTS, networkApi } from "./network/api.ts";
@@ -167,6 +168,8 @@ export function createPackages(options: {
   local?: LocalServices;
   /** Files AI assistants hand over to pass-through packages (#162). */
   uploads?: Uploads;
+  /** Changes of text files over the file packages (#192). */
+  edits?: TextEdits;
   /** Address of CustosHome, for files to download (#179). */
   issuer?: string;
   /** Whether the connection of an AI assistant still stands. */
@@ -323,6 +326,7 @@ export function createPackages(options: {
     settings: options.store.settings,
     logger,
     ...(options.uploads ? { uploads: options.uploads } : {}),
+    ...(options.edits ? { edits: options.edits } : {}),
     issuer: options.issuer ?? "",
     connected: options.connected ?? (async () => true),
   });

@@ -624,6 +624,43 @@ body {
   font-size: 0.875rem;
   overflow-wrap: anywhere;
 }
+.ch-ap__lines {
+  max-height: 60vh;
+  overflow: auto;
+  border: 1px solid var(--ba-line);
+  border-radius: var(--ba-radius);
+}
+.ch-ap__lines table {
+  width: 100%;
+  border-collapse: collapse;
+  font:
+    0.8125rem/1.5 ui-monospace,
+    monospace;
+}
+.ch-ap__lines td {
+  padding: 1px 6px;
+  vertical-align: top;
+  border: 0;
+}
+.ch-ap__lines td:first-child {
+  width: 1%;
+  text-align: end;
+  color: var(--ba-muted);
+}
+.ch-ap__lines td:nth-child(2) {
+  width: 1ch;
+  font-weight: 700;
+}
+.ch-ap__lines td:last-child {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ch-ap__line--removed {
+  background: color-mix(in srgb, var(--ba-bad) 14%, transparent);
+}
+.ch-ap__line--added {
+  background: color-mix(in srgb, var(--ba-good) 14%, transparent);
+}
 .ch-ap__input {
   max-height: 40vh;
   margin: 6px 0 0;

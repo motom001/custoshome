@@ -17,6 +17,7 @@
  *   - on a phone, a waiting plan does not fit the screen (#172), something on it sticks out or overlaps, or "all of this kind" does not reach the server (#158),
  *   - a release (#164) does not list what ran through it,
  *   - a request that waits for a file (#162) can be allowed without it,
+ *   - a request whose changed lines (#192) are lost can be allowed,
  *   - an open page does not say that CustosHome is away, or that a newer version runs after it is back,
  *   - "My account" does not stand in the three columns (groups, items, the chosen item),
  *   - Enter in a field does not send its form (setup, password, sign-in).
@@ -414,6 +415,45 @@ async function approvalsOnPhone(from: Page) {
               program: "Claude-User",
             },
           })),
+          ...["lines", "lost"].map((id) => ({
+            ...deletes(id, ""),
+            app: "API key DomusVigil",
+            tool: "sftp.@nas.files.edit",
+            title: { en: "SFTP: Change a text file", de: "SFTP: Textdatei ändern" },
+            scope: "sftp.@nas",
+            scopeTitle: { en: "SFTP: Compose files", de: "SFTP: Compose-Dateien" },
+            preview: dark
+              ? 'Ändert eine Stelle in "photos/compose.yaml" (SFTP, Compose-Dateien).\nAchtung: Eine Compose-Datei bestimmt, was auf dem Server läuft und worauf es zugreift.'
+              : 'Changes one place in "photos/compose.yaml" (SFTP, Compose files).\nCareful: a compose file decides what runs on the server and what it can reach.',
+            input: JSON.stringify({ path: "photos/compose.yaml", edits: "1 (0f3a)" }, null, 2),
+            deletes: false,
+            sameKind: undefined,
+            table: [
+              {
+                system: { en: "SFTP: Compose files", de: "SFTP: Compose-Dateien" },
+                rows: [
+                  {
+                    title: { en: "Change a text file", de: "Textdatei ändern" },
+                    choices: [],
+                    rights: ["U"],
+                  },
+                ],
+              },
+            ],
+            always: true,
+            changes:
+              id === "lost"
+                ? null
+                : [
+                    { kind: "same", line: 2, text: "  photos:" },
+                    { kind: "same", line: 3, text: "    container_name: demo-photos" },
+                    { kind: "removed", line: 4, text: "    image: ghcr.io/demo/photos:1.4.0" },
+                    { kind: "added", line: 4, text: "    image: ghcr.io/demo/photos:1.5.0" },
+                    { kind: "same", line: 5, text: "    restart: unless-stopped" },
+                  ],
+            hint: { why: "no-chat", allowed: 0, denied: 0, latest: [] },
+            origin: undefined,
+          })),
         ],
         releases: [
           {
@@ -603,7 +643,7 @@ async function approvalsOnPhone(from: Page) {
   await page.locator(".ch-ap__runs .ba-disclosure").click();
   if ((await page.locator(".ch-ap__runs li:visible").count()) !== 3)
     problems.push("approvals: a release does not list what ran through it (#164)");
-  for (const [id, width] of ["plan", "a", "departs", "b", "file0"].flatMap((id) =>
+  for (const [id, width] of ["plan", "a", "departs", "b", "file0", "lines"].flatMap((id) =>
     [375, 320].map((width) => [id, width] as const),
   )) {
     await page.setViewportSize({ width, height: 812 });
@@ -714,6 +754,14 @@ async function approvalsOnPhone(from: Page) {
     const allow = card(id).locator(".ch-ap__answers--main .ba-button").nth(1);
     if ((await allow.isDisabled()) !== (i === 0))
       problems.push("approvals: a request can be allowed without its file, or not with it");
+  }
+  // The changed lines of a text file (#192); nobody allows what the page cannot show.
+  for (const id of ["lines", "lost"]) {
+    await turnTo(id);
+    await check(page, `approvals-${id}`, { appBar: true });
+    const allow = card(id).locator(".ch-ap__answers--main .ba-button").nth(1);
+    if ((await allow.isDisabled()) !== (id === "lost"))
+      problems.push(`approvals: allowing the request "${id}" is wrongly open or closed`);
   }
   // After a no the page asks whether that is enough (#174).
   await page.route("**/api/approvals/*/lock", (route) => {

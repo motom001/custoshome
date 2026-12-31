@@ -64,6 +64,7 @@ import { hashOf } from "./input-hash.ts";
 import { type Covering, type PlannedCall, ReleaseRuns } from "./release-runs.ts";
 import { type AccessLock, AccessLocks, stands } from "./access-locks.ts";
 import { type How, type PastRequest, RequestHistory } from "./request-history.ts";
+import type { LineChange, TextEdits } from "./text-edits.ts";
 import { ADDRESS_TOOL, FILE_INPUT, type HeldFile, type Uploads } from "./uploads.ts";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/validators/ajv";
 
@@ -420,7 +421,11 @@ export class PlanApprovals extends Approvals {
   /** What a call acts on, by the object of its input (#172). */
   private readonly acts = new WeakMap<object, Omit<TableRow, "title">>();
 
+  /** The lines a call would change in a text file, by the object of its input (#192). */
+  private readonly lines = new WeakMap<object, LineChange[]>();
+
   private readonly uploads: Uploads | undefined;
+  private readonly edits: TextEdits | undefined;
   private readonly plans: Plans;
   private readonly byKind: KindReleases;
   private readonly state: Store["short"];
@@ -433,9 +438,10 @@ export class PlanApprovals extends Approvals {
   private readonly audit: AuditLog;
   together: Together | undefined;
 
-  constructor(options: ApprovalsOptions, plans: Plans, uploads?: Uploads) {
+  constructor(options: ApprovalsOptions, plans: Plans, uploads?: Uploads, edits?: TextEdits) {
     super(options);
     this.uploads = uploads;
+    this.edits = edits;
     this.plans = plans;
     this.byKind = new KindReleases(options.store, options.clock);
     this.state = options.store.short;
@@ -453,6 +459,12 @@ export class PlanApprovals extends Approvals {
   /** A call that hands a file over: asked every time, and without a file only the person can add it (#162). */
   handsOver(args: object, wants: WantedFile | null): void {
     this.files.set(args, wants);
+  }
+
+  /** This call changes these lines of a text file: they are shown, and it is asked by itself. */
+  changes(args: object, lines: LineChange[]): void {
+    this.files.set(args, null);
+    this.lines.set(args, lines);
   }
 
   comesFrom(args: object, origin: Origin): void {
@@ -490,7 +502,7 @@ export class PlanApprovals extends Approvals {
   override async released(actor: Actor, tool: string, needs: readonly Right[]): Promise<boolean> {
     // They reach nothing themselves, also where reading is asked for all of CustosHome: the plan is what is asked.
     if (PLAN_TOOLS.has(tool)) return true;
-    if (this.uploads?.takes(tool)) return false;
+    if (this.uploads?.takes(tool) || this.edits?.takes(tool)) return false;
     if (this.outside.getStore() || !(await super.released(actor, tool, needs))) return false;
     this.runs.through(await this.systemRelease(actor, tool));
     return true;
@@ -516,6 +528,9 @@ export class PlanApprovals extends Approvals {
 
   /** Holds the call; what is not answered by then may run out, and is noted for the list of what is done. */
   override async hold(given: Parameters<Approvals["hold"]>[0]): ReturnType<Approvals["hold"]> {
+    const lines = this.lines.get(given.args as object);
+    // Before the request exists, so that the page never shows it without them.
+    if (lines) this.edits?.keep(callOf(given.actor, given.tool, given.args), lines);
     const held = await this.held(given);
     if (held.isNew && held.outcome === "waiting") {
       const { actor, tool, args } = given;
@@ -629,6 +644,8 @@ export class PlanApprovals extends Approvals {
         : "The steps of this plan can no longer be shown. Please deny it.";
       return { ...forPage(asked), ...(shown ?? { preview: lost }) };
     }
+    if (this.edits?.takes(asked.tool))
+      return { ...forPage(asked), changes: this.edits.changesOf(markOf(asked)?.call) };
     const wants = wantedFileOf(asked);
     if (!wants) return forPage(asked);
     const file = this.uploads?.addedTo(wants.call);
@@ -777,6 +794,9 @@ export class PlanApprovals extends Approvals {
     }
     if (input.allow) {
       const asked = wanted;
+      // Nobody allows lines they cannot see.
+      if (asked && this.edits?.takes(asked.tool) && !this.edits.changesOf(markOf(asked)?.call))
+        throw new Refused("invalid");
       const code = asked?.tool === PROPOSE ? CODE.exec(asked.preview)?.[1] : undefined;
       if (asked?.tool === PROPOSE && !(code && (await this.plans.shown(actor, code))))
         throw new Refused("invalid");
@@ -948,6 +968,7 @@ export class PlanConfirmations extends Confirmations {
   private readonly plans: Plans;
   private readonly may: Rights;
   private readonly uploads: Uploads | undefined;
+  private readonly edits: TextEdits | undefined;
   private readonly together: Together;
   private readonly ajv = new AjvJsonSchemaValidator();
   /** Set once the list of tools exists; it needs the rights first. */
@@ -962,19 +983,25 @@ export class PlanConfirmations extends Confirmations {
     approvals: PlanApprovals;
     plans: Plans;
     uploads?: Uploads;
+    edits?: TextEdits;
   }) {
     const { store, log, clock, rights, requests, approvals } = options;
     super(store, log, clock, rights, requests, approvals);
     this.asks = approvals;
     this.plans = options.plans;
     this.uploads = options.uploads;
+    this.edits = options.edits;
     this.may = rights;
     this.together = new Together(store, clock);
     approvals.together = this.together;
   }
 
-  override async run<P, R>(input: Run<P, R>): Promise<GuardedResult<P, R>> {
-    const { actor, tool, through } = input;
+  override async run<P, R>(all: Run<P, R>): Promise<GuardedResult<P, R>> {
+    const { actor, tool, through } = all;
+    // The texts of a file go to the tool and to the page, not into the log or the stored request.
+    const edits = this.edits?.takes(tool) ? this.edits : undefined;
+    const texts = (all.args ?? {}) as Record<string, unknown>;
+    const input = edits ? { ...all, args: edits.withoutTexts(texts) } : all;
     // An API key is held for the person like an assistant; it has no plans, no chat and hands in no reason.
     const byKey = actor.via === "api";
     if ((actor.via !== "connection" && !byKey) || !actor.account || !through)
@@ -1067,10 +1094,16 @@ export class PlanConfirmations extends Confirmations {
       choices: seen.choices,
       rights: RIGHTS.filter((r) => needs.includes(r)),
     });
-    const id = byKey ? undefined : planWith(source, given);
+    if (edits && decision === "confirm") {
+      // Before the person is asked: an old version, or a place that is not there, needs no question.
+      const lines = await edits.look(tool, texts);
+      if (!Array.isArray(lines)) return failed(lines.problem, "file");
+      this.asks.changes(args, lines);
+    }
+    const id = byKey || edits ? undefined : planWith(source, given);
     if (id === undefined) {
       const guarded = (c: Run<P, R>) => (byKey ? this.askForKey(c, needs) : super.run(c));
-      if (decision !== "confirm" || takes) return guarded(call);
+      if (decision !== "confirm" || takes || edits) return guarded(call);
       const kind = (!reads && source && kindOf(source, tool, args, needs)) || null;
       const planned = !byKey && (await this.plans.ofConnection(actor)).some((p) => covers(p, seen));
       if (
@@ -1437,6 +1470,10 @@ export class PlanConfirmations extends Confirmations {
         throw wrong("leave out the input of a step that reads instead of naming it open.");
       if (given && this.uploads?.takes(tool) && !this.uploads.file(actor, tool, given[FILE_INPUT]))
         throw wrong(NO_FILE);
+      if (this.edits?.takes(tool))
+        throw wrong(
+          "leave it out of the plan and call it by itself: the person sees the changed lines and is asked each time.",
+        );
       const rights = [...(await this.may.neededBy(tool, given ?? {}))];
       steps.push({
         tool,

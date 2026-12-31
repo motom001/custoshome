@@ -4,6 +4,7 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -185,6 +186,14 @@ describe.each(["sftp", "ftp", "webdav", "nfs"])("files over %s", (protocol) => {
     // Nothing half stays behind.
     expect(readdirSync(join(home, "Rech nungen"))).toEqual(["Größe #1 100%.pdf"]);
 
+    // In place: longer, then shorter, and it stays the same file.
+    const { ino, mode } = statSync(join(fake!.dir, path));
+    for (const text of [randomBytes(150_000), Buffer.from("short")]) {
+      await drive.overwrite(path, text);
+      expect(readFileSync(join(fake!.dir, path)).equals(text)).toBe(true);
+    }
+    expect(statSync(join(fake!.dir, path))).toMatchObject({ ino, mode });
+
     expect(await why(drive.remove("/home/Rech nungen", true))).toMatch(/not empty/u);
     await drive.move(path, "/home/moved.pdf");
     expect(existsSync(join(home, "moved.pdf"))).toBe(true);
@@ -255,6 +264,7 @@ describe("an SFTP server", () => {
       () => drive.read("/home/out/a.txt"),
       () => drive.stat("/home/out/a.txt"),
       () => drive.write("/home/out/b.txt", Readable.from(["x"]), 1, false),
+      () => drive.overwrite("/home/out/a.txt", Buffer.from("x")),
       () => drive.remove("/home/out/a.txt", false),
       () => drive.move("/home/out/a.txt", "/home/a.txt"),
       () => drive.makeFolder("/home/out/new"),
@@ -300,6 +310,7 @@ it("follows no link over NFS", async () => {
     () => drive.read("/out"),
     () => drive.stat("/out/a.txt"),
     () => drive.write("/out/b.txt", Readable.from(["x"]), 1, false),
+    () => drive.overwrite("/out/a.txt", Buffer.from("x")),
     () => drive.move("/out/a.txt", "/a.txt"),
   ])
     expect(await why(work())).toContain("Links are not followed");

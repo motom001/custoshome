@@ -235,6 +235,17 @@ export async function openWebdav(target: Target): Promise<Drive> {
         source,
       );
     },
+    // The server decides whether it stays the same file.
+    overwrite: (path, content) =>
+      change(
+        "PUT",
+        onServer(path),
+        {
+          "content-type": "application/octet-stream",
+          "content-length": String(content.length),
+        },
+        Readable.from([content]),
+      ),
     makeFolder: (path) => change("MKCOL", `${onServer(path)}/`),
     move: async (from, to) => {
       const folder = (await stat(from))?.folder ? "/" : "";

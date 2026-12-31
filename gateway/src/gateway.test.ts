@@ -923,6 +923,141 @@ settings:
       expect((await does({ action: "delete", path: "/" }))[1]).toContain("start folder itself");
     });
 
+    it("changes a line of a compose file with an API key, asked with the lines and logged without them", async () => {
+      const at = join(nas.dir, "home/compose.yaml");
+      const old =
+        "services:\n  web:\n    image: ghcr.io/demo/web:1.4.0\n    environment:\n      DB_PASSWORD: made-up-pass\n";
+      writeFileSync(at, old);
+      await gateway.requests.save(session(), { answer: true, input: true, reads: true });
+      const { key, token } = await gateway.apiKeys.create(session(), {
+        name: "Watcher",
+        level: "write",
+      });
+      const auth = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+      const url = `${base}/rest/v1/storage/@cellar/files`;
+      const read = async () =>
+        (await (await fetch(`${url}/read?path=compose.yaml`, { headers: auth })).json()) as {
+          text: string;
+          data: { version: string; cut: boolean };
+        };
+      const edit = (version: string, places: unknown[], path = "compose.yaml") =>
+        fetch(`${url}/edit`, {
+          method: "POST",
+          headers: auth,
+          body: JSON.stringify({ path, version, edits: places }),
+        });
+      const first = await read();
+      expect(first.text).toBe(old.replace("made-up-pass", "(hidden)"));
+      expect(first.data).toMatchObject({ path: "compose.yaml", bytes: old.length, cut: false });
+      const { version } = first.data;
+      const bump = [{ old: "web:1.4.0", new: "web:1.5.0" }];
+
+      // Closed until an admin opens it for this key.
+      expect((await edit(version, bump)).status).not.toBe(200);
+      expect(await waiting()).toEqual([]);
+      await gateway.rights.setGrant(session(), {
+        column: { kind: "key", id: key.id },
+        row: "storage.@cellar.files.edit",
+        rights: ["U"],
+        grant: "ask",
+      });
+
+      // What cannot work is said at once, without a question.
+      for (const [v, places] of [
+        ["000000000000", bump],
+        [version, [{ old: "web:9", new: "x" }]],
+      ] as const)
+        expect(await (await edit(v, places as unknown[])).json()).toMatchObject({ failed: true });
+      expect(await waiting()).toEqual([]);
+
+      const denied = edit(version, bump);
+      await answer(false);
+      expect((await denied).status).toBe(403);
+      expect(readFileSync(at, "utf8")).toBe(old);
+
+      const changed = edit(version, [{ old: "web:1.4.0", new: "web:1.6.0" }]);
+      await expect.poll(async () => (await waiting()).length, { timeout: 5000 }).toBe(1);
+      const [asked] = (await waiting()) as unknown as Record<string, unknown>[];
+      expect(asked).toMatchObject({
+        always: true,
+        preview:
+          'Changes one place in "compose.yaml" (File storage, Cellar).\n' +
+          "Careful: a compose file decides what runs on the server and what it can reach.",
+        changes: [
+          { kind: "same", line: 1, text: "services:" },
+          { kind: "same", line: 2, text: "  web:" },
+          { kind: "removed", line: 3, text: "    image: ghcr.io/demo/web:1.4.0" },
+          { kind: "added", line: 3, text: "    image: ghcr.io/demo/web:1.6.0" },
+          { kind: "same", line: 4, text: "    environment:" },
+        ],
+      });
+      expect(asked!.input).not.toContain("1.6.0");
+      // No release for a while: every change is seen.
+      const release = await fetch(`${base}/api/approvals/${String(asked!.id)}`, {
+        method: "POST",
+        body: JSON.stringify({ allow: true, releaseMinutes: 15 }),
+        headers: headers(),
+      });
+      expect(release.status).not.toBe(204);
+      await answer(true);
+      const done = (await (await changed).json()) as { text: string; data: { version: string } };
+      expect(done.text).toBe('"compose.yaml" was changed.');
+      expect(readFileSync(at, "utf8")).toBe(old.replace("1.4.0", "1.6.0"));
+      expect(done.data.version).toBe((await read()).data.version);
+
+      // Somebody changed it between the reading and the yes.
+      const late = edit(done.data.version, [{ old: "web:1.6.0", new: "web:1.7.0" }]);
+      await expect.poll(async () => (await waiting()).length, { timeout: 5000 }).toBe(1);
+      writeFileSync(at, `${old}# by hand\n`);
+      await answer(true);
+      expect(await (await late).json()).toMatchObject({ failed: true });
+      expect(readFileSync(at, "utf8")).toBe(`${old}# by hand\n`);
+
+      const lines = await gateway.log.read(sam, {});
+      const all = JSON.stringify(
+        await gateway.requests.join(
+          lines as unknown as { seq: number; details: Record<string, unknown> }[],
+        ),
+      );
+      expect(all).toContain("storage.@cellar.files.edit");
+      expect(all).toContain("not kept");
+      for (const text of ["1.4.0", "1.6.0", "ghcr.io/demo", "made-up-pass"])
+        expect(all, text).not.toContain(text);
+    });
+
+    it("asks an assistant for a text file each time, also beside a plan", async () => {
+      expect((await client.listTools()).tools.map((t) => t.name)).not.toContain(
+        "storage_files_edit",
+      );
+      await set("storage.@cellar.files.edit", "confirm");
+      await gateway.requests.save(session(), { answer: true, input: true, reads: true });
+      const said = (await call("read", { path: "note.txt" })) as unknown as {
+        structuredContent: { version: string };
+      };
+      const args = {
+        path: "note.txt",
+        version: said.structuredContent.version,
+        edits: [{ old: "bread", new: "butter" }],
+      };
+      const plan = await client.callTool({
+        name: "custoshome_plan_propose",
+        arguments: { steps: [{ tool: "storage_files_edit", input: args }] },
+      });
+      expect(text(plan)).toContain("leave it out of the plan");
+      const asked = call("edit", args);
+      expect(await answer(true)).toBe('Changes one place in "note.txt" (File storage, Cellar).');
+      expect(text(await asked)).toContain("was changed");
+      expect(readFileSync(join(nas.dir, "home/note.txt"), "utf8")).toBe("Milk and butter");
+      const lines = await gateway.log.read(sam, {});
+      const all = JSON.stringify(
+        await gateway.requests.join(
+          lines as unknown as { seq: number; details: Record<string, unknown> }[],
+        ),
+      );
+      expect(all).toContain('"edits":"(not kept)"');
+      expect(all).not.toMatch(/butter|bread/u);
+    });
+
     it("keeps several servers apart and tests each connection", async () => {
       const { manager, fileStorages } = gateway.packages;
       const attic = await manager.addInstance("storage", "Attic", admin);

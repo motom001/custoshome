@@ -13,6 +13,7 @@ import {
   WORDS,
   type Hint,
   type Lang,
+  type LineChange,
   type Reply,
   type Request,
   type Right,
@@ -190,6 +191,8 @@ export function RequestCard({
             {whole ? w.less : w.more}
           </Button>
         )}
+        {request.changes === null && <Notice tone="bad">{w.linesLost}</Notice>}
+        {request.changes && <Changes changes={request.changes} lang={lang} />}
         {request.table && (
           <RightsExcerpt tables={request.table} departs={request.departs} lang={lang} />
         )}
@@ -310,7 +313,9 @@ export function RequestCard({
           {
             kind: "primary",
             ...(request.deletes && !isPlan ? { className: "ch-ap__delete" } : {}),
-            ...(file && (sending || !file.given) ? { disabled: true } : {}),
+            ...((file && (sending || !file.given)) || request.changes === null
+              ? { disabled: true }
+              : {}),
           },
         )}
       </div>
@@ -384,6 +389,50 @@ export function RightsExcerpt({
           </tbody>
         </table>
       ))}
+    </div>
+  );
+}
+
+/** The changed lines of a text file, old above new (#192). */
+function Changes({
+  changes,
+  lang,
+}: {
+  readonly changes: readonly LineChange[];
+  readonly lang: Lang;
+}) {
+  const w = WORDS[lang];
+  return (
+    <div className="ch-ap__lines" role="region" aria-label={w.lines} tabIndex={0}>
+      <table>
+        <tbody>
+          {changes.map((c, i) =>
+            c.kind === "gap" ? (
+              <tr key={i} className="ch-ap__line--gap">
+                <td colSpan={3}>
+                  <span role="img" aria-label={w.lineGap}>
+                    …
+                  </span>
+                </td>
+              </tr>
+            ) : (
+              <tr key={i} className={`ch-ap__line--${c.kind}`}>
+                <td>{c.line}</td>
+                <td>
+                  {c.kind !== "same" && (
+                    <span role="img" aria-label={c.kind === "added" ? w.lineAdded : w.lineRemoved}>
+                      {c.kind === "added" ? "+" : "−"}
+                    </span>
+                  )}
+                </td>
+                <td>
+                  <bdi>{c.text}</bdi>
+                </td>
+              </tr>
+            ),
+          )}
+        </tbody>
+      </table>
     </div>
   );
 }

@@ -92,6 +92,12 @@ export function fakeNfs(): Promise<Fake> {
         switch (proc) {
           case 1:
             return reply(u32(0), attributes(place()));
+          case 2: {
+            const path = place();
+            if (next() || next() || next() || !next()) return reply(u32(10004));
+            fs.truncateSync(path, Number(raw.readBigUInt64BE(at)));
+            return reply(u32(0), nothing);
+          }
           case 3: {
             const path = inside();
             fs.lstatSync(path);

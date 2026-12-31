@@ -8,6 +8,7 @@ import {
   type Store,
   newId,
 } from "@basis-app/server";
+import type { LineChange } from "./text-edits.ts";
 import type { Origin } from "./origin.ts";
 import type { Hint } from "./request-history.ts";
 import type { Covering, RunsOfRelease } from "./release-runs.ts";
@@ -122,6 +123,8 @@ export interface Waiting extends ApprovalRequest {
     endings: readonly string[];
     given?: { name: string; bytes: number };
   };
+  /** The lines it changes in a text file (#192); null: they are no longer known. */
+  changes?: LineChange[] | null;
   /** Asked every time: no release covers it. */
   always?: true;
   /** Which rights on what it asks for; a request from before an update has none. */
