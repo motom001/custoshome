@@ -74,8 +74,12 @@ export function fakeWebdav(): Promise<Fake> {
     }
     if (req.method === "GET") return there ? end(200, readFileSync(file) as never) : end(404);
     if (req.method === "PUT") {
-      if (there && req.headers["if-none-match"] === "*") return end(412);
-      fs.writeFileSync(file, Buffer.concat(chunks));
+      const flag = req.headers["if-none-match"] === "*" ? "wx" : "w";
+      try {
+        fs.writeFileSync(file, Buffer.concat(chunks), { flag });
+      } catch {
+        return end(412);
+      }
       return end(there ? 204 : 201);
     }
     if (req.method === "MKCOL") return there ? end(405) : (fs.mkdirSync(file), end(201));
