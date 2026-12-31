@@ -31,6 +31,7 @@ import {
   BrandMark,
   ConnectionList,
   ConnectionPage,
+  connectionParts,
   connectionPresetOf,
   MyAccount,
   NewUser,
@@ -235,9 +236,9 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
   const location = parseLocation(areas, where.pathname, where.search);
   const { area } = location;
   const packages = usePackages({ visible: area === "packages" || area === "connections" });
-  // Also on Packages: the count of connections per package ("used 3×").
-  const connections = useConnections(packages, area === "packages" || area === "connections");
-  // The list loads when one of the two areas opens. After an install, update or removal it loads again, so that
+  // The navigation lists the packages below "Connections" on every page, so the connections always load.
+  const connections = useConnections(packages);
+  // After an install, update or removal it loads again, so that
   // "New connection" offers the new package without reloading the page.
   const installed = packages.answer?.installed.map((p) => `${p.id}@${p.version}`).join(" ");
   const listedFor = useRef<string | undefined>(undefined);
@@ -366,6 +367,7 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
               texts={texts}
               {...cur}
               hrefOf={(e) => href("connections", e)}
+              only={connectionPresetOf(where.search)?.package}
             />
           ),
           page: (
@@ -675,6 +677,16 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
             frame={frame}
             notices={overview.notices}
             content={content}
+            parts={{
+              connections: connectionParts(
+                connections.answer,
+                texts,
+                (e) => href("connections", e),
+                area === "connections"
+                  ? { entry: location.id, only: connectionPresetOf(where.search)?.package }
+                  : {},
+              ),
+            }}
             storagePrefix="custoshome:"
           />
         )}
