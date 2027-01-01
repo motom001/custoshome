@@ -22,3 +22,15 @@ So every pull request is opened **as a draft** first, with `Closes #n` in its de
 Through the API (for tools and agents): `gh api -X PATCH repos/<owner>/<repo>/issues/<n> -f status="Todo"`; allowed names from `gh api repos/<owner>/<repo>/planning-statuses`; read with `gh api repos/<owner>/<repo>/issues/<n> --jq .status`.
 
 Details: [issue lifecycle](https://github.com/motom001/basis-app/blob/main/docs/guides/issue-lifecycle.md).
+
+## Versions
+
+Nobody raises the version by hand. Every Monday `.github/workflows/release.yml` opens a pull request that raises it from the commits since the last release: a fix the last number, a feature the middle one, before `1.0.0` a breaking change too. It also writes `CHANGELOG.md`, merges by itself once its checks pass, and then the release gets its tag (`v0.2.0`). **Actions → Release → Run workflow** does it at once.
+
+Every merge in between becomes the image `next`, called after the number that follows the last release plus date and time: after `0.2.0` comes `0.2.1-next.202701041200`.
+
+Set up once in the settings of the repository:
+
+- the secret `RELEASE_TOKEN` (Secrets and variables → Actions): a fine-grained token for this repository only, with Contents and Pull requests **Read and write**. Checks do not run on a pull request made with the workflow's own token;
+- **Allow auto-merge** (General);
+- the checks `CI / Gate` and `Title / Conventional Commits` as required in the ruleset of `main`. Without them auto-merge has nothing to wait for.

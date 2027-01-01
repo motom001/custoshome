@@ -1,5 +1,6 @@
 {
   "name": "custoshome-monorepo",
+  "version": "0.1.0",
   "private": true,
   "description": "One secured gateway between your AI assistant and all systems of your home",
   "license": "Apache-2.0",
