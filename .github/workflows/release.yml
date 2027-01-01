@@ -1,0 +1,54 @@
+name: Release
+
+# How CustosHome counts its versions (rules of the family, "Releases"): once a week release-please collects the
+# Conventional Commits since the last release in one pull request, which raises the version in package.json, in
+# gateway/package.json and in the lock file, and writes CHANGELOG.md. A fix raises the last number, a feature the middle one. The pull request merges by itself
+# once its checks pass; then this workflow tags the release (v0.2.0) and writes the release on GitHub.
+#
+# The image "next" of every merge in between carries the number that follows, with its time (image.yml).
+#
+# Needs the secret RELEASE_TOKEN (CONTRIBUTING.md, "Versions"): checks do not run on a pull request made
+# with the workflow's own token, so it would wait forever.
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  push:
+    branches: [main]
+    paths: [".github/release-please-manifest.json"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Release pull request
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Token
+        env:
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          if [ -z "$RELEASE_TOKEN" ]; then
+            echo "::error::The secret RELEASE_TOKEN is missing, so the version cannot rise (CONTRIBUTING.md, Versions)."
+            exit 1
+          fi
+      - id: please
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
+        with:
+          token: ${{ secrets.RELEASE_TOKEN }}
+          config-file: .github/release-please-config.json
+          manifest-file: .github/release-please-manifest.json
+          # On the push after a merge only tag and release; the pull request is made once a week.
+          skip-github-pull-request: ${{ github.event_name == 'push' }}
+      - name: Merge automatically once the checks pass
+        if: steps.please.outputs.pr != ''
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          PR_JSON: ${{ steps.please.outputs.pr }}
+        run: gh pr merge "$(jq -r .number <<<"$PR_JSON")" --repo "$GITHUB_REPOSITORY" --auto --squash

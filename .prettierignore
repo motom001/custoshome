@@ -1,3 +1,6 @@
 .github/labels.yml
 package-lock.json
 gateway/web/dist
+# Written by the release pull request; the format is release-please's.
+CHANGELOG.md
+.github/release-please-manifest.json
