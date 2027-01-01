@@ -347,11 +347,6 @@ describe("steps of an update", () => {
       (c) => (c.Config.Image = "ghcr.io/motom001/custoshome:next"),
       "CustosHome itself",
     );
-    await refused((c) => (c.Config.Image = "jc21/nginx-proxy-manager:2"), "reverse proxy");
-    await refused(
-      (c) => (c.HostConfig.PortBindings = { "8443/tcp": [{ HostPort: "443" }] }),
-      "reverse proxy",
-    );
     await refused((c) => (c.Config.Image = sha("1")), "only an id");
     await refused((c) => (c.Config.Image = `example/garden@${sha("1")}`), "digest", "pull");
     await refused((c) => (c.HostConfig.AutoRemove = true), "--rm");
@@ -367,6 +362,16 @@ describe("steps of an update", () => {
         }),
       );
     }, "beside uses the network");
+  });
+
+  it("leaves it to the person which container is updated, the reverse proxy too", async () => {
+    const proxy = garden();
+    proxy.Config.Image = "jc21/nginx-proxy-manager:1";
+    proxy.HostConfig.PortBindings = { "443/tcp": [{ HostPort: "443" }] };
+    containers = [proxy];
+    images["jc21/nginx-proxy-manager:2"] = { Id: sha("2"), Config: {} };
+    expect((await step("POST", "garden/replace?tag=2")).status).toBe(202);
+    expect((await status()).jobs[0]).toMatchObject({ state: "done" });
   });
 
   it("never touches its own container, whatever its image is called", async () => {

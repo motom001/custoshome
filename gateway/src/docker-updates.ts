@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
  *
  * A caller names a container and at most a tag. The repository of the image, mounts, ports, rights and everything else
  * come from the container that runs: nobody can bring in a foreign image or another setting, because whoever may choose
- * those is root on the host. Out of reach are CustosHome itself and the reverse proxy it is reached through.
+ * those is root on the host. Out of reach is CustosHome itself: it cannot take its own container apart.
  *
  * The old container stays, stopped, as `<name>-custoshome-old`. What links the two is a label on the new one, so Docker
  * holds the whole state and a restart of CustosHome in the middle of a step is put right with `recover`.
@@ -26,10 +26,6 @@ const STATUS = "/custoshome/updates";
 const TAG = /^\w[\w.-]{0,127}$/u;
 const PULL_QUIET_MS = 5 * 60_000;
 const JOBS_KEPT = 20;
-
-/** Images that answer for other apps: without them nobody reaches CustosHome to say yes, or to go back. */
-const PROXIES =
-  /(^|\/)(nginx-proxy-manager|nginx-proxy|traefik|caddy|swag|haproxy|cloudflared|zoraxy|npmplus)(-[\w.-]+)?$/u;
 
 export type Step = "pull" | "replace" | "restore" | "forget";
 
@@ -512,7 +508,7 @@ export class DockerUpdates {
     };
   }
 
-  /** Containers that stay out of reach. */
+  /** Containers whose steps CustosHome cannot finish: they would stop it, or Docker makes them anew by itself. */
   private async guard(c: Container) {
     const name = nameOf(c);
     const repository = splitImage(c.Config.Image ?? "")?.repository ?? "";
@@ -525,14 +521,6 @@ export class DockerUpdates {
       if (mode === `container:${c.Id}` || mode === `container:${name}`)
         throw new NotTaken(`CustosHome uses the network of ${name}. ${manual}`, 403);
     }
-    const web = Object.values(c.HostConfig.PortBindings ?? {}).some((b) =>
-      b?.some((p) => p.HostPort === "443"),
-    );
-    if (web || PROXIES.test(repository))
-      throw new NotTaken(
-        `${name} looks like the reverse proxy: without it nobody reaches CustosHome to go back. ${manual}`,
-        403,
-      );
     if (c.Config.Labels?.["com.docker.swarm.service.id"])
       throw new NotTaken(`${name} belongs to a Swarm service, which looks after its containers.`);
   }

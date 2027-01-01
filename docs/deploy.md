@@ -60,7 +60,7 @@ Order, backup and checking whether the new version works lie with whoever calls.
 
 - **Data does not go back.** Old and new container use the same volumes. If the new version changed a database, the old one may no longer read it. Back up first.
 - **The compose file does not change.** If it names a fixed version, the next `docker compose up` goes back to it: change the version there too. That command also removes the kept old container.
-- CustosHome itself and the reverse proxy (known images, or whoever publishes port 443) stay out of reach, and so do containers started with `--rm`, those of a Swarm service, and one whose network another container uses.
+- You decide which container is updated. Only what cannot work is refused: CustosHome itself, containers started with `--rm`, those of a Swarm service, and one whose network another container uses.
 - If CustosHome restarts in the middle of a step, it brings the old container back at the start.
 
 Nobody can name another image or another setting: CustosHome takes them from the container that runs. Whoever may choose those is root on the host. Like removing an image, these steps pass only from the docker package.

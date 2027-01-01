@@ -60,7 +60,7 @@ Reihenfolge, Sicherung und die Prüfung, ob die neue Version funktioniert, liege
 
 - **Daten gehen nicht mit zurück.** Alter und neuer Container nutzen dieselben Volumes. Hat die neue Version eine Datenbank umgebaut, kann die alte sie vielleicht nicht mehr lesen. Sichere vorher.
 - **Die Compose-Datei ändert sich nicht.** Steht darin eine feste Version, stellt das nächste `docker compose up` sie wieder her: Ändere die Version auch dort. Derselbe Befehl entfernt auch den aufgehobenen alten Container.
-- CustosHome selbst und der Reverse Proxy (bekannte Images oder wer Port 443 veröffentlicht) bleiben außer Reichweite, ebenso Container, die mit `--rm` gestartet wurden, solche eines Swarm-Dienstes und einer, dessen Netzwerk ein anderer Container mitnutzt.
+- Welcher Container aktualisiert wird, entscheidest du. Abgelehnt wird nur, was nicht gehen kann: CustosHome selbst, Container, die mit `--rm` gestartet wurden, solche eines Swarm-Dienstes und einer, dessen Netzwerk ein anderer Container mitnutzt.
 - Startet CustosHome mitten in einem Schritt neu, holt es den alten Container beim Start zurück.
 
 Ein anderes Image oder andere Einstellungen kann niemand mitgeben: CustosHome nimmt sie vom laufenden Container. Wer sie wählen dürfte, wäre Root auf dem Host. Wie das Löschen eines Images gehen diese Schritte nur vom Paket docker aus durch.
