@@ -1,4 +1,5 @@
 import { type IncomingMessage, request } from "node:http";
+import { lookup } from "node:dns/promises";
 import { readFileSync } from "node:fs";
 
 /**
@@ -30,6 +31,13 @@ const JOBS_KEPT = 20;
 /** Images that answer for other apps: without them nobody reaches CustosHome to say yes, or to go back. */
 const PROXIES =
   /(^|\/)(nginx-proxy-manager|nginx-proxy|traefik|caddy|swag|haproxy|cloudflared|zoraxy|npmplus)(-[\w.-]+)?$/u;
+/** Web servers that may be the reverse proxy; only port 443 tells. */
+const WEB_SERVERS = /(^|\/)(nginx|openresty|angie|httpd|apache|envoy)(-[\w.-]+)?$/u;
+/** They take port 443 for encrypted DNS or their own page, and pass nothing on to other apps. */
+const DNS_SERVERS =
+  /(^|\/)(adguardhome|adguard-home|pihole|pi-hole|dns-server|blocky|unbound|bind9|coredns)$/u;
+/** Each container has an address of its own there, and published ports have no effect. */
+const OWN_ADDRESS = new Set(["macvlan", "ipvlan"]);
 
 export type Step = "pull" | "replace" | "restore" | "forget";
 
@@ -57,6 +65,8 @@ export interface Plan {
   to_id: string | null;
   /** The name under which the old container is kept. */
   kept: string | null;
+  /** What the person should know before a yes; null when there is nothing. */
+  hint: string | null;
 }
 
 /** Why a step is not taken; the message goes to the caller. */
@@ -265,12 +275,22 @@ export interface DockerUpdatesOptions {
   timeoutMs?: number;
   /** The container of CustosHome itself; found by itself when left out. */
   self?: string | null;
+  /** The addresses of a host name; the DNS of the system when left out. */
+  resolve?: (host: string) => Promise<string[]>;
 }
+
+const addressesOf = async (host: string) =>
+  (await lookup(host, { all: true })).map((a) => a.address);
+/** DNS that does not answer must not hold up a step. */
+const RESOLVE_MS = 3000;
 
 export class DockerUpdates {
   private readonly socket: string;
   private readonly timeout: number;
   private readonly self: string | null;
+  private readonly resolve: (host: string) => Promise<string[]>;
+  /** The address people open CustosHome at, once it is known; the proxy is who answers there. */
+  publicUrl: string | undefined;
   private jobs: Job[] = [];
   private last = 0;
   /** One step at a time, from its checks on: two could take the same container apart. */
@@ -281,6 +301,7 @@ export class DockerUpdates {
     this.socket = o.socket;
     this.timeout = o.timeoutMs ?? 30_000;
     this.self = o.self === undefined ? ownContainer() : o.self;
+    this.resolve = o.resolve ?? addressesOf;
   }
 
   /** Whether a path is one of these steps; everything else is the reading list's. */
@@ -428,6 +449,7 @@ export class DockerUpdates {
       image_id: old.Image,
       to_id: present?.Id ?? null,
       kept: step === "replace" ? name + OLD : null,
+      hint: step === "replace" ? dnsHint(name, parts.repository) : null,
     };
     if (step === "pull") return { plan, run: (tell) => this.pull(parts.repository, wanted, tell) };
 
@@ -487,6 +509,8 @@ export class DockerUpdates {
       image_id: null,
       to_id: null,
       kept: namesOf(old)[0] ?? null,
+      hint:
+        step === "restore" ? dnsHint(name, splitImage(now.Image ?? "")?.repository ?? "") : null,
     };
     if (step === "restore")
       return {
@@ -525,16 +549,63 @@ export class DockerUpdates {
       if (mode === `container:${c.Id}` || mode === `container:${name}`)
         throw new NotTaken(`CustosHome uses the network of ${name}. ${manual}`, 403);
     }
-    const web = Object.values(c.HostConfig.PortBindings ?? {}).some((b) =>
-      b?.some((p) => p.HostPort === "443"),
-    );
-    if (web || PROXIES.test(repository))
+    if (await this.isProxy(c, repository))
       throw new NotTaken(
         `${name} looks like the reverse proxy: without it nobody reaches CustosHome to go back. ${manual}`,
         403,
       );
     if (c.Config.Labels?.["com.docker.swarm.service.id"])
       throw new NotTaken(`${name} belongs to a Swarm service, which looks after its containers.`);
+  }
+
+  /**
+   * Whether CustosHome is reached through this container: a known proxy, whoever holds port 443 of the host, or the
+   * one that answers at the public address. In a network where each container has an address of its own, a published
+   * port 443 says nothing, so there it counts only for a web server.
+   */
+  private async isProxy(c: Container, repository: string): Promise<boolean> {
+    if (PROXIES.test(repository)) return true;
+    const networks = Object.entries(c.NetworkSettings?.Networks ?? {});
+    if (await this.answersForUs(networks.map(([, e]) => e.IPAddress))) return true;
+    if (DNS_SERVERS.test(repository)) return false;
+    const web = Object.values(c.HostConfig.PortBindings ?? {}).some((b) =>
+      b?.some((p) => p.HostPort === "443"),
+    );
+    if (!web) return false;
+    if (WEB_SERVERS.test(repository) || !networks.length) return true;
+    for (const [name, e] of networks)
+      if (!OWN_ADDRESS.has((await this.driver(e.NetworkID || name)) ?? "")) return true;
+    return false;
+  }
+
+  /** Whether the public address of CustosHome leads to one of these addresses. */
+  private async answersForUs(addresses: (string | undefined)[]): Promise<boolean> {
+    if (!this.publicUrl || !addresses.some(Boolean)) return false;
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      const late = new Promise<string[]>((done) => {
+        timer = setTimeout(() => done([]), RESOLVE_MS);
+      });
+      const host = new URL(this.publicUrl).hostname;
+      const found = await Promise.race([this.resolve(host), late]);
+      return addresses.some((a) => a && found.includes(a));
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** The kind of a network; null when Docker does not say, and then it counts as one of the host. */
+  private async driver(network: string): Promise<string | null> {
+    try {
+      const n = (await this.ask("GET", `/networks/${encodeURIComponent(network)}`)) as {
+        Driver?: string;
+      };
+      return n.Driver ?? null;
+    } catch {
+      return null;
+    }
   }
 
   private async replace(
@@ -684,6 +755,12 @@ export class DockerUpdates {
     });
   }
 }
+
+/** Going back needs CustosHome, and its name may come from the very DNS server that is away. */
+const dnsHint = (name: string, repository: string) =>
+  DNS_SERVERS.test(repository)
+    ? `${name} looks like a DNS server. While it is away, or if it runs badly afterwards, names may not be found, and CustosHome only answers at its IP address: note that address first.`
+    : null;
 
 async function textOf(answer: IncomingMessage): Promise<string> {
   const parts: Buffer[] = [];

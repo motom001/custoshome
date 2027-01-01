@@ -14,6 +14,7 @@ import { NAME, createGateway } from "./app.ts";
 import { DATABASE_FILE, PACKAGES_FOLDER } from "./backup.ts";
 import { backupFolder, checkWritable } from "./data-owner.ts";
 import { startDockerBridge } from "./docker-socket.ts";
+import type { DockerUpdates } from "./docker-updates.ts";
 import { envSetting } from "./env.ts";
 import { type LocalServices, folderBlobs } from "./packages.ts";
 import { reopenableStore } from "./reopen.ts";
@@ -97,6 +98,7 @@ function dockerSocket(): string | undefined {
 // address in its settings.
 const local: LocalServices = {};
 const socket = dockerSocket();
+let updates: DockerUpdates | undefined;
 if (socket) {
   const bridge = await startDockerBridge({
     socket,
@@ -104,7 +106,8 @@ if (socket) {
   });
   local.docker = { setting: "proxy", url: bridge.packageUrl };
   // An update that a restart of CustosHome cut off: the old container runs again.
-  bridge.updates.recover().then(
+  updates = bridge.updates;
+  updates.recover().then(
     (names) =>
       names.length && console.warn(`Went back to the old container of ${names.join(", ")}`),
     () => console.warn("Docker did not say whether an update was cut off."),
@@ -138,6 +141,8 @@ function restartAfterRestore() {
 /** Starts the gateway at this public address: packages in the sandbox, pass-through connections. */
 async function start(publicUrl: string | undefined) {
   const issuer = (publicUrl || `http://localhost:${port}`).replace(/\/+$/u, "");
+  // Who answers there is the reverse proxy, which no update may take away.
+  if (updates && publicUrl) updates.publicUrl = issuer;
   const gateway = createGateway({
     store,
     data: {

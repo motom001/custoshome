@@ -144,6 +144,7 @@ describe("steps of an update", () => {
   let docker: Server;
   let containers: Container[];
   let images: Record<string, { Id: string; Config?: object }>;
+  let drivers: Record<string, string>;
   let asked: string[];
   let created: Record<string, unknown>[];
   let startFails: string | null;
@@ -159,6 +160,7 @@ describe("steps of an update", () => {
       [sha("1")]: { Id: sha("1"), Config: OLD_IMAGE },
       "example/garden:2": { Id: sha("2"), Config: {} },
     };
+    drivers = { home: "bridge", extra: "bridge", lan: "macvlan" };
     asked = [];
     created = [];
     startFails = null;
@@ -176,6 +178,8 @@ describe("steps of an update", () => {
       const image = /^\/images\/(.+)\/json$/u.exec(url.pathname)?.[1];
       if (image) return images[image] ? say(200, images[image]) : say(404, { message: "no image" });
       if (url.pathname === "/images/create") return void res.end(pullSays);
+      const network = /^\/networks\/([^/]+)$/u.exec(url.pathname)?.[1];
+      if (network) return drivers[network] ? say(200, { Driver: drivers[network] }) : say(404);
       if (url.pathname.startsWith("/networks/")) return say(200);
       if (url.pathname === "/containers/json")
         return say(
@@ -367,6 +371,60 @@ describe("steps of an update", () => {
         }),
       );
     }, "beside uses the network");
+  });
+
+  describe("tells the reverse proxy from others", () => {
+    /** A container with an address of its own that asks for port 443. */
+    const onLan = (image: string, networks = ["lan"]) => {
+      const c = garden();
+      c.Config.Image = image;
+      c.HostConfig.PortBindings = { "443/tcp": [{ HostPort: "443" }] };
+      c.NetworkSettings = {
+        Networks: Object.fromEntries(networks.map((n) => [n, { IPAddress: "192.0.2.11" }])),
+      };
+      containers = [c];
+    };
+    const pull = async () => (await step("GET", "garden/pull?tag=2")).status;
+
+    it("lets port 443 pass where it has no effect on the host", async () => {
+      onLan("example/garden:1");
+      expect(await pull()).toBe(200);
+      onLan("example/garden:1", ["lan", "home"]);
+      expect(await pull()).toBe(403);
+      // Docker does not say what network it is.
+      onLan("example/garden:1", ["unknown"]);
+      expect(await pull()).toBe(403);
+    });
+
+    it("keeps proxies and web servers out of reach there too", async () => {
+      for (const image of ["jc21/nginx-proxy-manager:2", "nginx:1", "traefik:3"]) {
+        onLan(image);
+        expect(await pull(), image).toBe(403);
+      }
+    });
+
+    it("keeps whoever answers at the public address out of reach", async () => {
+      updates = new DockerUpdates({
+        socket,
+        self: null,
+        resolve: async (host) => (host === "custoshome.example.org" ? ["192.0.2.11"] : []),
+      });
+      onLan("example/garden:1");
+      expect(await pull()).toBe(200);
+      updates.publicUrl = "https://custoshome.example.org";
+      expect(await pull()).toBe(403);
+      containers[0]!.NetworkSettings!.Networks!.lan!.IPAddress = "192.0.2.12";
+      expect(await pull()).toBe(200);
+    });
+
+    it("lets a DNS server pass and says what to note first", async () => {
+      onLan("adguard/adguardhome", ["home"]);
+      images["adguard/adguardhome:2"] = { Id: sha("2") };
+      const r = await step("GET", "garden/replace?tag=2");
+      expect(r.status).toBe(200);
+      expect((r.body as { hint?: string }).hint).toContain("DNS server");
+      expect(asked).toEqual([]);
+    });
   });
 
   it("never touches its own container, whatever its image is called", async () => {
