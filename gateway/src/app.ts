@@ -177,6 +177,8 @@ export function createGateway(options: {
 
   const rights = new Rights(store, log, clock, {
     connectionDefault: "read",
+    // What locks itself, such as updating a container, is closed for API keys too until a row above or its own allows it.
+    lockKeys: true,
     groups: [
       { name: "custoshome", title: { en: "CustosHome", de: "CustosHome" } },
       { name: "custoshome.gateway", title: { en: "Gateway", de: "Gateway" } },
