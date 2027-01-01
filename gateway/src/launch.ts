@@ -12,6 +12,10 @@ import { chownSync, mkdirSync, statSync } from "node:fs";
 import { backupFolder, checkWritable, chooseOwner, handOver } from "./data-owner.ts";
 import { groupsFor } from "./socket-group.ts";
 
+// The first process of a container ends on a signal only when it listens for it. Without this, Docker waits ten
+// seconds at every stop and then kills CustosHome.
+for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, () => process.exit(0));
+
 if (process.getuid?.() === 0) {
   const env = process.env;
   const dir = env.CUSTOSHOME_DATA_DIR?.trim() || env.DATA_DIR?.trim() || "/data";
