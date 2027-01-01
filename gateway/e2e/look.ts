@@ -299,6 +299,65 @@ async function approvalsOnPhone(from: Page) {
       system: { en: "Homey", de: "Homey" },
     },
   ];
+  const docker = { en: "Docker", de: "Docker" };
+  const updateSteps = (
+    [
+      ["C", "Pull an image", "Image laden", "container: pantry · tag: 2.1"],
+      [
+        "U",
+        "Move a container to another image",
+        "Container auf anderes Image umstellen",
+        "container: pantry · tag: 2.1",
+      ],
+      [
+        "U",
+        "Bring back the old container",
+        "Alten Container zurückholen",
+        "container: pantry",
+        "only if the new version does not run",
+        "nur wenn die neue Version nicht läuft",
+      ],
+      [
+        "D",
+        "Remove the kept old container",
+        "Aufgehobenen alten Container entfernen",
+        "container: pantry",
+        "only if the new version runs",
+        "nur wenn die neue Version läuft",
+      ],
+    ] as const
+  ).map(([right, en, de, text, whenEn, whenDe]) => ({
+    title: { en, de },
+    system: docker,
+    rights: [right],
+    text,
+    ...(whenEn ? { when: dark ? whenDe : whenEn } : {}),
+  }));
+  /** A program with an API key hands in the plan of an update (#224): exactly these calls. */
+  const updatePlan = {
+    ...deletes("update", ""),
+    app: "API key DomusVigil",
+    tool: "custoshome.plan.propose",
+    title: { en: "Plan with 4 steps", de: "Plan mit 4 Schritten" },
+    scope: "custoshome",
+    sameKind: undefined,
+    origin: undefined,
+    hint: undefined,
+    exact: true,
+    purpose: dark ? "Vorratsliste auf 2.1 aktualisieren" : "Update Pantry list to 2.1",
+    table: [
+      {
+        system: docker,
+        rows: updateSteps.map((s) => ({
+          title: s.title,
+          choices: s.text.split(" · "),
+          rights: s.rights,
+        })),
+      },
+    ],
+    reading: [docker],
+    steps: updateSteps,
+  };
   const kindRuns = {
     count: 3,
     failed: 1,
@@ -372,6 +431,7 @@ async function approvalsOnPhone(from: Page) {
             reading: [system, { en: "Homey", de: "Homey" }],
             steps: planSteps,
           },
+          updatePlan,
           deletes("a", dark ? "Gästezimmer" : "Guest room"),
           {
             ...deletes("departs", ""),
@@ -706,8 +766,8 @@ async function approvalsOnPhone(from: Page) {
   await page.goto(`${BASE}/approvals#plan`);
   await page.reload();
   await page.waitForSelector(".ch-ap__card", { timeout: 15_000 });
-  for (const [id, width] of ["plan", "a", "departs", "b", "file0", "lines"].flatMap((id) =>
-    [375, 320].map((width) => [id, width] as const),
+  for (const [id, width] of ["plan", "update", "a", "departs", "b", "file0", "lines"].flatMap(
+    (id) => [375, 320].map((width) => [id, width] as const),
   )) {
     await page.setViewportSize({ width, height: 812 });
     await turnTo(id);
@@ -769,6 +829,12 @@ async function approvalsOnPhone(from: Page) {
   await card("plan").screenshot({
     path: join(OUT, `approvals-plan-steps-${dark ? "dark" : "light"}.png`),
   });
+  await turnTo("update");
+  await page.setViewportSize({ width: 375, height: 1100 });
+  await card("update").screenshot({
+    path: join(OUT, `approvals-plan-key-${dark ? "dark" : "light"}.png`),
+  });
+  await page.setViewportSize({ width: 375, height: 812 });
   await look("a", "one");
   await look("departs", "departs");
   await page.setViewportSize({ width: 1280, height: 900 });

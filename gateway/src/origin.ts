@@ -109,33 +109,12 @@ export const planWith = (tool: McpTool | undefined, input: Record<string, unknow
 export const saidWith = (tool: McpTool | undefined, input: Record<string, unknown>) =>
   tool && asked(tool) ? input[INPUT] : undefined;
 
-/** The tools as an AI assistant sees them: the same ones, with the inputs for the plan and the origin, and the hint to a plan. */
-export function toolsWithOrigin(tools: McpTools): McpTools {
+/** The same tools, each as `change` shows it. */
+export function wrapTools(tools: McpTools, change: (tool: McpTool) => McpTool): McpTools {
   const known = new WeakMap<McpTool, McpTool>();
   const wrap = (tool: McpTool): McpTool => {
-    if (!asked(tool) && !planned(tool)) return tool;
-    let out = known.get(tool);
-    if (!out) {
-      const { preview, summary } = tool;
-      out = {
-        ...tool,
-        description: tool.kind === "write" ? `${tool.description} ${PLAN_HINT}` : tool.description,
-        inputSchema: {
-          ...(tool.inputSchema ?? { type: "object" }),
-          properties: {
-            ...tool.inputSchema?.properties,
-            ...(planned(tool) ? { [PLAN_INPUT]: PLAN_ID_INPUT } : {}),
-            ...(asked(tool) ? { [INPUT]: ORIGIN_INPUT } : {}),
-          },
-        },
-        run: (input, context) => tool.run(withoutOrigin(tool, input), context),
-        ...(preview && {
-          preview: (input, context) => preview.call(tool, withoutOrigin(tool, input), context),
-        }),
-        ...(summary && { summary: (input) => summary.call(tool, withoutOrigin(tool, input)) }),
-      };
-      known.set(tool, out);
-    }
+    const out = known.get(tool) ?? change(tool);
+    known.set(tool, out);
     return out;
   };
   // Everything else, such as telling when tools come or go, stays with the list itself.
@@ -148,4 +127,30 @@ export function toolsWithOrigin(tools: McpTools): McpTools {
       },
     },
   }) as McpTools;
+}
+
+/** The tools as an AI assistant sees them: the same ones, with the inputs for the plan and the origin, and the hint to a plan. */
+export function toolsWithOrigin(tools: McpTools): McpTools {
+  const wrap = (tool: McpTool): McpTool => {
+    if (!asked(tool) && !planned(tool)) return tool;
+    const { preview, summary } = tool;
+    return {
+      ...tool,
+      description: tool.kind === "write" ? `${tool.description} ${PLAN_HINT}` : tool.description,
+      inputSchema: {
+        ...(tool.inputSchema ?? { type: "object" }),
+        properties: {
+          ...tool.inputSchema?.properties,
+          ...(planned(tool) ? { [PLAN_INPUT]: PLAN_ID_INPUT } : {}),
+          ...(asked(tool) ? { [INPUT]: ORIGIN_INPUT } : {}),
+        },
+      },
+      run: (input, context) => tool.run(withoutOrigin(tool, input), context),
+      ...(preview && {
+        preview: (input, context) => preview.call(tool, withoutOrigin(tool, input), context),
+      }),
+      ...(summary && { summary: (input) => summary.call(tool, withoutOrigin(tool, input)) }),
+    };
+  };
+  return wrapTools(tools, wrap);
 }

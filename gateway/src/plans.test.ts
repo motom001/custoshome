@@ -6,10 +6,12 @@ import {
   RequestLog,
   Rights,
   WebPush,
+  restRoutes,
   memoryStore,
 } from "@basis-app/server";
 import { describe, expect, it } from "vitest";
 import { SECOND_CHANGE } from "./together.ts";
+import { toolsForRest, withPlans } from "./rest-plans.ts";
 import { PROPOSE, PlanApprovals, PlanConfirmations, Plans, planTools } from "./plans.ts";
 
 const idIn = (said: unknown) => /plan_[\w-]{10,}/u.exec(JSON.stringify(said))![0];
@@ -75,7 +77,7 @@ async function setUp(holdMs: number, clock: () => number = Date.now) {
       failed: (r) => typeof r === "object" && (r as { failed?: true }).failed === true,
       logged: { result: (r) => (typeof r === "string" ? r : (r as { text: string }).text) },
     });
-  return { store, rights, plans, approvals, confirmations, tools, session, actor, call };
+  return { store, log, rights, plans, approvals, confirmations, tools, session, actor, call };
 }
 
 it("goes on waiting through the status, without handing the plan in again", async () => {
@@ -572,4 +574,76 @@ describe("what is done (#173)", () => {
     expect(runs).toContainEqual(["action: delete · name: a", ["D"], undefined]);
     expect(runs).toContainEqual(["action: delete · name: b", ["D"], true]);
   });
+});
+
+it("tells a program over REST that its plan waits, and starts it after the yes (#224)", async () => {
+  const { log, rights, approvals, confirmations, tools, session } = await setUp(20);
+  let ran = 0;
+  tools.add({
+    name: "demo.light",
+    title: { en: "Light", de: "Licht" },
+    description: "Made up.",
+    kind: "write",
+    rights: ["U"],
+    preview: async () => "Schaltet das Licht ein.",
+    run: async () => {
+      ran++;
+      return "Done.";
+    },
+  });
+  await rights.setMany(session, [
+    { column: { kind: "key", id: "vigil" }, row: "demo.light", level: "confirm" },
+  ]);
+  const rest = withPlans(
+    restRoutes({
+      tools: toolsForRest(tools),
+      rights,
+      confirmations,
+      log,
+      writes: true,
+      info: { title: "Demo", version: "0" },
+      account: async () => null,
+      authenticate: async () => ({
+        account: session.account!,
+        actor: { ...session, via: "api", viaId: "vigil" } as Actor,
+        through: { scopes: [], cap: "write", app: "key:vigil" },
+        app: "API key DomusVigil",
+      }),
+    }),
+  );
+  const send = async (path: string, body?: unknown, plan?: string) => {
+    const res = (await rest(
+      new Request(`https://home.example.org/rest/v1/${path}`, {
+        ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }),
+        headers: plan ? { Plan: plan } : {},
+      }),
+      {} as Parameters<typeof rest>[1],
+    ))!;
+    return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+  };
+  const proposal = { steps: [{ tool: "demo.light", input: {} }] };
+  const first = await send("custoshome/plan/propose", proposal);
+  expect(first).toMatchObject({
+    status: 202,
+    body: { status: "waiting", data: { state: "waiting" } },
+  });
+  const { plan } = first.body.data as { plan: string };
+  // Handed in again it is the same question, and a call has to wait for the answer.
+  expect(await send("custoshome/plan/propose", proposal)).toMatchObject({
+    body: { data: { plan } },
+  });
+  expect(await send("demo/light", {}, plan)).toMatchObject({
+    status: 409,
+    body: { code: "plan-waiting" },
+  });
+  expect((await send(`custoshome/plan/status?plan=${plan}`)).status).toBe(202);
+  const [asked, ...more] = await approvals.waiting(session);
+  expect(more).toEqual([]);
+  await approvals.answer(session, asked!.id, { allow: true });
+  expect(await send(`custoshome/plan/status?plan=${plan}`)).toMatchObject({
+    status: 200,
+    body: { data: { plan, state: "open" } },
+  });
+  expect((await send("demo/light", {}, plan)).status).toBe(200);
+  expect(ran).toBe(1);
 });

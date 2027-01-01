@@ -45,6 +45,7 @@ import { createPackages, type LocalServices } from "./packages.ts";
 import { LOGO_SVG } from "./logo.ts";
 import { toolsWithOrigin, withProgram } from "./origin.ts";
 import { createMaintenance } from "./maintenance.ts";
+import { toolsForRest, withPlans } from "./rest-plans.ts";
 import { PlanApprovals, PlanConfirmations, Plans, planTools } from "./plans.ts";
 import { withInstructions } from "./together.ts";
 import { TextEdits } from "./text-edits.ts";
@@ -203,7 +204,7 @@ export function createGateway(options: {
   // CustosHome itself asks the person before an AI assistant changes something (#149): the call waits until they
   // answered in the browser, told by a notification on their devices. The assistant gets no code to confirm with.
   const push = new WebPush({ settings: store.settings, key, subject: issuer, clock });
-  // An assistant may hand in all its steps first; the person allows them once (#156).
+  // An assistant or a program may hand in all its steps first; the person allows them once (#156).
   const plans = new Plans(store, log, clock);
   const approvals = new PlanApprovals(
     { store, log, clock, push, url: `${new URL(issuer).origin}${APPROVALS_BASE}` },
@@ -353,23 +354,25 @@ export function createGateway(options: {
   // is set to "ask" waits for the person under Approvals, for a key as for an assistant. An API key, an AI
   // assistant's token, or the session of the Workbench.
   const callers = restCallers({ apiKeys, oauth, sessions });
-  const rest = restRoutes({
-    tools,
-    rights,
-    confirmations,
-    log,
-    writes: true,
-    info: { title: NAME, version: VERSION },
-    publicUrl: issuer,
-    account: (id) => store.accounts.get(id),
-    viewers: async (actor) => ({
-      people: (await store.accounts.list())
-        .filter((a) => !a.locked)
-        .map((a) => ({ id: a.id, name: a.name })),
-      assistants: await oauth.connections(actor, { all: true }),
+  const rest = withPlans(
+    restRoutes({
+      tools: toolsForRest(tools),
+      rights,
+      confirmations,
+      log,
+      writes: true,
+      info: { title: NAME, version: VERSION },
+      publicUrl: issuer,
+      account: (id) => store.accounts.get(id),
+      viewers: async (actor) => ({
+        people: (await store.accounts.list())
+          .filter((a) => !a.locked)
+          .map((a) => ({ id: a.id, name: a.name })),
+        assistants: await oauth.connections(actor, { all: true }),
+      }),
+      authenticate: callers,
     }),
-    authenticate: callers,
-  });
+  );
   // "My account" → API keys, for every person signed in.
   const keysApi = apiKeyRoutes({
     keys: apiKeys,

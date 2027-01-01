@@ -477,6 +477,12 @@ body {
   display: flex;
   gap: 10px;
 }
+.ch-ap__body > .ch-ap__steps {
+  margin-top: 12px;
+}
+.ch-ap__steps p {
+  margin: 0;
+}
 .ch-ap__steps > li > div {
   min-width: 0;
   overflow-wrap: anywhere;

@@ -92,8 +92,10 @@ export interface ShownStep {
   title: Title;
   system: Title;
   rights: readonly Right[];
-  /** What it would do, in the words of its package. */
+  /** What it would do, in the words of its package; of a program with an API key the exact input. */
   text: string;
+  /** When it is taken, as the caller puts it; never checked. */
+  when?: string;
 }
 
 /** The file a request waits for (#162). */
@@ -136,6 +138,8 @@ export interface Waiting extends ApprovalRequest {
   /** Of a plan, as the assistant puts it; never checked. */
   purpose?: string;
   steps?: ShownStep[];
+  /** Of a plan that allows its steps with exactly these inputs only. */
+  exact?: true;
   /** What happened in the same chat before (#173). */
   hint?: Hint;
   /** Of a plan that takes the place of the running one. */
