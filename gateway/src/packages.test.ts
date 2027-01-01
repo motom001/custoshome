@@ -176,7 +176,7 @@ describe("tool titles for AI assistants (#78)", () => {
 });
 
 describe("the lock of a package's tool for AI assistants (#134)", () => {
-  it("holds against the package's row, and opens with the tool's own row", async () => {
+  it("holds while no row allows the tool, and opens with its package", async () => {
     const gateway = createGateway({
       store: memoryStore(),
       key: randomBytes(32),
@@ -211,14 +211,13 @@ describe("the lock of a package's tool for AI assistants (#134)", () => {
       });
     const set = (row: string) => gateway.rights.setMany(actor, [{ column, row, level: "confirm" }]);
 
+    expect(await decide("demo.alerts.change")).toBe("deny");
     await set("demo");
     expect(await decide("demo.notes.add")).toBe("confirm");
-    expect(await decide("demo.alerts.change")).toBe("deny");
-    await set("demo.alerts.change");
     expect(await decide("demo.alerts.change")).toBe("confirm");
   });
 
-  it("holds for a tool that comes with an update, where the package was allowed before", async () => {
+  it("follows the package for a tool that comes with an update, until its own row closes it", async () => {
     const gateway = createGateway({
       store: memoryStore(),
       key: randomBytes(32),
@@ -262,14 +261,19 @@ describe("the lock of a package's tool for AI assistants (#134)", () => {
     await allow("docker", all);
     expect(await decide("docker.images.old", "claude")).not.toBe("deny");
 
-    // The update brings the locked tool: neither the app from before nor a new one may use it.
+    // The update brings the locked tool: what the package allows holds for it too, for a new app as well.
     gateway.tools.add(tool("docker.images.remove", { assistant: "none" }));
+    expect(await decide("docker.images.remove", "claude")).not.toBe("deny");
+    expect(await decide("docker.images.remove", "new-app")).not.toBe("deny");
+    // Closed in its own row, it stays closed until the package is allowed again.
+    await gateway.rights.setGrant(actor, {
+      column: { kind: "connection", id: "claude" },
+      row: "docker.images.remove",
+      rights: ["D"],
+      grant: "no",
+    });
     expect(await decide("docker.images.remove", "claude")).toBe("deny");
-    expect(await decide("docker.images.remove", "new-app")).toBe("deny");
-    // Allowing the package again does not open it either; its own row does.
     await allow("docker", all);
-    expect(await decide("docker.images.remove", "claude")).toBe("deny");
-    await allow("docker.images.remove", ["D"]);
     expect(await decide("docker.images.remove", "claude")).not.toBe("deny");
   });
 });

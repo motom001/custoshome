@@ -92,7 +92,7 @@ export function mcpTool(tool: PackageToolHandle, packageName?: string): McpTool 
     ...(tool.level ? { level: tool.level } : {}),
     // What a call needs of create, read, update, delete and execute, as the package says it (basis-app ADR 0006).
     ...(tool.rights ? { rights: tool.rights } : {}),
-    // Locked for AI assistants until the admin sets the tool's own row (basis-app #344).
+    // Locked until the admin allows it in the tool's own row or in one above it (basis-app #344, #717).
     ...(tool.assistant ? { assistant: tool.assistant } : {}),
     ...(tool.inputSchema ? { inputSchema: tool.inputSchema } : {}),
     ...(tool.preview ? { preview: (input: Record<string, unknown>) => tool.preview!(input) } : {}),

@@ -41,7 +41,7 @@ Der Container startet nur als Root, um seinem Benutzer ohne Rechte die Gruppe de
 
 ### Ungenutzte Images löschen
 
-Alte Images füllen die Festplatte. Das Paket docker (ab 0.7.1) kann sie löschen. Das entscheidest du an einer Stelle, unter **Berechtigungen**: Das Werkzeug `docker.images.remove` ist für jeden KI-Assistenten gesperrt, bis du in seiner eigenen Zeile das **Löschen** erlaubst. Das ganze Paket zu erlauben öffnet es für einen Assistenten nicht, für einen API-Schlüssel schon. Mit Nachfrage zeigt es vorher jedes Image mit Name, Alter und Größe und löscht nur die Liste, die du bestätigst.
+Alte Images füllen die Festplatte. Das Paket docker (ab 0.7.1) kann sie löschen. Das entscheidest du an einer Stelle, unter **Berechtigungen**: Das Werkzeug `docker.images.remove` ist für jeden KI-Assistenten und API-Schlüssel gesperrt, bis du das **Löschen** erlaubst, in seiner eigenen Zeile oder für das ganze Paket. Das gilt auch für ein gesperrtes Werkzeug, das ein späteres Update des Pakets mitbringt: Ist das Paket erlaubt, ist es sofort offen. Mit Nachfrage zeigt es vorher jedes Image mit Name, Alter und Größe und löscht nur die Liste, die du bestätigst.
 
 Dafür reicht CustosHome eine ändernde Anfrage an Docker weiter: ein einzelnes Image über seine volle Kennung löschen. Ein Image, das ein Container nutzt, ob er läuft oder gestoppt ist, weist es ab, und es erzwingt nie etwas. Die Anfrage geht nur vom Paket docker aus durch: Seine Adresse trägt ein Geheimnis, das bei jedem Start neu ist. Andere Programme, die Port 2375 erreichen (mit `network_mode: host`), können also nur lesen.
 
