@@ -135,6 +135,7 @@ export function workbenchRoutes(options: {
       ...withConnectionCalls(runner, options.packages.calls),
       action: (...a) => runner.action(...a),
       tryOut: (...a) => runner.tryOut(...a),
+      lookUp: (...a) => runner.lookUp(...a),
       switchedOff: (...a) => runner.switchedOff(...a),
       switchOn: (...a) => runner.switchOn(...a),
       // A pass-through package (DomusVox, Home Assistant …) is tested at its MCP server, not by its code.
