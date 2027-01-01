@@ -1,8 +1,8 @@
 [
   {
-    "package": "ssh2@1.17.0",
+    "package": "ssh2@2.0.0",
     "license": "",
-    "reason": "Only the field is missing: the LICENSE file of the package is MIT, read on 2026-12-31"
+    "reason": "Only the field is missing: the LICENSE file of the package is MIT, read on 2027-01-01"
   },
   {
     "package": "cpu-features@0.0.10",
