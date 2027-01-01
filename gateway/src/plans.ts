@@ -22,6 +22,7 @@ import {
   instancePath,
   maskSecrets,
   newId,
+  previewRefused,
 } from "@basis-app/server";
 import { SECOND_CHANGE, Together, WHICH_PLAN } from "./together.ts";
 import {
@@ -1268,7 +1269,7 @@ export class PlanConfirmations extends Confirmations {
     const reads = noted.kind !== "write";
     if (decision === "allow") {
       // Reading, or a change that may run without asking: beside a plan it is asked too.
-      const held = await this.asks.hold({
+      const asked = this.asks.hold({
         actor,
         tool,
         args,
@@ -1284,6 +1285,22 @@ export class PlanConfirmations extends Confirmations {
             : String(await noted.preview()),
         }),
       });
+      let held: Awaited<typeof asked>;
+      try {
+        held = await asked;
+      } catch (error) {
+        // It is known already that this cannot be done: the caller reads why, and the person is not asked.
+        const text = previewRefused(error);
+        if (text === null) throw error;
+        await this.note(
+          actor,
+          tool,
+          "failed",
+          { ...noted.summary, reason: "preview", why: oneLine(text) },
+          { kind: noted.kind ?? "read", input: args },
+        );
+        return { status: "done", result: { text, failed: true } as R };
+      }
       if (held.outcome === "waiting")
         return {
           status: "waiting",
@@ -1506,7 +1523,8 @@ export class PlanConfirmations extends Confirmations {
       });
       const own = Promise.resolve()
         .then(() => s.source.preview!(s.given!, context))
-        .catch(() => inputOf(s));
+        // A refusal now need not hold later: an earlier step may make it possible. So the person reads why.
+        .catch((error: unknown) => previewRefused(error) || inputOf(s));
       return Promise.race([own, late]).finally(() => clearTimeout(timer));
     };
     const out: string[] = [];

@@ -3,6 +3,7 @@ import {
   type Actor,
   AuditLog,
   McpTools,
+  PreviewRefused,
   RequestLog,
   Rights,
   WebPush,
@@ -571,5 +572,79 @@ describe("what is done (#173)", () => {
     const runs = done!.runs!.latest.map((r) => [r.input, r.rights, r.extra]);
     expect(runs).toContainEqual(["action: delete · name: a", ["D"], undefined]);
     expect(runs).toContainEqual(["action: delete · name: b", ["D"], true]);
+  });
+});
+
+describe("a preview that refuses the change", () => {
+  const setUpRefused = async (level: "write" | "confirm", via: "connection" | "api") => {
+    const { rights, approvals, confirmations, tools, session, actor, call } = await setUp(20);
+    const ran: string[] = [];
+    const refuse = async (): Promise<string> => {
+      throw new PreviewRefused("Pull the image first.");
+    };
+    for (const name of ["demo.light", "demo.move"])
+      tools.add({
+        name,
+        title: { en: name, de: name },
+        description: "Made up.",
+        kind: "write",
+        rights: ["U"],
+        preview: name === "demo.move" ? refuse : async () => "Schaltet das Licht ein.",
+        run: async () => {
+          ran.push(name);
+          return "Done.";
+        },
+      });
+    await rights.setMany(
+      session,
+      ["demo.light", "demo.move"].map((row) => ({
+        column: { kind: "connection" as const, id: "claude" },
+        row,
+        level: row === "demo.move" ? level : "confirm",
+      })),
+    );
+    const move = (given: Record<string, unknown> = {}) =>
+      confirmations.run<string, unknown>({
+        actor: { ...actor, via } as Actor,
+        tool: "demo.move",
+        through: { scopes: ["mcp:read", "mcp:write"], connection: "claude" },
+        args: given,
+        kind: "write",
+        preview: refuse,
+        run: async () => ran.push("demo.move"),
+      });
+    return { approvals, session, call, move, ran };
+  };
+  const refused = { status: "done", result: { text: "Pull the image first.", failed: true } };
+
+  it.each(["connection", "api"] as const)(
+    "ends the call before anybody is asked: %s",
+    async (via) => {
+      const { approvals, session, move, ran } = await setUpRefused("confirm", via);
+      expect(await move()).toEqual(refused);
+      expect(await approvals.waiting(session)).toEqual([]);
+      expect(ran).toEqual([]);
+    },
+  );
+
+  it("shows the reason in a plan, and ends a call beside one", async () => {
+    const { approvals, session, call, move } = await setUpRefused("write", "connection");
+    const first = await call(PROPOSE, {
+      steps: [
+        { tool: "demo_light", input: {} },
+        { tool: "demo_move", input: {} },
+      ],
+    });
+    const [plan] = await approvals.waiting(session);
+    expect(plan!.preview).toContain("Pull the image first.");
+    await approvals.answer(session, plan!.id, { allow: false });
+    await call("custoshome.plan.status", { plan: idIn(first) });
+
+    const second = await call(PROPOSE, { steps: [{ tool: "demo_light", input: {} }] });
+    const [light] = await approvals.waiting(session);
+    await approvals.answer(session, light!.id, { allow: true });
+    await call("custoshome.plan.status", { plan: idIn(second) });
+    expect(await move({ plan: idIn(second) })).toEqual(refused);
+    expect(await approvals.waiting(session)).toEqual([]);
   });
 });
