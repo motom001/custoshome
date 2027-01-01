@@ -38,6 +38,17 @@ Das Muster ist das von `home`: ein Vertrag mit Version, ein JSON Schema (`schema
 
 Ein **Messwert** hat `id`, `item` (die Kennung des Eintrags, zu dem er gehört), `name` und `name_de`, `value` (Zahl, Text, wahr/falsch oder null), `unit` (oder null) und, wo es sinnvoll ist, `normal`: `{ min, max }` oder `{ is }`.
 
+Neben ihrer Liste darf eine Antwort `address` tragen: wo **ein Mensch das System im Browser öffnet**, mit `http://` oder `https://`, ohne Zugangsdaten und ohne Abfrageteil. CustosHome setzt sie in die `source` jedes Eintrags, in beiden Listen gleich. So kann ein Programm aus einer Meldung dorthin führen, wo im System die Ursache steht; welche Seite das ist, weiß das Programm. Home Assistant nennt die Adresse selbst, andere Pakete nehmen die der Verbindung, wenn sie auch zur Weboberfläche führt. Ein Paket, das nicht sicher ist, lässt sie weg, vor allem bei einer Adresse, die nur Container erreichen.
+
+```json
+"source": {
+  "package": "home_assistant",
+  "connection": "default",
+  "name": "Home Assistant",
+  "address": "https://homeassistant.example.org"
+}
+```
+
 Ein Paket rät nie: Was es nicht sagen kann, ist `unknown` oder null. Eine Ergänzung ist Version 1.1, eine geänderte Bedeutung Version 2.
 
 ### 2. Das Paket nennt seine Werkzeuge und seine Hilfe in `contents/service.yaml`
