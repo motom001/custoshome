@@ -103,6 +103,35 @@ describe("the Workbench of CustosHome", () => {
     expect((await search("made-up-word")).calls).toEqual([]);
   });
 
+  it("shows the failed calls of the last day on the overview, with the way to them", async () => {
+    const cookie = await signIn("sam@example.org", "demo-password-admin");
+    const account = (
+      await gateway.accounts.list({ account: null, via: "system", viaId: null })
+    ).find((a) => a.email === "sam@example.org")!;
+    for (const result of ["ok", "failed", "failed"] as const)
+      await gateway.requests.record({
+        kind: "read",
+        line: {
+          actor: account.id,
+          via: "session",
+          viaId: null,
+          action: "tool.call",
+          target: "shelf.things.get",
+          result,
+          details: {},
+        },
+      });
+    const overview = (await (
+      await fetch(`${base}/api/workbench/overview`, { headers: { cookie } })
+    ).json()) as { cards: { id: string }[]; notices: { key: string }[] };
+    expect(overview.cards.find((c) => c.id === "calls.failed")).toMatchObject({
+      value: 2,
+      sub: { values: { count: 3 } },
+      href: "/workbench/calls?result=failed",
+    });
+    expect(overview.notices.filter((n) => n.key.startsWith("overview.source-failed"))).toEqual([]);
+  });
+
   it("leads the admin from the start to the Workbench and serves the page", async () => {
     const cookie = await signIn("sam@example.org", "demo-password-admin");
     const home = await fetch(`${base}/`, { redirect: "manual", headers: { cookie } });
