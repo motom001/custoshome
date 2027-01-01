@@ -41,7 +41,7 @@ The container starts as root only to give its unprivileged user the group that o
 
 ### Remove unused images
 
-Old images fill the disk. The docker package (from 0.7.1) can remove them. You decide that in one place, under **Rights**: the tool `docker.images.remove` is locked for every AI assistant until you allow **delete** in its own row. Allowing the whole package does not open it for an assistant, but it does for an API key. Set to ask, it shows each image with name, age and size first and removes only the list you confirm.
+Old images fill the disk. The docker package (from 0.7.1) can remove them. You decide that in one place, under **Rights**: the tool `docker.images.remove` is locked for every AI assistant and API key until you allow **delete**, in its own row or for the whole package. That also holds for a locked tool which a later update of the package brings: where the package is allowed, it is open at once. Set to ask, it shows each image with name, age and size first and removes only the list you confirm.
 
 For this CustosHome passes one changing request to Docker: remove a single image by its full id. It refuses an image that a container uses, running or stopped, and never forces anything. The request passes only from the docker package: its address carries a secret that is new with every start, so other programs that reach port 2375 (with `network_mode: host`) can only read.
 
