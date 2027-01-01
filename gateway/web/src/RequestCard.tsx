@@ -20,6 +20,7 @@ import {
   type RightsTable,
   headline,
   inOneLine,
+  isKey,
   kindInWords,
   rowInWords,
   sizeInWords,
@@ -110,6 +111,8 @@ export function RequestCard({
       setSending(false);
     }
   };
+  // Here the yes covers the steps themselves, so they stand on the card instead of the table of rights.
+  const exactSteps = request.exact && request.steps;
   // A plan shows its table and steps instead; one from before an update, or a lost one, its text.
   const line = inOneLine(request);
   const text = line !== undefined || (isPlan && request.steps) ? null : (overview ?? preview);
@@ -153,7 +156,7 @@ export function RequestCard({
         {request.departs && (
           <p className="ch-ap__alarm">
             <strong>{w.departs}</strong>
-            <span>{w.departsWhy(app)}</span>
+            <span>{isKey(request.app) ? w.departsExact : w.departsWhy(app)}</span>
           </p>
         )}
         {request.replaces && (
@@ -193,7 +196,8 @@ export function RequestCard({
         )}
         {request.changes === null && <Notice tone="bad">{w.linesLost}</Notice>}
         {request.changes && <Changes changes={request.changes} lang={lang} />}
-        {request.table && (
+        {exactSteps && <StepList steps={exactSteps} lang={lang} />}
+        {request.table && !exactSteps && (
           <RightsExcerpt tables={request.table} departs={request.departs} lang={lang} />
         )}
         {request.reading && request.reading.length > 0 && (
@@ -201,7 +205,10 @@ export function RequestCard({
             {w.alsoReads(new Intl.ListFormat(lang).format(request.reading.map((s) => s[lang])))}
           </p>
         )}
-        {isPlan && request.deletes && <p className="ch-ap__deletes">{w.deletesAny}</p>}
+        {isPlan && request.deletes && !request.exact && (
+          <p className="ch-ap__deletes">{w.deletesAny}</p>
+        )}
+        {exactSteps && <p className="ch-ap__quiet">{w.exactRows}</p>}
         {!isPlan && <p className="ch-ap__quiet">{w.once}</p>}
         {file && (
           <div className={`ch-ap__file${over ? " ch-ap__file--over" : ""}`}>
@@ -251,7 +258,7 @@ export function RequestCard({
             <HintDetails hint={request.hint} lang={lang} app={app} named={!!origin?.chat} />
           </Fold>
         )}
-        {request.steps && (
+        {request.steps && !exactSteps && (
           <Fold label={w.stepCount(request.steps.length)} {...fold("steps")}>
             <Steps steps={request.steps} lang={lang} />
           </Fold>
@@ -499,7 +506,7 @@ function HintDetails({
   );
 }
 
-function Steps({
+function StepList({
   steps,
   lang,
 }: {
@@ -509,26 +516,44 @@ function Steps({
   const w = WORDS[lang];
   const several = new Set(steps.map((s) => s.system.en)).size > 1;
   return (
+    <ol className="ch-ap__steps">
+      {steps.map((step, i) => (
+        <li key={i}>
+          <Chips rights={step.rights} lang={lang} />
+          <div>
+            <p>
+              {step.title[lang]}
+              {several && <span className="ch-ap__quiet"> · {step.system[lang]}</span>}
+            </p>
+            {step.text && (
+              <p className="ch-ap__quiet">
+                <bdi>{step.text}</bdi>
+              </p>
+            )}
+            {step.when && (
+              <p>
+                <bdi>{w.when(step.when)}</bdi>
+              </p>
+            )}
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function Steps({
+  steps,
+  lang,
+}: {
+  readonly steps: NonNullable<Request["steps"]>;
+  readonly lang: Lang;
+}) {
+  const w = WORDS[lang];
+  return (
     <>
       <p className="ch-ap__quiet">{w.stepsLead}</p>
-      <ol className="ch-ap__steps">
-        {steps.map((step, i) => (
-          <li key={i}>
-            <Chips rights={step.rights} lang={lang} />
-            <div>
-              <p>
-                {step.title[lang]}
-                {several && <span className="ch-ap__quiet"> · {step.system[lang]}</span>}
-              </p>
-              {step.text && (
-                <p className="ch-ap__quiet">
-                  <bdi>{step.text}</bdi>
-                </p>
-              )}
-            </div>
-          </li>
-        ))}
-      </ol>
+      <StepList steps={steps} lang={lang} />
       <p>
         <strong>{w.covers}</strong>
       </p>

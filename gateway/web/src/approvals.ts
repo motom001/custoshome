@@ -30,6 +30,8 @@ export interface Request extends WaitingApproval {
   /** Of a plan, as the assistant puts it. */
   readonly purpose?: string;
   readonly steps?: readonly Step[];
+  /** Of a plan that allows its steps with exactly these inputs only: of a program with an API key. */
+  readonly exact?: true;
   /** What happened in the same chat within a day (#173). */
   readonly hint?: Hint;
   /** What the assistant says about itself; nobody checked it. */
@@ -109,6 +111,8 @@ interface Step {
   readonly system: Title;
   readonly rights: readonly Right[];
   readonly text: string;
+  /** When it is taken, as the caller puts it. */
+  readonly when?: string;
 }
 /** A change that ran through a release (#164), or any call of a plan (#173). */
 export interface Run {
@@ -196,6 +200,7 @@ export const WORDS = {
     departs: "Not in the plan you allowed",
     departsWhy: (app: string) =>
       `A text ${app} read may have led it astray. If you deny it, the plan ends.`,
+    departsExact: "If you deny it, the plan ends.",
     replaces: (app: string) => `${app} changes its running plan`,
     replacesWhy: "If you deny it, the old plan ends too.",
     alsoReads: (systems: string) => `Reading in ${systems} is part of it.`,
@@ -203,6 +208,9 @@ export const WORDS = {
     details: "Details",
     stepCount: (n: number) => (n === 1 ? "1 planned step" : `${n} planned steps`),
     stepsLead: "Expected, in any order:",
+    when: (text: string) => `When, as stated: ${text}`,
+    exactRows:
+      "Your yes allows exactly these steps with exactly these inputs, also more than once. Anything else asks you again.",
     covers: "What your yes allows",
     coversRows:
       "Everything marked in the table: as often as needed, in any order and for any entry",
@@ -370,6 +378,7 @@ export const WORDS = {
     departs: "Nicht im zugelassenen Plan",
     departsWhy: (app: string) =>
       `Vielleicht hat ein gelesener Text ${app} umgelenkt. Lehnst du ab, endet der Plan.`,
+    departsExact: "Lehnst du ab, endet der Plan.",
     replaces: (app: string) => `${app} ändert den laufenden Plan`,
     replacesWhy: "Lehnst du ab, endet auch der alte Plan.",
     alsoReads: (systems: string) => `Lesen in ${systems} gehört dazu.`,
@@ -377,6 +386,9 @@ export const WORDS = {
     details: "Details",
     stepCount: (n: number) => (n === 1 ? "1 Schritt geplant" : `${n} Schritte geplant`),
     stepsLead: "Voraussichtlich, die Reihenfolge ist frei:",
+    when: (text: string) => `Wann, laut Angabe: ${text}`,
+    exactRows:
+      "Dein Ja erlaubt genau diese Schritte mit genau diesen Eingaben, auch mehrmals. Alles andere fragt neu.",
     covers: "Was dein Ja erlaubt",
     coversRows:
       "Alles, was in der Tabelle markiert ist: beliebig oft, in jeder Reihenfolge und für jeden Eintrag",

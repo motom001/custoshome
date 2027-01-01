@@ -442,7 +442,7 @@ describe("connecting Claude to CustosHome", () => {
     expect((await read).status).toBe(200);
     expect(ran).toEqual(["custoshome.gateway.report"]);
 
-    // A second change right after the first is asked too; a key has no plans to be sent to.
+    // A second change right after the first is asked too; a key is not sent to a plan.
     for (const mode of ["soft", "hard"]) {
       const change = restart(mode);
       await answer(true);
@@ -462,6 +462,183 @@ describe("connecting Claude to CustosHome", () => {
     expect(await locked.text()).toContain("locked your access");
     expect(await waiting()).toEqual([]);
     expect(ran).toHaveLength(3);
+  });
+
+  it("lets a program update a container with one yes, also when the old one comes back (#224)", async () => {
+    // Signs Sam in at the browser.
+    await (await connect()).close();
+    const ran: string[] = [];
+    for (const [name, right, kind] of [
+      ["images.pull", "C", "write"],
+      ["containers.replace", "U", "write"],
+      ["containers.restore", "U", "write"],
+      ["containers.forget", "D", "write"],
+      ["updates.list", "R", "read"],
+    ] as const)
+      gateway.tools.add({
+        name: `docker.${name}`,
+        title: { en: name, de: name },
+        description: "Made-up tool for this test.",
+        kind,
+        rights: [right],
+        inputSchema: {
+          type: "object",
+          properties: { container: { type: "string" }, tag: { type: "string" } },
+          additionalProperties: false,
+        },
+        ...(kind === "write"
+          ? {
+              // Before the image is there, the later steps have nothing to show.
+              preview: async () => {
+                if (ran.length === 0) throw new Error("There is no such image yet.");
+                return "Would do it.";
+              },
+            }
+          : {}),
+        run: async (input) => {
+          ran.push([name, input.container, input.tag].filter(Boolean).join(" "));
+          return "Done.";
+        },
+      });
+    const session = { account: sam, via: "session", viaId: "s", fresh: true } as const;
+    const program = async (name: string) => {
+      const { key, token } = await gateway.apiKeys.create(session, { name, level: "write" });
+      for (const right of ["C", "U", "D"] as const)
+        await gateway.rights.setGrant(session, {
+          column: { kind: "key", id: key.id },
+          row: "docker",
+          rights: [right],
+          grant: "ask",
+        });
+      const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+      return async (path: string, body?: unknown, plan?: string) => {
+        const res = await fetch(`${base}/rest/v1/${path}`, {
+          ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }),
+          headers: { ...headers, ...(plan ? { Plan: plan } : {}) },
+        });
+        return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+      };
+    };
+    const vigil = await program("DomusVigil");
+    const other = await program("Other");
+    const browser = (path: string, body?: unknown) =>
+      fetch(`${base}${path}`, {
+        ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }),
+        headers: { cookie, origin: base, "content-type": "application/json" },
+      });
+    const waiting = async () =>
+      ((await (await browser("/api/approvals")).json()) as { waiting: Record<string, unknown>[] })
+        .waiting;
+    const answer = async (allow: boolean) => {
+      await expect.poll(waiting).toHaveLength(1);
+      const [asked] = await waiting();
+      await browser(`/api/approvals/${String(asked!.id)}`, { allow });
+      return asked!;
+    };
+    const app = { container: "pantry", tag: "2.1" };
+    const old = { container: "pantry" };
+    const steps = [
+      { tool: "docker.images.pull", input: app },
+      { tool: "docker.containers.replace", input: app },
+      { tool: "docker.containers.restore", input: old, when: "only if it does not run" },
+      { tool: "docker.containers.forget", input: old, when: "only if it runs" },
+    ];
+    const purpose = "Update Pantry list to 2.1";
+
+    const doc = (await vigil("openapi.json")).body as {
+      paths: Record<string, Record<string, { parameters?: { name: string }[] }>>;
+    };
+    expect(doc.paths["/custoshome/plan/propose"]).toHaveProperty("post.responses.409");
+    for (const [path, method] of [
+      ["/docker/images/pull", "post"],
+      ["/docker/updates/list", "get"],
+    ] as const)
+      expect(doc.paths[path]![method]!.parameters!.map((p) => p.name)).toContain("Plan");
+
+    // Nothing may stay open, and a tool must exist.
+    for (const step of [
+      { tool: "docker.images.pull", input: old, open: ["tag"] },
+      { tool: "docker.images.push", input: old },
+    ])
+      expect(await vigil("custoshome/plan/propose", { steps: [step] })).toMatchObject({
+        status: 400,
+        body: { code: "input" },
+      });
+
+    const proposed = vigil("custoshome/plan/propose", { purpose, steps });
+    const asked = await answer(true);
+    expect(asked).toMatchObject({ app: "API key DomusVigil", purpose, exact: true });
+    expect(asked.steps).toMatchObject([
+      { text: "container: pantry · tag: 2.1" },
+      { text: "container: pantry · tag: 2.1" },
+      { text: "container: pantry", when: "only if it does not run" },
+      { text: "container: pantry", when: "only if it runs" },
+    ]);
+    const open = await proposed;
+    expect(open).toMatchObject({ status: 200, body: { data: { state: "open" } } });
+    const { plan, until } = open.body.data as { plan: string; until: number };
+    expect(until).toBeGreaterThan(Date.now());
+
+    for (const [path, body] of [
+      ["docker/images/pull", app],
+      ["docker/containers/replace", app],
+      ["docker/updates/list", undefined],
+      ["docker/containers/restore", old],
+      ["docker/containers/forget", old],
+    ] as const)
+      expect((await vigil(path, body, plan)).status).toBe(200);
+    expect(await waiting()).toEqual([]);
+    expect(ran).toHaveLength(5);
+    expect(await vigil(`custoshome/plan/status?plan=${plan}`)).toMatchObject({
+      status: 200,
+      body: { data: { plan, state: "open" } },
+    });
+
+    // No other key can use it, and no assistant.
+    const over = { status: 409, body: { code: "plan-over", data: { plan, state: "over" } } };
+    expect(await other("docker/images/pull", app, plan)).toMatchObject(over);
+    expect(await other("custoshome/plan/done", { plan })).toMatchObject(over);
+    const client = await connect();
+    expect(
+      text(await client.callTool({ name: "custoshome_plan_done", arguments: { plan } })),
+    ).toContain("No such plan is open");
+    await client.close();
+    expect(ran).toHaveLength(5);
+
+    // Another container is not in it, nor another version; a no ends the plan.
+    const foreign = vigil("docker/containers/replace", { container: "wiki", tag: "2.1" }, plan);
+    expect(await answer(true)).toMatchObject({ departs: true });
+    expect((await foreign).status).toBe(200);
+    const newer = vigil("docker/images/pull", { container: "pantry", tag: "3.0" }, plan);
+    expect(await answer(false)).toMatchObject({ departs: true });
+    expect(await newer).toMatchObject({ status: 403, body: { code: "person" } });
+    expect(ran).toHaveLength(6);
+    expect(await vigil("docker/images/pull", app, plan)).toMatchObject(over);
+    expect(ran).toHaveLength(6);
+
+    // Without the header each call is asked, as before.
+    const single = vigil("docker/images/pull", app);
+    await answer(true);
+    expect((await single).status).toBe(200);
+
+    const second = vigil("custoshome/plan/propose", { purpose, steps });
+    await answer(false);
+    expect(await second).toMatchObject({
+      status: 403,
+      body: { code: "person", data: { state: "denied" } },
+    });
+
+    const third = vigil("custoshome/plan/propose", { purpose, steps });
+    await answer(true);
+    const last = ((await third).body.data as { plan: string }).plan;
+    expect(await vigil("custoshome/plan/done", { plan: last })).toMatchObject({
+      status: 200,
+      body: { data: { plan: last, state: "done" } },
+    });
+    expect(await vigil(`custoshome/plan/status?plan=${last}`)).toMatchObject({
+      status: 409,
+      body: { code: "plan-over" },
+    });
   });
 
   describe("files (#162)", () => {
