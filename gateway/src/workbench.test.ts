@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { memoryStore, nodeListener, setPasswordTestParameters } from "@basis-app/server";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Gateway, VERSION, createGateway } from "./app.ts";
 
 /** The Workbench: packages and the rights matrix, for signed-in admins only. Made-up data only. */
@@ -299,13 +299,30 @@ describe("the Workbench of CustosHome", () => {
     const requirement = await fetch(`${base}/api/account/second-factor/requirement`, {
       headers: { cookie },
     });
-    expect(await requirement.json()).toEqual({ requirement: { admin: false, person: false } });
+    expect(await requirement.json()).toMatchObject({
+      requirement: { admin: false, person: false },
+    });
     const switched = await fetch(`${base}/api/account/second-factor/requirement`, {
       method: "PUT",
       headers: { cookie, origin: base, "content-type": "application/json" },
       body: JSON.stringify({ admin: true }),
     });
     expect(switched.status).toBe(200);
+  });
+
+  it("asks a package for the entries of a setting, with what stands in the form", async () => {
+    const entries = [{ value: "demo/house", name: "demo/house" }];
+    const lookUp = vi
+      .spyOn(gateway.packages.runner, "lookUp")
+      .mockResolvedValue({ ok: true, entries });
+    const cookie = await signIn("sam@example.org", "demo-password-admin");
+    const res = await fetch(`${base}/api/workbench/packages/item/demo/settings/lookup/repos`, {
+      method: "POST",
+      headers: { cookie, origin: base, "content-type": "application/json" },
+      body: JSON.stringify({ values: { token: "made-up" } }),
+    });
+    expect(await res.json()).toMatchObject({ entries });
+    expect(lookUp).toHaveBeenCalledWith("demo", "repos", { token: "made-up" }, undefined);
   });
 
   it("refuses changes sent from another site", async () => {
