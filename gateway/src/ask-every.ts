@@ -18,6 +18,8 @@ export interface Source {
   connection: string | null;
   /** For people and the assistant: the connection's name, or the package's. */
   name: string;
+  /** Where a person opens the system in the browser; left out when the package does not know it. */
+  address?: string;
 }
 
 export type Item = Record<string, unknown> & { source: Source };
@@ -91,7 +93,10 @@ export async function askEvery<D extends { tool: string }>(o: AskEvery<D>): Prom
               // The package says why it could not read its system (a refused key, an address nobody answers at).
               if (typeof answer !== "string" && answer.failed && !hasItems(answer.data?.[field]))
                 return { source, failed: reasonOf(answer.text) };
-              const list = typeof answer === "string" ? undefined : answer.data?.[field];
+              const data = typeof answer === "string" ? undefined : answer.data;
+              const address = browserAddress(data?.address);
+              if (address) source.address = address;
+              const list = data?.[field];
               if (!Array.isArray(list))
                 return { source, failed: `its answer is not in ${o.language}` };
               return { source, items: list.filter(isObj).map((x) => ({ ...x, source }) as Item) };
@@ -114,6 +119,17 @@ export async function askEvery<D extends { tool: string }>(o: AskEvery<D>): Prom
     sources: [...sources.values()],
     failed: answers.filter((a) => a.failed).map((a) => ({ ...a.source, reason: a.failed! })),
   };
+}
+
+const ADDRESS_MAX = 300;
+
+/** An address a package names for the browser; anything but a plain http(s) address is left out. */
+function browserAddress(x: unknown): string | undefined {
+  if (typeof x !== "string" || x.length > ADDRESS_MAX || /[\s\\?#]/u.test(x)) return undefined;
+  const url = URL.parse(x);
+  if (!url || !["http:", "https:"].includes(url.protocol) || url.username || url.password)
+    return undefined;
+  return url.href.replace(/\/+$/u, "");
 }
 
 function within<T>(work: Promise<T>, ms: number): Promise<T> {
