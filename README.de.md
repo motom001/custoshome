@@ -23,19 +23,20 @@ CustosHome ist ein MCP-Server vor allen. Der Assistent verbindet sich einmal, pe
 - **Jede Nacht gesichert:** verschlüsselt, mit wöchentlicher Probe-Wiederherstellung und auf Wunsch mit einer Kopie außer Haus. Wiederherstellen geht in der Werkbank ([docs/deploy.de.md](docs/deploy.de.md#sicherung)).
 - **Auch eine REST-API:** Dieselben Werkzeuge antworten unter `/rest/v1` für Skripte, mit einem API-Schlüssel aus „Mein Konto“. Ihre OpenAPI-Beschreibung (`/rest/v1/openapi.json`) enthält nur, was der Aufrufer nutzen darf. Was auf Rückfrage steht, wartet unter **Rückfragen** auf dein Ja, bei einem Schlüssel genauso wie bei einem Assistenten; kein Schlüssel kann selbst bestätigen. Der Werkbank-Bereich „Werkzeuge“ listet jedes Werkzeug, ruft es auf und zeigt, was eine andere Person oder ein zugelassener KI-Assistent sieht.
 
-## Geplante Pakete
+## Pakete
 
-| Paket                | System                                             | Stand        |
-| -------------------- | -------------------------------------------------- | ------------ |
-| `docker`             | Docker, über den gemounteten Socket                | liest        |
-| `npm`                | Nginx Proxy Manager                                | liest        |
-| `adguard_home`       | AdGuard Home                                       | liest        |
-| `omada`              | TP-Link Omada, über die Open API                   | liest        |
-| `@custoshome/ugreen` | UGREEN NAS                                         | geplant      |
-| `home_assistant`     | Home Assistant, sein MCP-Server wird durchgereicht | reicht durch |
-| `@custoshome/homey`  | Homey, sein MCP-Server wird durchgereicht          | geplant      |
+Der signierte Katalog in [custoshome-registry](https://github.com/motom001/custoshome-registry) enthält die Pakete; installiert werden sie in der Werkbank. Einige Beispiele:
 
-Die Paketnamen können sich noch ändern.
+| Paket            | System                                                       |
+| ---------------- | ------------------------------------------------------------ |
+| `docker`         | Docker, über den gemounteten Socket                          |
+| `npm`            | Nginx Proxy Manager                                          |
+| `adguard_home`   | AdGuard Home                                                 |
+| `omada`          | TP-Link Omada, über die Open API                             |
+| `ugreen`         | UGREEN NAS                                                   |
+| `home_assistant` | Home Assistant, über seine REST- und WebSocket-Schnittstelle |
+| `homey`          | Homey, über seine lokale Web-API                             |
+| `domusvox`       | DomusVox, dessen eigenen MCP-Server CustosHome durchreicht   |
 
 ## Grundlage
 
