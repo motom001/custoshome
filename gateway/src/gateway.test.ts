@@ -319,7 +319,7 @@ describe("connecting Claude to CustosHome", () => {
     await sams.close();
   });
 
-  it("keeps a change that locks itself closed for an API key until its own row allows it", async () => {
+  it("keeps a change that locks itself closed for an API key until its package allows it", async () => {
     await (await connect()).close();
     gateway.tools.add({
       name: "docker.images.remove",
@@ -356,11 +356,16 @@ describe("connecting Claude to CustosHome", () => {
         }
       ).waiting;
     expect((await remove()).status).toBe(404);
-    // Allowing the whole package does not open it.
-    await allow("docker");
-    expect((await remove()).status).toBe(404);
+    const shown = async () => {
+      const column = `key:${key.id}`;
+      const cells = await gateway.rights.cells(session, [{ kind: "key", id: key.id }]);
+      return cells[column]!["docker.images.remove"]!.has.D;
+    };
+    // The table shows what holds.
+    expect(await shown()).toBe("no");
     expect(await waiting()).toEqual([]);
-    await allow("docker.images.remove");
+    await allow("docker");
+    expect(await shown()).toBe("ask");
     const call = remove();
     await expect.poll(waiting).toHaveLength(1);
     const [asked] = await waiting();
