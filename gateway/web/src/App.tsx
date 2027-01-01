@@ -254,6 +254,8 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
   // The caller a link to Calls asks for (`callsOfHref`).
   const caller = new URLSearchParams(where.search).get("who");
   const calls = useCalls({ visible: area === "calls" || area === "call-log" });
+  // The outcome a link to Calls asks for, from the card "Failed calls" of the overview.
+  const callsResult = new URLSearchParams(where.search).get("result");
   // Every API key of every account, for admins (basis-app #319).
   const apiKeys = useApiKeys({ visible: area === "api-keys" });
   // Every tool, as the REST API describes it for the person signed in (basis-app ADR 0005).
@@ -535,6 +537,7 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
               {...cur}
               hrefOf={(e) => href("calls", e)}
               {...(caller ? { who: caller } : {})}
+              {...(callsResult ? { result: callsResult } : {})}
             />
           ),
           page: (
