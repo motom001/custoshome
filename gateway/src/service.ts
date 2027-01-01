@@ -22,6 +22,8 @@ export const SERVICE_VERSION = 1;
 const ENTRIES_MAX = 200;
 const TEXT_MAX = 500;
 const STEPS_MAX = 10;
+/** So many entries of a sensor are named in the text. */
+const AFFECTED_SHOWN = 20;
 /** How long one source may take: a FRITZ!Box is asked a dozen questions one after the other. */
 export const SOURCE_MS = 20_000;
 
@@ -203,7 +205,7 @@ export class Services {
       name: "service.sensors.list",
       title: { en: "Sensors of every service", de: "Messwerte aller Dienste" },
       description:
-        "Lists the values the connected systems offer to watch (internet line, access points, clients, alerts …) in one answer, each with unit, the range that counts as normal where there is one, and where it comes from.",
+        "Lists the values the connected systems offer to watch (internet line, access points, clients, alerts …) in one answer, each with unit, the range that counts as normal where there is one, the entries it is about where the package names them (affected: which devices do not answer, which updates wait), and where it comes from.",
       kind: "read",
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
       run: (_input, context) => this.ask("sensors", context),
@@ -287,6 +289,17 @@ export class Services {
   }
 }
 
+/** The entries a sensor is about, for the assistant; the whole list with its pages is in the data. */
+function affectedText(affected: unknown): string {
+  const named = (Array.isArray(affected) ? affected : [])
+    .filter(isObj)
+    .filter((a) => text(a.name))
+    .map((a) => (text(a.detail) ? `${text(a.name)} (${text(a.detail)})` : text(a.name)));
+  if (!named.length) return "";
+  const more = named.length - AFFECTED_SHOWN;
+  return `: ${named.slice(0, AFFECTED_SHOWN).join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
+}
+
 function textOf(
   question: Question,
   items: Item[],
@@ -308,7 +321,9 @@ function textOf(
       );
     } else {
       const value = x.value === null || x.value === undefined ? "unknown" : String(x.value);
-      lines.push(`- ${name}: ${value}${text(x.unit) ? ` ${text(x.unit)}` : ""} (${x.source.name})`);
+      lines.push(
+        `- ${name}: ${value}${text(x.unit) ? ` ${text(x.unit)}` : ""} (${x.source.name})${affectedText(x.affected)}`,
+      );
     }
   }
   if (!items.length && sources.length)
