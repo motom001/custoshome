@@ -20,12 +20,12 @@
     "@basis-app/server": "1.4.1-next.202612312011",
     "@basis-app/ui": "0.11.1-next.202612312011",
     "@basis-app/workbench": "0.12.1-next.202612312011",
-    "@modelcontextprotocol/client": "^2.5.0",
+    "@modelcontextprotocol/client": "^2.6.0",
     "basic-ftp": "^6.2.8",
     "fast-xml-parser": "^5.12.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "ssh2": "^1.17.0"
+    "ssh2": "^2.0.0"
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",
