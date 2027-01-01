@@ -20,6 +20,7 @@
  *   - a request that waits for a file (#162) can be allowed without it,
  *   - a request whose changed lines (#192) are lost can be allowed,
  *   - an open page does not say that CustosHome is away, or that a newer version runs after it is back,
+ *   - the call log is missing under "Settings", or its old address in "Calls" does not lead there,
  *   - "My account" does not stand in the three columns (groups, items, the chosen item),
  *   - Enter in a field does not send its form (setup, password, sign-in).
  *
@@ -1009,11 +1010,16 @@ try {
       ["approvals", "/workbench/approvals"],
       ["approvals-alone", "/approvals"],
       ["maintenance", "/workbench/maintenance-mode"],
+      // The address the settings of the call log had in "Calls" leads to their area.
+      ["call-log", "/workbench/calls/settings"],
     ] as const) {
       await p.goto(BASE + path);
-      await p.waitForSelector(name === "maintenance" ? ".ba-maintenance section" : ".ch-ap", {
+      const shows = { maintenance: ".ba-maintenance section", "call-log": ".ba-calls-log form" };
+      await p.waitForSelector(name in shows ? shows[name as keyof typeof shows] : ".ch-ap", {
         timeout: 15_000,
       });
+      if (name === "call-log" && !p.url().endsWith("/workbench/call-log"))
+        problems.push(`call-log: the old address stays at ${p.url()}`);
       await check(p, name, { appBar: true });
     }
     await approvalsOnPhone(p);
@@ -1071,6 +1077,8 @@ try {
   await restore.locator("button.ba-button--danger").waitFor({ timeout: 15_000 });
   await restore.locator("input[type=checkbox]").last().check();
   await restore.locator("button.ba-button--danger").click();
+  // The app's own window asks once more.
+  await light.locator("dialog.ba-question button[type=submit]").click();
   await restore
     .locator(".ba-backup__progress .ba-notice--good")
     .first()

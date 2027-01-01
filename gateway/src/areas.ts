@@ -27,6 +27,8 @@
  * - `encryption`: the key's state, the emergency sheet with key and emergency code, and what is sealed (#142).
  * - `calls`: every call of a tool, like the network panel of a browser (basis-app #322): who called which tool on which
  *   connection, how it ended, how long it took, and the package's requests to the device, summed per host and status.
+ * - `call-log`: what is kept of each call beside its line, where and how long, and the debug mode that keeps everything
+ *   for a while. For admins only: raw requests hold data of the devices.
  * - `maintenance-mode`: stops every AI assistant and API key and signs everyone else out (#174); only for admins.
  * - `versions`: the running version, whether a newer one is on its channel, basis-app, libraries and packages.
  *
@@ -87,6 +89,7 @@ export const AREAS = [
   { path: "rights", group: "accounts", onTheGo: 2, help: "rights/" },
   { path: "backup", group: "data", sensitive: true, help: "backup/" },
   { path: "encryption", group: "data", sensitive: true, help: "backup/#emergency-sheet" },
+  { path: "call-log", group: "settings", sensitive: true },
   { path: "calls", group: "maintenance", middle: true },
   { path: "maintenance-mode", group: "maintenance", sensitive: true },
   { path: "versions", group: "maintenance", counter: "versions", help: "versions/" },

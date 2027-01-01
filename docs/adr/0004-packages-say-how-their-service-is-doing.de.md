@@ -38,6 +38,39 @@ Das Muster ist das von `home`: ein Vertrag mit Version, ein JSON Schema (`schema
 
 Ein **Messwert** hat `id`, `item` (die Kennung des Eintrags, zu dem er gehört), `name` und `name_de`, `value` (Zahl, Text, wahr/falsch oder null), `unit` (oder null) und, wo es sinnvoll ist, `normal`: `{ min, max }` oder `{ is }`.
 
+Eine Zahl sagt, dass etwas ist, aber nicht was. Das Paket kennt die Einträge beim Zählen, deshalb darf ein Messwert sie als `affected` tragen, höchstens 100:
+
+```json
+{
+  "id": "home_assistant:unreachable_devices",
+  "value": 14,
+  "affected": [
+    {
+      "id": "3f1c",
+      "name": "Bewegungsmelder Flur",
+      "detail": "Flur",
+      "path": "/config/devices/device/3f1c"
+    }
+  ]
+}
+```
+
+- `id` bleibt von Antwort zu Antwort gleich, `detail` ist kurz: ein Raum, ein Fehlertext, eine Version.
+- `path` ist die Seite des Eintrags, ab der `address` weiter unten. Liegt sie woanders, etwa bei GitHub, steht in `link` die ganze Adresse mit `https://`.
+- `value` bleibt die ganze Zahl, daran sieht man, dass Einträge fehlen. Ohne das Feld kennt das Paket sie nicht; eine leere Liste heißt, dass keiner betroffen ist.
+- Keine Geheimnisse und keine Messwerte der Einträge.
+
+Neben ihrer Liste darf eine Antwort `address` tragen: wo **ein Mensch das System im Browser öffnet**, mit `http://` oder `https://`, ohne Zugangsdaten und ohne Abfrageteil. CustosHome setzt sie in die `source` jedes Eintrags, in beiden Listen gleich. So kann ein Programm aus einer Meldung dorthin führen, wo im System die Ursache steht; welche Seite das ist, weiß das Programm. Home Assistant nennt die Adresse selbst, andere Pakete nehmen die der Verbindung, wenn sie auch zur Weboberfläche führt. Ein Paket, das nicht sicher ist, lässt sie weg, vor allem bei einer Adresse, die nur Container erreichen.
+
+```json
+"source": {
+  "package": "home_assistant",
+  "connection": "default",
+  "name": "Home Assistant",
+  "address": "https://homeassistant.example.org"
+}
+```
+
 Ein Paket rät nie: Was es nicht sagen kann, ist `unknown` oder null. Eine Ergänzung ist Version 1.1, eine geänderte Bedeutung Version 2.
 
 ### 2. Das Paket nennt seine Werkzeuge und seine Hilfe in `contents/service.yaml`

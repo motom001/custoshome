@@ -141,6 +141,41 @@ describe("asking every service at once", () => {
     expect(Date.parse(data.at)).toBeGreaterThan(0);
   });
 
+  it("names where a person opens the system, in both lists, and only a plain address", async () => {
+    const { tools } = setUp();
+    const sources = async (address: unknown) => {
+      for (const [question, tool] of [
+        ["items", "items"],
+        ["sensors", "sensors"],
+        ["sensors", "phones"],
+      ] as const)
+        tools.get(`router.service.${tool}`)!.run = async () => ({
+          text: "…",
+          data: { address, [question]: [{ id: `router:${tool}`, name: tool }] },
+        });
+      const items = await run(tools, "service.items.list", {}, ["docker.service.items"]);
+      const sensors = await run(tools, "service.sensors.list");
+      expect(items.data.sources.at(-1)).toEqual(items.data.items.at(-1).source);
+      expect(sensors.data.sources).toEqual([sensors.data.sensors[0].source]);
+      expect(sensors.data.sensors[0].source).toEqual(items.data.items.at(-1).source);
+      return items.data.items.at(-1).source;
+    };
+    const router = { package: "router", connection: null, name: "Router" };
+    expect(await sources("https://router.example.org/")).toEqual({
+      ...router,
+      address: "https://router.example.org",
+    });
+    for (const wrong of [
+      "javascript:alert(1)",
+      "https://me:secret@router.example.org",
+      "https://router.example.org/?token=1",
+      "router.example.org",
+      7,
+      undefined,
+    ])
+      expect(await sources(wrong)).toEqual(router);
+  });
+
   it("joins the tools a package splits its sensors over, each with its own right", async () => {
     const { tools } = setUp();
     const all = await run(tools, "service.sensors.list");
@@ -149,6 +184,31 @@ describe("asking every service at once", () => {
     const some = await run(tools, "service.sensors.list", {}, ["router.service.phones"]);
     expect(some.text).toBe("- Download: 100 Mbit/s (Router)\n");
     expect(some.data.failed).toEqual([]);
+  });
+
+  it("passes on the entries a sensor is about and names the first of them in the text", async () => {
+    const { tools } = setUp();
+    const about = async (affected: unknown) => {
+      const sensor = { id: "router:off", name: "Offline", value: 25, unit: null, affected };
+      tools.get("router.service.sensors")!.run = async () => ({
+        text: "…",
+        data: { sensors: [sensor] },
+      });
+      const { text, data } = await run(tools, "service.sensors.list", {}, [
+        "router.service.phones",
+      ]);
+      expect(data.sensors[0]).toMatchObject(sensor);
+      return text;
+    };
+    expect(
+      await about([
+        { id: "1", name: "Lamp", detail: "Kitchen", path: "/devices/1" },
+        { id: "2", name: "Plug" },
+      ]),
+    ).toBe("- Offline: 25 (Router): Lamp (Kitchen), Plug\n");
+    expect(await about([])).toBe("- Offline: 25 (Router)\n");
+    const many = Array.from({ length: 25 }, (_, i) => ({ id: `${i}`, name: `L${i}` }));
+    expect(await about(many)).toMatch(/: L0, .*, L19 and 5 more\n$/u);
   });
 
   it("gives the help only of packages the caller may read", async () => {

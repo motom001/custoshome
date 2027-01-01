@@ -24,6 +24,7 @@ import {
   ApiKeyPage,
   CallList,
   CallPage,
+  CallsSettingsPage,
   useCalls,
   AiAssistantPage,
   useAiAssistants,
@@ -32,6 +33,7 @@ import {
   BrandMark,
   ConnectionList,
   ConnectionPage,
+  connectionParts,
   connectionPresetOf,
   MyAccount,
   NewUser,
@@ -235,9 +237,9 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
   const location = parseLocation(areas, where.pathname, where.search);
   const { area } = location;
   const packages = usePackages({ visible: area === "packages" || area === "connections" });
-  // Also on Packages: the count of connections per package ("used 3×").
-  const connections = useConnections(packages, area === "packages" || area === "connections");
-  // The list loads when one of the two areas opens. After an install, update or removal it loads again, so that
+  // The navigation lists the packages below "Connections" on every page, so the connections always load.
+  const connections = useConnections(packages);
+  // After an install, update or removal it loads again, so that
   // "New connection" offers the new package without reloading the page.
   const installed = packages.answer?.installed.map((p) => `${p.id}@${p.version}`).join(" ");
   const listedFor = useRef<string | undefined>(undefined);
@@ -251,7 +253,7 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
   const assistants = useAiAssistants({ texts, enabled: area === "ai-assistants" });
   // The caller a link to Calls asks for (`callsOfHref`).
   const caller = new URLSearchParams(where.search).get("who");
-  const calls = useCalls({ visible: area === "calls" });
+  const calls = useCalls({ visible: area === "calls" || area === "call-log" });
   // Every API key of every account, for admins (basis-app #319).
   const apiKeys = useApiKeys({ visible: area === "api-keys" });
   // Every tool, as the REST API describes it for the person signed in (basis-app ADR 0005).
@@ -302,9 +304,12 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
   const users = useUsers(usersClient);
   const myRow = users.list?.find((u) => u.id === me?.id);
 
+  // The settings of the call log were a page of "Calls"; old links lead to their own area.
+  const redirect =
+    area === "calls" && location.id === "settings" ? href("call-log") : location.redirect;
   useEffect(() => {
-    if (location.redirect) go(location.redirect, true);
-  }, [location.redirect]);
+    if (redirect) go(redirect, true);
+  }, [redirect]);
   useEffect(() => {
     document.documentElement.lang = language;
     const name = account
@@ -368,6 +373,7 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
               texts={texts}
               {...cur}
               hrefOf={(e) => href("connections", e)}
+              only={connectionPresetOf(where.search)?.package}
             />
           ),
           page: (
@@ -528,7 +534,6 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
               texts={texts}
               {...cur}
               hrefOf={(e) => href("calls", e)}
-              settings
               {...(caller ? { who: caller } : {})}
             />
           ),
@@ -539,9 +544,17 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
               {...(entry === undefined ? {} : { entry })}
               narrow={narrow}
               rightsHref={href("rights")}
+              logHref={href("call-log")}
+              connectionHref={(p, c) => (c ? href("connections", `${p}:${c}`) : null)}
               hrefOf={(e) => href("calls", e)}
               rightsApi="/api/rights"
             />
+          ),
+        };
+      case "call-log":
+        return {
+          page: (
+            <CallsSettingsPage view={calls} texts={texts} narrow={narrow} here={href("call-log")} />
           ),
         };
       case "maintenance-mode":
@@ -679,6 +692,16 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
             frame={frame}
             notices={overview.notices}
             content={content}
+            parts={{
+              connections: connectionParts(
+                connections.answer,
+                texts,
+                (e) => href("connections", e),
+                area === "connections"
+                  ? { entry: location.id, only: connectionPresetOf(where.search)?.package }
+                  : {},
+              ),
+            }}
             storagePrefix="custoshome:"
           />
         )}
