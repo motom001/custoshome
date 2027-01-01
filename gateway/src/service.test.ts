@@ -186,6 +186,31 @@ describe("asking every service at once", () => {
     expect(some.data.failed).toEqual([]);
   });
 
+  it("passes on the entries a sensor is about and names the first of them in the text", async () => {
+    const { tools } = setUp();
+    const about = async (affected: unknown) => {
+      const sensor = { id: "router:off", name: "Offline", value: 25, unit: null, affected };
+      tools.get("router.service.sensors")!.run = async () => ({
+        text: "…",
+        data: { sensors: [sensor] },
+      });
+      const { text, data } = await run(tools, "service.sensors.list", {}, [
+        "router.service.phones",
+      ]);
+      expect(data.sensors[0]).toMatchObject(sensor);
+      return text;
+    };
+    expect(
+      await about([
+        { id: "1", name: "Lamp", detail: "Kitchen", path: "/devices/1" },
+        { id: "2", name: "Plug" },
+      ]),
+    ).toBe("- Offline: 25 (Router): Lamp (Kitchen), Plug\n");
+    expect(await about([])).toBe("- Offline: 25 (Router)\n");
+    const many = Array.from({ length: 25 }, (_, i) => ({ id: `${i}`, name: `L${i}` }));
+    expect(await about(many)).toMatch(/: L0, .*, L19 and 5 more\n$/u);
+  });
+
   it("gives the help only of packages the caller may read", async () => {
     const { tools } = setUp();
     const found = await run(tools, "service.help.list", { reason: "not_reachable" });
