@@ -251,6 +251,8 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
   }, [installed, reloadConnections]);
   const assistants = useAiAssistants({ texts, enabled: area === "ai-assistants" });
   const calls = useCalls({ visible: area === "calls" || area === "call-log" });
+  // The outcome a link to Calls asks for, from the card "Failed calls" of the overview.
+  const callsResult = new URLSearchParams(where.search).get("result");
   // Every API key of every account, for admins (basis-app #319).
   const apiKeys = useApiKeys({ visible: area === "api-keys" });
   // Every tool, as the REST API describes it for the person signed in (basis-app ADR 0005).
@@ -523,7 +525,15 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
       case "calls":
         // Like the network panel of a browser (basis-app #322).
         return {
-          list: <CallList view={calls} texts={texts} {...cur} hrefOf={(e) => href("calls", e)} />,
+          list: (
+            <CallList
+              view={calls}
+              texts={texts}
+              {...cur}
+              hrefOf={(e) => href("calls", e)}
+              {...(callsResult ? { result: callsResult } : {})}
+            />
+          ),
           page: (
             <CallPage
               view={calls}

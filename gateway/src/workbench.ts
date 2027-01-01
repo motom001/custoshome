@@ -200,8 +200,9 @@ export function workbenchRoutes(options: {
         limit: q.limit,
         ...(q.before ? { before: q.before } : {}),
       });
-      // Steps, raw input and answer the call log kept beside the lines (basis-app #338).
-      return options.requests ? options.requests.join(lines) : lines;
+      // Steps, raw input and answer the call log kept beside the lines (basis-app #338); the card of the overview
+      // only counts, so it does without them.
+      return options.requests && !q.plain ? options.requests.join(lines) : lines;
     },
     ...(options.requests && { requests: requestLogPort(options.requests, actorOf) }),
     nameOf: async (kind, id, line) => {
@@ -237,7 +238,8 @@ export function workbenchRoutes(options: {
       // Only from the last search: the navigation never starts one (the overview does).
       found: async () => ({ todo: options.packages.discovery?.open() ?? 0 }),
     },
-    ...(keep ? { overview: keep.overview } : {}),
+    // Connections in trouble and the failed calls of the last day, each leading right there (#211).
+    overview: [packages.connectionsOverview, calls.overview, ...(keep?.overview ?? [])],
     app: {
       name: NAME,
       version: VERSION,
