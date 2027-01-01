@@ -267,12 +267,12 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
   const setup = useSetup(found, language, go);
   useEffect(() => setSetupOpen(setup.queue !== null), [setup.queue]);
   // The package page knows only packages of a fetched catalogue, so the official catalogue is fetched once when the
-  // area opens, not only by the button "Fetch catalogue".
+  // area opens, not only by the button "Fetch catalogue". Quietly: the button spins only for who pressed it.
   const fetched = useRef(false);
   useEffect(() => {
     if (area !== "packages" || fetched.current || !packages.answer || packages.catalogues) return;
     fetched.current = true;
-    void packages.fetchCatalogues(false);
+    void packages.fetchCatalogues(false, { quiet: true });
   }, [area, packages]);
   const narrow = useNarrow(PHONE_UP_TO);
   const href = (to: string, entry?: string) => areas.href(to, entry);
