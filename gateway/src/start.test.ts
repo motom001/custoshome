@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,12 +7,13 @@ import { describe, expect, it } from "vitest";
 
 /**
  * Starts CustosHome the way the image does, with plain `node` and type stripping (#40). A syntax Node cannot strip
- * (parameter properties, enums …) stops the start here instead of in the container.
+ * (parameter properties, enums …) stops the start here instead of in the container. It ends on SIGTERM by itself: as
+ * the first process of a container nothing else would end it, and Docker would kill it after ten seconds.
  */
 describe("start", () => {
-  it("starts with plain node", async () => {
+  it("starts with plain node and ends on SIGTERM", async () => {
     const dir = mkdtempSync(join(tmpdir(), "custoshome-start-"));
-    const child = spawn(process.execPath, ["src/main.ts"], {
+    const child = spawn(process.execPath, ["src/launch.ts"], {
       cwd: new URL("..", import.meta.url).pathname,
       env: {
         PATH: process.env.PATH,
@@ -45,6 +47,10 @@ describe("start", () => {
         });
       });
       expect(out).toContain("is ready.");
+      const ended = once(child, "exit");
+      child.kill("SIGTERM");
+      // Code 0 and no signal: CustosHome ended itself. Ended by the system it would be [null, "SIGTERM"].
+      expect(await ended).toEqual([0, null]);
     } finally {
       child.kill();
       rmSync(dir, { recursive: true, force: true });
