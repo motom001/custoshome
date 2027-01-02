@@ -18,7 +18,7 @@
   "dependencies": {
     "@basis-app/packages": "0.17.0",
     "@basis-app/server": "2.2.1-next.202701021446",
-    "@basis-app/ui": "0.15.1-next.202701021446",
+    "@basis-app/ui": "0.15.1-next.202701021754",
     "@basis-app/workbench": "0.15.1-next.202701021446",
     "@modelcontextprotocol/client": "^2.6.0",
     "basic-ftp": "^6.2.8",

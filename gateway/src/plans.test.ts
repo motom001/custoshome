@@ -240,7 +240,11 @@ describe("everything of one kind (#158)", () => {
     // 70 and the one allowed along (#164); not the one the person read and allowed.
     expect(release!.runs).toMatchObject({ count: 71, failed: 0 });
     expect(release!.runs!.latest).toHaveLength(50);
-    expect(release!.runs!.latest[0]).toMatchObject({ answer: "Done.", choices: ["delete"] });
+    expect(release!.runs!.latest[0]).toMatchObject({
+      answer: "Done.",
+      choices: ["delete"],
+      target: expect.any(String),
+    });
     const inputs = (await store.short.list("release.run", `sam:${release!.id}:`)).map(
       (e) => (e.value as { input: string }).input,
     );

@@ -3,20 +3,12 @@
  * of the one of `@basis-app/workbench`, because only CustosHome knows kinds of changes and plans; it talks to the same
  * routes.
  */
-import type { ReactNode } from "react";
 import { Button, Notice } from "@basis-app/ui";
 import { PageHead, type Texts } from "@basis-app/workbench";
 import { AfterDeny } from "./AfterDeny.tsx";
-import { DoneCard, RunList } from "./Done.tsx";
+import { DoneCard, ReleaseCard } from "./Done.tsx";
 import { RequestCard } from "./RequestCard.tsx";
-import {
-  WORDS,
-  type Lang,
-  type Release,
-  minutesLeft,
-  releaseIdOf,
-  releaseInWords,
-} from "./approvals.ts";
+import { WORDS, type Lang, minutesLeft, releaseIdOf } from "./approvals.ts";
 import { type ApprovalsView, langOf } from "./useApprovals.ts";
 
 export function ApprovalPage({
@@ -60,9 +52,10 @@ export function ApprovalPage({
   const release = releases.find((r) => r.id === (past ? releaseIdOf(past) : entry));
   const left =
     request && t("workbench.approvals.left", { minutes: minutesLeft(request.until, view.now) });
+  const going =
+    release && t("workbench.approvals.left", { minutes: minutesLeft(release.until, view.now) });
   const end = release && (
     <Button
-      small
       busy={busy === release.id}
       disabled={busy !== null}
       onClick={() => void view.endRelease(release)}
@@ -122,13 +115,20 @@ export function ApprovalPage({
       );
     if (past)
       return (
-        <DoneCard past={past} lang={lang} app={view.nameOf(past.app)}>
+        <DoneCard
+          key={past.id}
+          past={past}
+          lang={lang}
+          app={view.nameOf(past.app)}
+          until={release?.until}
+          left={going}
+        >
           {end}
         </DoneCard>
       );
     if (release)
       return (
-        <ReleaseCard release={release} lang={lang} app={view.nameOf(release.app)}>
+        <ReleaseCard release={release} lang={lang} app={view.nameOf(release.app)} left={going}>
           {end}
         </ReleaseCard>
       );
@@ -138,50 +138,13 @@ export function ApprovalPage({
     <div className="ch-ap">
       {view.failed && narrow && <Notice tone="bad">{t("workbench.approvals.load-failed")}</Notice>}
       {said && (
-        <div className="ch-ap__said">
+        // A request that is done says itself what became of it; then only screen readers need the message.
+        <div className={said.tone === "good" && past && !request ? "ba-sr" : "ch-ap__said"}>
           <Notice tone={said.tone}>{said.text}</Notice>
         </div>
       )}
       {show()}
     </div>
-  );
-}
-
-/** A release whose request is no longer kept. */
-function ReleaseCard({
-  release,
-  lang,
-  app,
-  children,
-}: {
-  readonly release: Release;
-  readonly lang: Lang;
-  readonly app: string;
-  readonly children: ReactNode;
-}) {
-  const w = WORDS[lang];
-  const time = new Intl.DateTimeFormat(lang, { hour: "2-digit", minute: "2-digit" });
-  return (
-    <article className="ch-ap__card">
-      <div className="ch-ap__body">
-        <p className="ch-ap__who">
-          <strong>{app}</strong>
-          {release.chat && (
-            <>
-              , <bdi>{w.from(release.chat)}</bdi>
-            </>
-          )}
-        </p>
-        <h3>
-          <bdi>{releaseInWords(release, lang)}</bdi>
-        </h3>
-        <p className="ch-ap__quiet">
-          {release.scopeTitle[lang]} · {w.until(time.format(release.until))}
-        </p>
-        <p>{children}</p>
-        {release.runs && <RunList runs={release.runs.latest} lang={lang} named />}
-      </div>
-    </article>
   );
 }
 
