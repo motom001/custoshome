@@ -86,6 +86,8 @@ export function mcpTool(tool: PackageToolHandle, packageName?: string): McpTool 
     name: tool.name,
     title: { en: named(tool.title.en), de: named(tool.title.de) },
     description: tool.description,
+    // For people who try a tool out in the Workbench; assistants read the English one.
+    ...(tool.descriptionDe ? { descriptionDe: tool.descriptionDe } : {}),
     kind: tool.kind,
     // The steps of the call (requests to the device, the run) go into the log of calls (basis-app #322).
     run: (input, context) => tool.run(input, { trace: context.trace }),
