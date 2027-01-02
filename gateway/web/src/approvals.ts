@@ -133,6 +133,8 @@ export interface Run {
   readonly extra?: true;
   /** What it was about, by name. */
   readonly target?: string;
+  /** The input that named it. */
+  readonly targetBy?: string;
   /** There was nothing to change. */
   readonly unchanged?: true;
 }
@@ -597,6 +599,22 @@ const CHOICES: Readonly<Record<string, Title>> = {
   script: { en: "Scripts", de: "Skripte" },
   scene: { en: "Scenes", de: "Szenen" },
 };
+/** What several things are called together, by the input that named them. */
+const TOGETHER: Readonly<Record<string, Title>> = {
+  repo: { en: "repositories", de: "Repositories" },
+  repository: { en: "repositories", de: "Repositories" },
+  domain: { en: "domains", de: "Domains" },
+  container: { en: "containers", de: "Container" },
+  device: { en: "devices", de: "Geräte" },
+  area: { en: "areas", de: "Bereiche" },
+  entity_id: { en: "entities", de: "Entitäten" },
+};
+/** "7 repositories"; undefined where nobody knows what they are. */
+export const manyInWords = (count: number, by: string | undefined, lang: Lang) =>
+  by && Object.hasOwn(TOGETHER, by) ? `${count} ${TOGETHER[by]![lang]}` : undefined;
+
+/** A choice the page has words for; any other is a detail for experts. */
+export const isPlainChoice = (choice: string) => Object.hasOwn(CHOICES, choice);
 export const inWords = (choice: string, lang: Lang) =>
   (Object.hasOwn(CHOICES, choice) ? CHOICES[choice] : undefined)?.[lang] ??
   (/^[a-z]+(_[a-z]+)+$/u.test(choice) ? choice.replaceAll("_", " ") : choice);

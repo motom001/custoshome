@@ -22,7 +22,9 @@ import {
   inRows,
   inWords,
   isKey,
+  isPlainChoice,
   kindInWords,
+  manyInWords,
   releaseInWords,
   whenOf,
   withoutSystem,
@@ -404,11 +406,18 @@ function RunRow({
   const several = row.length > 1;
   const targets = [...new Set(row.flatMap((r) => (r.target ? [r.target] : [])))];
   const rest = targets.length - TARGETS_NAMED;
+  const many = rest > 0 ? manyInWords(targets.length, run.targetBy, lang) : undefined;
+  const expert = run.choices.filter((c) => !isPlainChoice(c)).map((c) => inWords(c, lang));
   const about = [
     // The letters of the rights are gone here, but deleting is never left unsaid.
     run.rights?.includes("D") ? w.rights.D : undefined,
-    run.choices.map((c) => inWords(c, lang)).join(", "),
-    targets.slice(0, TARGETS_NAMED).join(", ") + (rest > 0 ? ` ${w.andMore(rest)}` : ""),
+    run.choices
+      .filter(isPlainChoice)
+      .map((c) => inWords(c, lang))
+      .join(", "),
+    many
+      ? `${systems.length === 1 ? `${systems[0]!.split(": ")[0]!}, ` : ""}${many}`
+      : targets.slice(0, TARGETS_NAMED).join(", ") + (rest > 0 ? ` ${w.andMore(rest)}` : ""),
     several && newestFirst ? w.since(time.format(row.at(-1)!.at)) : undefined,
   ].filter(Boolean);
   const count = [several && w.times(row.length), run.unchanged && w.unchanged].filter(Boolean);
@@ -441,6 +450,11 @@ function RunRow({
         </>
       }
     >
+      {expert.length > 0 && (
+        <p>
+          <bdi>{expert.join(", ")}</bdi>
+        </p>
+      )}
       {row.map((r) => (
         <div key={r.id}>
           {several && <p>{time.format(r.at)}</p>}
@@ -475,7 +489,9 @@ function Allowed({
   const list = new Intl.ListFormat(lang);
   const about = table.map((t) => {
     const rights = RIGHTS.filter((r) => t.rows.some((row) => row.rights.includes(r)));
-    return `${t.system[lang]}: ${list.format(rights.map((r) => WORDS[lang].rights[r]))}`;
+    // A connection named like its package is not named twice.
+    const system = t.system[lang].replace(/^(.+): \1$/u, "$1");
+    return `${system}: ${list.format(rights.map((r) => WORDS[lang].rights[r]))}`;
   });
   return (
     <Line lang={lang} title={title} about={<bdi>{about.join(" · ")}</bdi>}>
