@@ -79,6 +79,7 @@ import {
   GROUPS,
   OVERVIEW_COUNT,
   WORKBENCH_BASE,
+  cataloguePage,
 } from "../../src/areas.ts";
 import { ApprovalList } from "./ApprovalList.tsx";
 import { ApprovalPage } from "./ApprovalPage.tsx";
@@ -364,6 +365,7 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
               narrow={narrow}
               hrefOf={(p) => href("packages", p)}
               connectionHref={(e, q) => href("connections", e) + (q ?? "")}
+              cataloguePageHref={cataloguePage}
             />
           ),
         };
