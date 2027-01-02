@@ -119,6 +119,35 @@ describe("the Workbench of CustosHome", () => {
     expect(await titleOf("/account/second-factor")).not.toBe("Workbench");
   });
 
+  it("tells in the log what happened, to those who look after it", async () => {
+    const paths = ["/api/workbench/log", "/api/workbench/log/settings"];
+    const kim = { cookie: await signIn("kim@example.org", "demo-password-person") };
+    const sam = { cookie: await signIn("sam@example.org", "demo-password-admin") };
+    await fetch(`${base}/upload/3kQx9Zr_Lw72mTbVn0aYcD5e?name=plan-of-the-house.pdf`, {
+      method: "POST",
+      headers: kim,
+    });
+    for (const path of paths) {
+      expect((await fetch(base + path)).status, path).toBe(401);
+      // Whoever manages nothing has no Workbench.
+      expect((await fetch(base + path, { headers: kim })).status, path).toBe(401);
+      expect((await fetch(base + path, { headers: sam })).status, path).toBe(200);
+    }
+    const { entries } = (await (await fetch(base + paths[0]!, { headers: sam })).json()) as {
+      entries: { module: string; text: string; account?: string }[];
+    };
+    const me = await fetch(`${base}/api/me`, { headers: kim });
+    const { id } = (await me.json()) as { id: string };
+    expect(entries).toContainEqual(
+      expect.objectContaining({ module: "http", text: "POST /upload/…", account: id }),
+    );
+    expect(entries.some((e) => e.module === "accounts" && e.account === id)).toBe(true);
+    // No passwords, no one-time addresses, nothing of what was asked for.
+    const all = JSON.stringify(entries);
+    for (const secret of ["demo-password", "3kQx9Zr", "plan-of-the-house"])
+      expect(all).not.toContain(secret);
+  });
+
   it("keeps the sign-in protection with the provider to those who look after it", async () => {
     const paths = ["/api/account/sign-in-protection", "/api/oidc"];
     const kim = { cookie: await signIn("kim@example.org", "demo-password-person") };

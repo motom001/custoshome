@@ -10,11 +10,13 @@ import {
   parseTrust,
   sqliteStore,
 } from "@basis-app/server";
-import { NAME, createGateway } from "./app.ts";
+import { startLog } from "@basis-app/workbench/server";
+import { NAME, VERSION, createGateway } from "./app.ts";
 import { DATABASE_FILE, PACKAGES_FOLDER } from "./backup.ts";
 import { backupFolder, checkWritable } from "./data-owner.ts";
 import { startDockerBridge } from "./docker-socket.ts";
 import { envSetting } from "./env.ts";
+import { createGatewayLog } from "./log.ts";
 import { type LocalServices, folderBlobs } from "./packages.ts";
 import { reopenableStore } from "./reopen.ts";
 import { setupHandler } from "./setup.ts";
@@ -33,6 +35,8 @@ import { setupHandler } from "./setup.ts";
  *   CUSTOSHOME_DOCKER_SOCKET  default /var/run/docker.sock when it is mounted; "off" for no Docker. CustosHome passes
  *                           only a fixed list of requests on, at http://127.0.0.1:2375 inside the container
  *                           (CUSTOSHOME_DOCKER_BRIDGE_PORT); the docker package uses it when its address is empty.
+ *   CUSTOSHOME_LOG_LEVEL    how much the log tells until an admin chooses it in the Workbench: error, warn, info
+ *                           (default), debug or trace
  *   CUSTOSHOME_BACKUP_DIR   where the backups go (#142); default the folder mounted at /backups, else DATA_DIR/backups
  * The old names without the prefix still work for a while, with a warning.
  * Emergency access: write EMERGENCY_ACCESS into DATA_DIR/RESCUE, and the one-time link appears in that file.
@@ -65,6 +69,12 @@ try {
   setTimeout(() => process.exit(1), 30_000);
   await new Promise(() => {});
 }
+// From here on everything stands in the log, in the output of the container and in the area "Log". Only what holds a
+// one-time link or code goes to the output alone.
+const logLevel = envSetting("LOG_LEVEL");
+const log = createGatewayLog({ folder: join(dir, "log"), level: logLevel });
+const system = log.module("system");
+const say = (e: unknown) => ({ error: e instanceof Error ? (e.stack ?? e.message) : String(e) });
 // Backups that cannot be written do not stop CustosHome: the log says how to fix it, and the overview that they fail.
 const backups = backupFolder(dir, envSetting("BACKUP_DIR"));
 try {
@@ -74,10 +84,10 @@ try {
     "backup",
   );
 } catch (e) {
-  console.error((e as Error).message);
+  log.module("backup").error((e as Error).message);
 }
 const site = envSetting("SITE_DIR") ?? new URL("../web/dist", import.meta.url).pathname;
-if (!existsSync(site)) console.warn(`No Workbench page in ${site}: run npm run build first.`);
+if (!existsSync(site)) system.warn(`No Workbench page in ${site}: run npm run build first.`);
 
 /** The Docker socket: the one named, else the usual path when it is mounted (#37). */
 function dockerSocket(): string | undefined {
@@ -89,7 +99,7 @@ function dockerSocket(): string | undefined {
   } catch {
     /* not mounted */
   }
-  if (named) console.warn(`No Docker socket at ${named}: Docker stays off.`);
+  if (named) system.warn(`No Docker socket at ${named}: Docker stays off.`);
   return undefined;
 }
 
@@ -105,17 +115,18 @@ if (socket) {
   local.docker = { setting: "proxy", url: bridge.packageUrl };
   // An update that a restart of CustosHome cut off: the old container runs again.
   bridge.updates.recover().then(
-    (names) =>
-      names.length && console.warn(`Went back to the old container of ${names.join(", ")}`),
-    () => console.warn("Docker did not say whether an update was cut off."),
+    (names) => names.length && system.warn(`Went back to the old container of ${names.join(", ")}`),
+    () => system.warn("Docker did not say whether an update was cut off."),
   );
-  console.log(`Docker for the docker package; reading only for everybody else at ${bridge.url}`);
+  system.info(`Docker for the docker package; reading only for everybody else at ${bridge.url}`);
 }
 
 startup.step("database");
 // A restore closes the database, swaps the file and opens it again (#142).
 const database = reopenableStore(() => sqliteStore({ path: join(dir, DATABASE_FILE) }));
 const { store } = database;
+// Keeps the log as an admin chose it, and writes start and stop.
+await startLog({ log, store: store.settings, logLevel, version: VERSION });
 const envUrl = envSetting("PUBLIC_URL");
 const savedUrl = (await store.settings.get<string>(PUBLIC_URL_KEY)) ?? undefined;
 const adminEmail = envSetting("ADMIN_EMAIL");
@@ -126,9 +137,9 @@ const RESTART = 75;
 
 /** Everything in memory still knows the old data: end, and let Docker (`restart: unless-stopped`) start again. */
 function restartAfterRestore() {
-  console.log(
-    "The backup is restored. CustosHome ends now and starts again with the restored data.",
-  );
+  log
+    .module("backup")
+    .info("The backup is restored. CustosHome ends now and starts again with the restored data.");
   // The page in the browser asks every second how the restore went; give it the time to hear it.
   setTimeout(() => {
     void database.hold().finally(() => process.exit(RESTART));
@@ -149,6 +160,8 @@ async function start(publicUrl: string | undefined) {
       trust,
     },
     issuer,
+    technicalLog: log,
+    ...(logLevel ? { logLevel } : {}),
     rescueFile: join(dir, "RESCUE"),
     blobs: folderBlobs(join(dir, PACKAGES_FOLDER)),
     local,
@@ -165,7 +178,9 @@ async function start(publicUrl: string | undefined) {
   await gateway.packages.upstreams.start();
   await gateway.packages.fileStorages.start();
   // The one table of rights (basis-app ADR 0006). When it cannot move, what was set before keeps holding.
-  await gateway.moveRights().catch((e: unknown) => console.error(e));
+  await gateway.moveRights().catch((e: unknown) => {
+    system.error("The rights could not move into the one table", say(e));
+  });
   gateway.safekeeping?.start();
   return { gateway, issuer };
 }
@@ -208,7 +223,9 @@ startup.step("services");
 let current: Handler;
 const listener = nodeListener((req, info) => current(req, info), {
   trust,
-  onError: (e) => console.error(e),
+  onError: (e) => {
+    log.module("http").error("A request failed", say(e));
+  },
 });
 
 if (firstStart && !(adminEmail && (envUrl || savedUrl))) {

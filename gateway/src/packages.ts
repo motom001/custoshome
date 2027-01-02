@@ -146,14 +146,6 @@ export function connectLocalServices(runner: PackageRunner, local: LocalServices
     );
 }
 
-/** A logger on the console, for what the package manager and the runner report. */
-export const consoleLogger: Logger = {
-  debug: () => {},
-  info: (message, fields) => console.log(message, fields ?? ""),
-  warn: (message, fields) => console.warn(message, fields ?? ""),
-  error: (message, fields) => console.error(message, fields ?? ""),
-};
-
 /**
  * Packages (ADR 0001, section 2): the package manager installs them, the runner runs their code in the sandbox, and
  * their tools join the MCP tools under `<package>.<group>.<tool>`. Settings secrets are sealed with the server key.
@@ -177,11 +169,12 @@ export function createPackages(options: {
   issuer?: string;
   /** Whether the connection of an AI assistant still stands. */
   connected?: (actor: Actor) => Promise<boolean>;
-  logger?: Logger;
+  /** What the package manager, the runner and the connections report. */
+  logger: Logger;
   /** For tests: the fetch of the MCP client towards upstream servers. */
   fetch?: typeof fetch;
 }) {
-  const logger = options.logger ?? consoleLogger;
+  const { logger } = options;
   const store = packageStore(options.store);
   const app = {
     name: NAME,

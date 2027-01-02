@@ -1134,12 +1134,16 @@ try {
       ["sign-in-protection", "/workbench/sign-in-protection"],
       // The address the settings of the call log had in "Calls" leads to their area.
       ["call-log", "/workbench/calls/settings"],
+      ["logging", "/workbench/logging"],
+      ["log", "/workbench/log"],
     ] as const) {
       await p.goto(BASE + path);
       const shows = {
         maintenance: ".ba-maintenance section",
         "sign-in-protection": "main form",
         "call-log": ".ba-calls-log form",
+        logging: "main form",
+        log: ".ba-log-list a",
       };
       await p.waitForSelector(name in shows ? shows[name as keyof typeof shows] : ".ch-ap", {
         timeout: 15_000,

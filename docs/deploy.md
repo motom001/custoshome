@@ -170,21 +170,26 @@ If that folder belongs to root, the start hands the folder itself to CustosHome'
 
 **On a new machine.** Set CustosHome up as on the first start, upload the `.backup` file under **Backup** and restore it with the key from the emergency sheet. The public address comes from the backup too; if it has changed, set `CUSTOSHOME_PUBLIC_URL`.
 
+## Log
+
+CustosHome writes down what it does: start and stop, sign-ins, changes, tool calls and troubles. Each line goes to the output of the container (`docker compose logs custoshome`) and into the Workbench under **Log**, where you filter and search it, and switch on the debug mode for 24 hours while you look for an error. Under **Logging** you choose how much is written, whether it lies in memory (as it is at first) or on the disk in the data folder, for how long, and whether it also goes to a log server. It names who did what and how it ended, never a password, a key or what a system answered. What exactly an AI assistant called stands under **Calls**.
+
 ## Settings
 
 None is required. Each one only overrides; all start with `CUSTOSHOME_`. The old names without prefix still work for a while, with a warning in the log.
 
-| Variable                        | Default                                                          | What                                                                 |
-| ------------------------------- | ---------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `CUSTOSHOME_PUBLIC_URL`         | the address from the setup page                                  | the https address claude.ai reaches CustosHome at                    |
-| `CUSTOSHOME_ADMIN_EMAIL`        | asked on the setup page                                          | the first admin; with it and a public address there is no setup page |
-| `CUSTOSHOME_DOCKER_SOCKET`      | `/var/run/docker.sock` when it is mounted                        | another path, or `off` for no Docker                                 |
-| `CUSTOSHOME_DOCKER_BRIDGE_PORT` | `2375`                                                           | port of the reading list inside the container                        |
-| `CUSTOSHOME_TRUST_PROXY`        | `auto`                                                           | which proxies may set the client address (see basis-app)             |
-| `CUSTOSHOME_PORT`               | `3000`                                                           | port inside the container                                            |
-| `CUSTOSHOME_HOST`               | all addresses                                                    | address to listen on; `127.0.0.1` with `network_mode: host`          |
-| `CUSTOSHOME_DATA_DIR`           | `/data`                                                          | database, server key, `RESCUE` file                                  |
-| `CUSTOSHOME_BACKUP_DIR`         | `/backups` when it is mounted, else `backups` in the data folder | another folder for the backups                                       |
+| Variable                        | Default                                                          | What                                                                                                    |
+| ------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `CUSTOSHOME_PUBLIC_URL`         | the address from the setup page                                  | the https address claude.ai reaches CustosHome at                                                       |
+| `CUSTOSHOME_ADMIN_EMAIL`        | asked on the setup page                                          | the first admin; with it and a public address there is no setup page                                    |
+| `CUSTOSHOME_DOCKER_SOCKET`      | `/var/run/docker.sock` when it is mounted                        | another path, or `off` for no Docker                                                                    |
+| `CUSTOSHOME_DOCKER_BRIDGE_PORT` | `2375`                                                           | port of the reading list inside the container                                                           |
+| `CUSTOSHOME_TRUST_PROXY`        | `auto`                                                           | which proxies may set the client address (see basis-app)                                                |
+| `CUSTOSHOME_PORT`               | `3000`                                                           | port inside the container                                                                               |
+| `CUSTOSHOME_HOST`               | all addresses                                                    | address to listen on; `127.0.0.1` with `network_mode: host`                                             |
+| `CUSTOSHOME_DATA_DIR`           | `/data`                                                          | database, server key, `RESCUE` file                                                                     |
+| `CUSTOSHOME_BACKUP_DIR`         | `/backups` when it is mounted, else `backups` in the data folder | another folder for the backups                                                                          |
+| `CUSTOSHOME_LOG_LEVEL`          | `info`                                                           | how much the log tells until you choose it under **Logging**: `error`, `warn`, `info`, `debug`, `trace` |
 
 The public address is not read from each request's Host header: it goes into the sign-in answers for claude.ai (OAuth), and a forged header must not change it. It is confirmed once on the setup page and kept.
 

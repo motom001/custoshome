@@ -170,21 +170,26 @@ Gehört dieser Ordner root, übergibt der Start den Ordner selbst an den Benutze
 
 **Auf einem neuen Gerät.** Richte CustosHome wie beim ersten Start ein, lade die `.backup`-Datei unter **Sicherung** hoch und stell sie mit dem Schlüssel vom Notfallblatt wieder her. Auch die öffentliche Adresse kommt aus der Sicherung; hat sie sich geändert, setz `CUSTOSHOME_PUBLIC_URL`.
 
+## Protokoll
+
+CustosHome schreibt auf, was es tut: Start und Ende, Anmeldungen, Änderungen, Aufrufe von Werkzeugen und Störungen. Jede Zeile geht in die Ausgabe des Containers (`docker compose logs custoshome`) und in die Werkbank unter **Protokoll**. Dort filterst und durchsuchst du sie und schaltest für 24 Stunden den Debug-Modus ein, während du einen Fehler suchst. Unter **Protokollierung** wählst du, wie viel geschrieben wird, ob es im Arbeitsspeicher liegt (so ist es am Anfang) oder auf dem Datenträger im Datenordner, wie lange es bleibt und ob es auch an einen Log-Server geht. Es nennt, wer was getan hat und wie es ausging, nie ein Passwort, einen Schlüssel oder die Antwort eines Systems. Was genau ein KI-Assistent aufgerufen hat, steht unter **Aufrufe**.
+
 ## Einstellungen
 
 Keine ist Pflicht. Jede überschreibt nur; alle beginnen mit `CUSTOSHOME_`. Die alten Namen ohne Präfix gehen übergangsweise noch, mit einer Warnung im Protokoll.
 
-| Variable                        | Standard                                                          | Was                                                                                    |
-| ------------------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `CUSTOSHOME_PUBLIC_URL`         | die Adresse von der Einrichtungsseite                             | die https-Adresse, unter der claude.ai CustosHome erreicht                             |
-| `CUSTOSHOME_ADMIN_EMAIL`        | wird auf der Einrichtungsseite gefragt                            | der erste Admin; mit ihr und einer öffentlichen Adresse entfällt die Einrichtungsseite |
-| `CUSTOSHOME_DOCKER_SOCKET`      | `/var/run/docker.sock`, wenn er gemountet ist                     | ein anderer Pfad, oder `off` für kein Docker                                           |
-| `CUSTOSHOME_DOCKER_BRIDGE_PORT` | `2375`                                                            | Port der Leseliste im Container                                                        |
-| `CUSTOSHOME_TRUST_PROXY`        | `auto`                                                            | welche Proxys die Client-Adresse setzen dürfen (siehe basis-app)                       |
-| `CUSTOSHOME_PORT`               | `3000`                                                            | Port im Container                                                                      |
-| `CUSTOSHOME_HOST`               | alle Adressen                                                     | Adresse, auf der CustosHome lauscht; `127.0.0.1` bei `network_mode: host`              |
-| `CUSTOSHOME_DATA_DIR`           | `/data`                                                           | Datenbank, Server-Schlüssel, Datei `RESCUE`                                            |
-| `CUSTOSHOME_BACKUP_DIR`         | `/backups`, wenn es gemountet ist, sonst `backups` im Datenordner | ein anderer Ordner für die Sicherungen                                                 |
+| Variable                        | Standard                                                          | Was                                                                                                                   |
+| ------------------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `CUSTOSHOME_PUBLIC_URL`         | die Adresse von der Einrichtungsseite                             | die https-Adresse, unter der claude.ai CustosHome erreicht                                                            |
+| `CUSTOSHOME_ADMIN_EMAIL`        | wird auf der Einrichtungsseite gefragt                            | der erste Admin; mit ihr und einer öffentlichen Adresse entfällt die Einrichtungsseite                                |
+| `CUSTOSHOME_DOCKER_SOCKET`      | `/var/run/docker.sock`, wenn er gemountet ist                     | ein anderer Pfad, oder `off` für kein Docker                                                                          |
+| `CUSTOSHOME_DOCKER_BRIDGE_PORT` | `2375`                                                            | Port der Leseliste im Container                                                                                       |
+| `CUSTOSHOME_TRUST_PROXY`        | `auto`                                                            | welche Proxys die Client-Adresse setzen dürfen (siehe basis-app)                                                      |
+| `CUSTOSHOME_PORT`               | `3000`                                                            | Port im Container                                                                                                     |
+| `CUSTOSHOME_HOST`               | alle Adressen                                                     | Adresse, auf der CustosHome lauscht; `127.0.0.1` bei `network_mode: host`                                             |
+| `CUSTOSHOME_DATA_DIR`           | `/data`                                                           | Datenbank, Server-Schlüssel, Datei `RESCUE`                                                                           |
+| `CUSTOSHOME_BACKUP_DIR`         | `/backups`, wenn es gemountet ist, sonst `backups` im Datenordner | ein anderer Ordner für die Sicherungen                                                                                |
+| `CUSTOSHOME_LOG_LEVEL`          | `info`                                                            | wie viel das Protokoll erzählt, bis du es unter **Protokollierung** wählst: `error`, `warn`, `info`, `debug`, `trace` |
 
 Die öffentliche Adresse wird nicht bei jeder Anfrage aus dem Host-Header gelesen: Sie steht in den Anmelde-Antworten für claude.ai (OAuth), und ein gefälschter Header darf sie nicht ändern. Sie wird einmal auf der Einrichtungsseite bestätigt und gespeichert.
 

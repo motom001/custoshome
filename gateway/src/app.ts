@@ -38,7 +38,7 @@ import {
   sessionOf,
   webAppRoutes,
 } from "@basis-app/server";
-import { type Blobs, type Logger, memoryBlobs } from "@basis-app/packages";
+import { type Blobs, memoryBlobs } from "@basis-app/packages";
 import {
   type DataFolders,
   PACKAGE_SECRETS,
@@ -53,6 +53,8 @@ import { createPackages, type LocalServices } from "./packages.ts";
 import { LOGO_SVG } from "./logo.ts";
 import { toolsWithOrigin, withProgram } from "./origin.ts";
 import { inOwnWindow } from "./own-window.ts";
+import { type Log, auditToLog, logRequests } from "@basis-app/workbench/server";
+import { createGatewayLog } from "./log.ts";
 import { createMaintenance } from "./maintenance.ts";
 import { toolsForRest, withPlans } from "./rest-plans.ts";
 import { PlanApprovals, PlanConfirmations, Plans, planTools } from "./plans.ts";
@@ -117,7 +119,10 @@ export function createGateway(options: {
   componentsFile?: string;
   /** Services inside this container that packages reach without an address in their settings (#32). */
   local?: LocalServices;
-  logger?: Logger;
+  /** The log of what CustosHome does (area "Log"); default one in memory that writes nothing to the console. */
+  technicalLog?: Log;
+  /** `CUSTOSHOME_LOG_LEVEL`, until an admin chooses a level under "Logging". */
+  logLevel?: string;
   /** For tests: the fetch of the MCP client towards upstream servers (Home Assistant …). */
   fetch?: typeof fetch;
   clock?: () => number;
@@ -125,6 +130,9 @@ export function createGateway(options: {
   const { store, issuer, data } = options;
   const clock = options.clock ?? Date.now;
   const log = new AuditLog(store, clock);
+  const technicalLog = options.technicalLog ?? createGatewayLog({ out: () => {} });
+  // Sign-ins, changes and tool calls stand there too: who, what and how it ended, without the details.
+  log.observe(auditToLog(technicalLog));
   const encryption = data
     ? createEncryption({ store, log, clock, dir: data.dir, issuer })
     : undefined;
@@ -340,7 +348,7 @@ export function createGateway(options: {
     connected,
     blobs: options.blobs ?? memoryBlobs(),
     ...(options.local ? { local: options.local } : {}),
-    ...(options.logger ? { logger: options.logger } : {}),
+    logger: technicalLog.module("packages"),
     ...(options.fetch ? { fetch: options.fetch } : {}),
   });
   // The page "Found" for the assistant (#107): it recommends packages, the admin installs them.
@@ -376,6 +384,8 @@ export function createGateway(options: {
     approvals,
     push,
     apiKeys,
+    technicalLog,
+    ...(options.logLevel ? { logLevel: options.logLevel } : {}),
     ...(safekeeping ? { safekeeping } : {}),
     ...(options.site ? { site: options.site } : {}),
     ...(options.latestVersion ? { latestVersion: options.latestVersion } : {}),
@@ -458,38 +468,54 @@ export function createGateway(options: {
     });
   };
 
+  // Every request stands in the log with who was signed in: changes as info, reading in debug mode.
+  const askedBy = new WeakMap<Request, RequestInfo>();
+  const routes = chain(
+    ...(safekeeping ? [safekeeping.gate] : []),
+    maintenance.gate,
+    uploads.handler,
+    webApp,
+    oauthRoutes(oauth),
+    mcp,
+    rest,
+    keys,
+    passkeyRoutes({ passkeys, flow, sessions, site: NAME, home: "/workbench" }),
+    providerPages,
+    workbench,
+    pageRoutes({
+      site: NAME,
+      flow,
+      sessions,
+      oauth,
+      links,
+      home: "/workbench",
+      passkeys: true,
+      provider,
+      brand: { logo: LOGO_SVG },
+      account: { accounts, passwords: password, secondFactor },
+      ...(rescue ? { rescue } : {}),
+    }),
+    home,
+  );
+  const logged = logRequests(
+    technicalLog,
+    async (request: Request, info: RequestInfo) => (await routes(request, info)) ?? null,
+    {
+      account: async (request) => {
+        const info = askedBy.get(request);
+        return info ? (await sessionOf(sessions, request, info))?.actor.account?.id : null;
+      },
+      // The page asks for what waits again and again.
+      quiet: ["/api/approvals"],
+    },
+  );
+  const answer: Handler = (request, info) => {
+    askedBy.set(request, info);
+    return logged(request, info);
+  };
+
   return {
-    handler: inOwnWindow(
-      (safekeeping?.whileSwapping ?? ((handler: Handler) => handler))(
-        chain(
-          ...(safekeeping ? [safekeeping.gate] : []),
-          maintenance.gate,
-          uploads.handler,
-          webApp,
-          oauthRoutes(oauth),
-          mcp,
-          rest,
-          keys,
-          passkeyRoutes({ passkeys, flow, sessions, site: NAME, home: "/workbench" }),
-          providerPages,
-          workbench,
-          pageRoutes({
-            site: NAME,
-            flow,
-            sessions,
-            oauth,
-            links,
-            home: "/workbench",
-            passkeys: true,
-            provider,
-            brand: { logo: LOGO_SVG },
-            account: { accounts, passwords: password, secondFactor },
-            ...(rescue ? { rescue } : {}),
-          }),
-          home,
-        ),
-      ),
-    ),
+    handler: inOwnWindow((safekeeping?.whileSwapping ?? ((handler: Handler) => handler))(answer)),
     accounts,
     password,
     links,

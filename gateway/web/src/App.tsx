@@ -32,6 +32,10 @@ import {
   CallList,
   CallPage,
   CallsSettingsPage,
+  LogDetail,
+  LogList,
+  LoggingPage,
+  useLog,
   useCalls,
   AiAssistantPage,
   useAiAssistants,
@@ -91,6 +95,7 @@ import {
   cataloguePage,
   isAccountPage,
 } from "../../src/areas.ts";
+import { LOG_TEXTS_DE, LOG_TEXTS_EN } from "../../src/log-texts.ts";
 import { ApprovalList } from "./ApprovalList.tsx";
 import { ApprovalPage } from "./ApprovalPage.tsx";
 import { Backup } from "./Backup.tsx";
@@ -104,6 +109,7 @@ import { useWaitingApprovals } from "./waiting.ts";
 
 const TEXTS = {
   en: {
+    ...LOG_TEXTS_EN,
     "custoshome.name": "CustosHome",
     "custoshome.my-area": "My area",
     "custoshome.my-calls.system": "System",
@@ -144,6 +150,7 @@ const TEXTS = {
       "{count} stored secrets cannot be read with the key in place and must be entered again.",
   },
   de: {
+    ...LOG_TEXTS_DE,
     "custoshome.name": "CustosHome",
     "custoshome.my-area": "Mein Bereich",
     "custoshome.my-calls.system": "System",
@@ -312,6 +319,7 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
   // The caller a link to Calls asks for (`callsOfHref`).
   const caller = new URLSearchParams(where.search).get("who");
   const calls = useCalls({ visible: area === "calls" || area === "call-log" });
+  const log = useLog({ visible: area === "log" });
   // The outcome a link to Calls asks for, from the card "Failed calls" of the overview.
   const callsResult = new URLSearchParams(where.search).get("result");
   // Every API key of every account, for admins (basis-app #319).
@@ -348,6 +356,9 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
   const myCalls = useMyCalls(myCallsTexts, mine?.view === "calls");
   const usersClient = useMemo(() => usersApi(), []);
   const users = useUsers(usersClient);
+  // The log knows accounts by their id.
+  const nameOf = (id: string) => users.list?.find((u) => u.id === id)?.name ?? id;
+  const mayManage = (path: string) => frame.managed === null || !!frame.managed?.includes(path);
   const myRow = users.list?.find((u) => u.id === me?.id);
 
   const mineName =
@@ -581,6 +592,38 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
         return {
           page: (
             <CallsSettingsPage view={calls} texts={texts} narrow={narrow} here={href("call-log")} />
+          ),
+        };
+      case "logging":
+        return {
+          page: (
+            <LoggingPage
+              texts={texts}
+              narrow={narrow}
+              {...(mayManage("log") ? { logHref: href("log") } : {})}
+            />
+          ),
+        };
+      case "log":
+        return {
+          list: (
+            <LogList
+              log={log}
+              texts={texts}
+              {...cur}
+              hrefOf={(id) => href("log", id)}
+              nameOf={nameOf}
+            />
+          ),
+          page: (
+            <LogDetail
+              log={log}
+              texts={texts}
+              {...at}
+              narrow={narrow}
+              nameOf={nameOf}
+              {...(mayManage("logging") ? { settingsHref: href("logging") } : {})}
+            />
           ),
         };
       case "maintenance-mode":
