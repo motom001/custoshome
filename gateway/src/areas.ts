@@ -43,6 +43,9 @@
  */
 /** The manual on the website; `{lang}` becomes the language of the interface ("de", "en"). */
 export const MANUAL_URL = "https://motom001.github.io/custoshome-website/{lang}/manual/";
+/** The page of a package on the website of custoshome-registry: German at the root, English under `en/`. */
+export const cataloguePage = (id: string, language: string) =>
+  `https://motom001.github.io/custoshome-registry/${language.startsWith("de") ? "" : "en/"}package/${encodeURIComponent(id)}/index.html`;
 export const WORKBENCH_BASE = "/workbench";
 /** "My account": `MyAccount` of basis-app in the same page, `/account/<group>/<item>`. */
 export const ACCOUNT_BASE = "/account";
