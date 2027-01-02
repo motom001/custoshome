@@ -22,7 +22,7 @@
  *   - a request whose changed lines (#192) are lost can be allowed,
  *   - an open page does not say that CustosHome is away, or that a newer version runs after it is back,
  *   - the call log is missing under "Settings", or its old address in "Calls" does not lead there,
- *   - "My account" does not stand in the three columns (groups, items, the chosen item),
+ *   - "My account" is no window over the page the person was on, or does not stand in the three columns (groups, items, the chosen item),
  *   - Enter in a field does not send its form (setup, password, sign-in).
  *
  * Run: npm run build, then npm run look --workspace gateway. Screenshots go to gateway/e2e/out/ (not committed).
@@ -1147,8 +1147,13 @@ try {
     }
     await approvalsOnPhone(p);
     await approvalsFollow(p);
-    await p.goto(`${BASE}/account`);
-    await p.waitForSelector(".ba-acc .ba-entry", { timeout: 15_000 });
+    // A window over the page the person was on, from the menu under the name; closing leads back there (#58).
+    await p.goto(`${BASE}/my-calls`);
+    await p.locator(".ba-appbar__end button").first().click();
+    await p.locator('.ba-appbar__end a[href="/account"]').click();
+    await p.waitForSelector("dialog[open] .ba-acc .ba-entry", { timeout: 15_000 });
+    if (!(await p.locator(".ba-calls-list").count()))
+      problems.push("account: the page below the window is gone");
     const columns = await p.evaluate(
       () =>
         [".ba-acc__left", ".ba-acc__middle", ".ba-acc__right"].filter(
@@ -1157,6 +1162,13 @@ try {
     );
     if (columns !== 3) problems.push(`account: ${String(columns)} of 3 columns show`);
     await check(p, "account", { appBar: true });
+    await p.keyboard.press("Escape");
+    await p.waitForSelector("dialog[open]", { state: "detached", timeout: 5000 });
+    if (!p.url().endsWith("/my-calls"))
+      problems.push(`account: closing the window leads to ${p.url()}`);
+    await p.goto(`${BASE}/account/security/passkeys`);
+    await p.waitForSelector("dialog[open] .ba-acc__right button", { timeout: 15_000 });
+    await check(p, "account-passkeys", { appBar: true });
   }
 
   await signInAgain(light);

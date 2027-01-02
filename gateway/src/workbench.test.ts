@@ -99,6 +99,26 @@ describe("the Workbench of CustosHome", () => {
     expect([await manages(admin), await manages(person)]).toEqual([true, false]);
   });
 
+  it("offers passkeys at the sign-in and in My account, and leaves the server its own pages", async () => {
+    expect(await (await fetch(`${base}/signin`)).text()).toContain("/signin/passkey");
+    expect((await fetch(`${base}/signin/passkey`)).status).toBe(200);
+    expect((await fetch(`${base}/api/passkeys`)).status).toBe(401);
+    const kim = await signIn("kim@example.org", "demo-password-person");
+    const own = await fetch(`${base}/api/passkeys`, { headers: { cookie: kim } });
+    expect(await own.json()).toMatchObject({ passkeys: [] });
+    // Whom a passkey is required of is not for everyone to see or change.
+    const requirement = `${base}/api/passkeys/requirement`;
+    expect((await fetch(requirement, { headers: { cookie: kim } })).status).toBe(403);
+    const sam = await signIn("sam@example.org", "demo-password-admin");
+    expect((await fetch(requirement, { headers: { cookie: sam } })).status).toBe(200);
+    const titleOf = async (path: string) =>
+      /<title>([^<]*)/u.exec(
+        await (await fetch(`${base}${path}`, { headers: { cookie: kim } })).text(),
+      )?.[1];
+    expect(await titleOf("/account/security/passkeys")).toBe("Workbench");
+    expect(await titleOf("/account/second-factor")).not.toBe("Workbench");
+  });
+
   it("shows everyone only their own calls, an admin too, in words and without the steps", async () => {
     const accounts = await gateway.accounts.list({ account: null, via: "system", viaId: null });
     const idOf = (email: string) => accounts.find((a) => a.email === email)!.id;
