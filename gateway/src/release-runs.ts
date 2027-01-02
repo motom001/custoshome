@@ -38,6 +38,8 @@ export interface ReleaseRun {
   failed: boolean;
   /** What it was about, by name: a repository, a domain, an area. Only for showing. */
   target?: string;
+  /** The input that named it, such as `repo`: what several of them are called together. */
+  targetBy?: string;
   /** The tool says that there was nothing to change. Only for showing. */
   unchanged?: true;
 }
@@ -80,13 +82,16 @@ const MORE_NAMES = ["device", "entity", "area", "site", "name", "title", "id"];
 const TARGET_MAX = 80;
 
 /** What a call is about, by name. */
-function targetOf(args: Record<string, unknown>): string | undefined {
+function targetOf(args: Record<string, unknown>): { target?: string; targetBy?: string } {
   const masked = maskSecrets(args) as Record<string, unknown>;
   for (const key of [...NAMES, ...MORE_NAMES]) {
     const value = masked[key];
     if (typeof value === "string" && value)
       // "owner/name": the name is enough to tell them apart.
-      return short(key.startsWith("repo") ? value.split("/").at(-1) : value, TARGET_MAX);
+      return {
+        target: short(key.startsWith("repo") ? value.split("/").at(-1) : value, TARGET_MAX) ?? "",
+        targetBy: key,
+      };
   }
   // Several at once: `items: [{ name: … }]`.
   for (const value of Object.values(masked)) {
@@ -95,9 +100,9 @@ function targetOf(args: Record<string, unknown>): string | undefined {
       const name = (v as { name?: unknown } | null)?.name;
       return typeof name === "string" ? [name] : [];
     });
-    if (names.length > 0) return short(names.join(", "), TARGET_MAX);
+    if (names.length > 0) return { target: short(names.join(", "), TARGET_MAX) ?? "" };
   }
-  return undefined;
+  return {};
 }
 
 /** Packages have no field for it, but say it in these words. */
@@ -156,7 +161,6 @@ export class ReleaseRuns {
     if (!by) return run();
     const note = async (answer: string, failed: boolean) => {
       const at = this.clock();
-      const target = targetOf(of.args);
       const value: ReleaseRun = {
         id: newId(),
         at,
@@ -167,7 +171,7 @@ export class ReleaseRuns {
         input: inputText(of.args, of.kind),
         answer: short(answer, TEXT_MAX) ?? "",
         failed,
-        ...(target ? { target } : {}),
+        ...targetOf(of.args),
         ...(!failed && UNCHANGED.test(answer) ? { unchanged: true as const } : {}),
       };
       // The change has happened: a note that cannot be kept must not make it look failed.

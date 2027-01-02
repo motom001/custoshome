@@ -1016,7 +1016,42 @@ async function approvalsOnPhone(from: Page) {
     own: dnsCheck(7),
     runs: { count: 7, failed: 0, latest: [0, 1, 2, 3, 4, 5, 6].map(dnsCheck) },
   });
-  const running = (route: Route) => route.fulfill({ json: { done: [planRuns, keyRuns] } });
+  // The plan of the draft agreed on for basis-app, with made-up names.
+  const github = { en: "GitHub: GitHub", de: "GitHub: GitHub" };
+  const ruleset = { en: "GitHub: Create a ruleset", de: "GitHub: Ruleset anlegen" };
+  const alerts = { en: "GitHub: List alerts", de: "GitHub: Warnungen auflisten" };
+  const repo = (i: number, title: object, name: string, choices: string[], right: string) =>
+    ran(i, right, "", {
+      title,
+      choices,
+      target: name,
+      targetBy: "repo",
+      input: `repo: someone/${name}`,
+    });
+  const repoPlan = past("g1", 40, {
+    tool: "custoshome.plan.propose",
+    purpose: dark
+      ? "main in sieben Repositories schützen und die Warnungen ansehen."
+      : "Protect main in seven repositories and look at the alerts.",
+    device: windows,
+    plan: "plan_2",
+    scopeTitle: github,
+    table: [
+      { system: github, rows: [{ title: ruleset, choices: ["active", "branch"], rights: ["C"] }] },
+    ],
+    runs: {
+      count: 9,
+      failed: 0,
+      latest: [
+        ...["garden", "kitchen"].map((name, i) => repo(i, alerts, name, [], "R")),
+        ...["garden", "kitchen", "attic", "cellar", "hall", "roof", "shed"].map((name, i) =>
+          repo(i + 2, ruleset, name, ["active", "branch"], "C"),
+        ),
+      ],
+    },
+  });
+  const running = (route: Route) =>
+    route.fulfill({ json: { done: [planRuns, keyRuns, repoPlan] } });
   await page.route("**/api/approvals/done", running);
   await page.setViewportSize({ width: 1280, height: 600 });
   await page.goto(`${BASE}/approvals/d1`);
@@ -1036,6 +1071,12 @@ async function approvalsOnPhone(from: Page) {
   if ((await rows.count()) !== 1)
     problems.push("approvals: eight times nothing to change is not one line");
   await page.screenshot({ path: join(OUT, `approvals-key-runs-${theme}.png`) });
+  await page.goto(`${BASE}/approvals/g1`);
+  await page.waitForSelector(".ch-ap__ran", { timeout: 15_000 });
+  const about = await page.locator(".ch-ap__line-about").allTextContents();
+  if (about[0] !== "GitHub, 7 Repositories" || about[1] !== "kitchen, garden")
+    problems.push(`approvals: a plan does not name what it was about (${about.join(" | ")})`);
+  await page.screenshot({ path: join(OUT, `approvals-plan-repos-${theme}.png`) });
   await page.unroute("**/api/approvals/done", running);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(`${BASE}/approvals`);

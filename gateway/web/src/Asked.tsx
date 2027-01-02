@@ -17,7 +17,7 @@ export function Who({
   const w = WORDS[lang];
   return (
     <>
-      <strong>{app}</strong>
+      {byKey ? app : <strong>{app}</strong>}
       {chat ? (
         <>
           {" "}

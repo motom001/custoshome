@@ -18,6 +18,7 @@ it("names what a call was about, and says when there was nothing to change", asy
   };
   expect(await one({ repo: "someone/garden", name: "x" }, "Done.")).toMatchObject({
     target: "garden",
+    targetBy: "repo",
   });
   expect(await one({ items: [{ name: "Hall" }, { name: "Attic" }] }, "Two.")).toMatchObject({
     target: "Hall, Attic",
