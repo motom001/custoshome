@@ -306,9 +306,10 @@ export const WORDS = {
     today: "Today",
     yesterday: "Yesterday",
     onDevice: (device: string) => `on ${device}`,
-    planOpen: "The plan is still running.",
     planOver: "The plan is over.",
-    releaseOpen: "The release is still running.",
+    inChat: (chat: string) => `in chat “${chat}”`,
+    newest: "To the newest",
+    times: (n: number) => `${n} times`,
     did: (app: string) => `What ${app} did`,
     didAfter: (app: string) => `What ${app} did after that without asking`,
     didNothing: (app: string) => `${app} has done nothing with it.`,
@@ -492,9 +493,10 @@ export const WORDS = {
     today: "Heute",
     yesterday: "Gestern",
     onDevice: (device: string) => `über ${device}`,
-    planOpen: "Der Plan läuft noch.",
     planOver: "Der Plan ist beendet.",
-    releaseOpen: "Die Freigabe läuft noch.",
+    inChat: (chat: string) => `im Chat „${chat}“`,
+    newest: "Zum Neuesten",
+    times: (n: number) => `${n}-mal`,
     did: (app: string) => `Was ${app} getan hat`,
     didAfter: (app: string) => `Was ${app} danach ohne Rückfrage getan hat`,
     didNothing: (app: string) => `${app} hat damit nichts getan.`,
@@ -625,8 +627,6 @@ export const isKey = (app: string | null) => app?.startsWith(KEY) === true;
 export const appInWords = (app: string, lang: Lang) =>
   lang === "de" && isKey(app) ? `API-Schlüssel ${app.slice(KEY.length)}` : app;
 
-export const OUTCOME_TONE = { allowed: "good", denied: "bad", expired: "warn" } as const;
-
 export const RIGHTS = ["C", "R", "U", "D", "X"] as const;
 /** Every right a request asks for, without what its plan has already. */
 export const rightsOf = (r: Pick<Request, "table">) => {
@@ -643,6 +643,19 @@ export function deviceInWords(userAgent: string): string {
   const { browser, system } = deviceName(userAgent);
   const own = /iPhone|iPad/u.exec(userAgent)?.[0] ?? system;
   return [own, browser].filter(Boolean).join(", ");
+}
+
+/** The same several times in a row is one line: one list of runs per line, in their order. */
+export function inRows(runs: readonly Run[]): [Run, ...Run[]][] {
+  const of = (r: Run) =>
+    JSON.stringify([r.title.en, r.choices, r.rights, r.failed, r.extra ?? false]);
+  const rows: [Run, ...Run[]][] = [];
+  for (const run of runs) {
+    const row = rows.at(-1);
+    if (row && of(row[0]) === of(run)) row.push(run);
+    else rows.push([run]);
+  }
+  return rows;
 }
 
 /** In groups, in the order the first of each came. */

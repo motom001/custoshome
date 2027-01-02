@@ -9,22 +9,7 @@ body {
   background: var(--ba-ground);
   color: var(--ba-ink);
   font-family: var(--ba-font);
-}
-/* The text beside the parts of @basis-app/ui, whose own sizes are made for 14 px. In rem, so that the
-   font size chosen in "My account" holds. A phone keeps the larger text, for reading in one hand. */
-:root {
-  --ch-text-quiet: 0.875rem;
-  --ch-text-headline: 1.375rem;
-}
-@media (min-width: 768px) {
-  :root {
-    --ch-text-quiet: 0.8125rem;
-    --ch-text-headline: 1.125rem;
-  }
-  body {
-    font-size: 0.875rem;
-    line-height: 1.45;
-  }
+  font-size: var(--ba-text);
 }
 .ch {
   display: flex;
@@ -57,7 +42,7 @@ body {
 }
 .ch-found__title {
   margin: 0;
-  font-size: 1.375rem;
+  font-size: var(--ba-text-title);
 }
 .ch-found__count {
   color: var(--ba-muted);
@@ -100,7 +85,7 @@ body {
 }
 .ch-found__package {
   color: var(--ba-muted);
-  font-size: var(--ch-text-quiet);
+  font-size: var(--ba-text-small);
 }
 .ch-found__quiet {
   color: var(--ba-muted);
@@ -164,7 +149,7 @@ body {
 }
 .ch-encryption__quiet {
   color: var(--ba-muted);
-  font-size: 0.9rem;
+  font-size: var(--ba-text-small);
 }
 .ch-encryption__facts {
   display: grid;
@@ -255,6 +240,12 @@ body {
   container: approvals / inline-size;
   padding-bottom: var(--ba-space-6, 32px);
 }
+.ch-ap :is(strong, h2, h3, h4, th) {
+  font-weight: var(--ba-weight-strong);
+}
+.ch-ap h4 {
+  font-size: var(--ba-text);
+}
 .ch-ap > * + * {
   margin-top: 10px;
 }
@@ -267,7 +258,7 @@ body {
 .ch-ap__quiet {
   margin: 0;
   color: var(--ba-muted);
-  font-size: var(--ch-text-quiet);
+  font-size: var(--ba-text-small);
 }
 .ch-ap__card {
   padding: 16px;
@@ -281,11 +272,11 @@ body {
 :is(.ch-ap__body, .ch-ap__card) > * + * {
   margin-top: 12px;
 }
-.ch-ap__body > h3 {
+.ch-ap__body h3 {
   margin-top: 4px;
   overflow-wrap: anywhere;
-  font-size: var(--ch-text-headline);
-  line-height: 1.25;
+  font-size: var(--ba-text);
+  line-height: 1.3;
 }
 .ch-ap__pager {
   display: flex;
@@ -298,7 +289,7 @@ body {
 }
 .ch-ap__pager h2 {
   margin: 0;
-  font-size: 1.0625rem;
+  font-size: var(--ba-text);
   line-height: 1.3;
 }
 .ch-ap__arrow {
@@ -321,7 +312,7 @@ body {
 }
 .ch-ap__alarm > span {
   color: var(--ba-ink);
-  font-size: 0.875rem;
+  font-size: var(--ba-text-small);
 }
 .ch-ap__alarm {
   padding: 10px 14px;
@@ -331,6 +322,9 @@ body {
   border-radius: var(--ba-radius);
 }
 .ch-ap__who {
+  margin: 0;
+  color: var(--ba-muted);
+  font-size: var(--ba-text-small);
   overflow-wrap: anywhere;
 }
 .ch-ap__unsaid {
@@ -338,7 +332,7 @@ body {
 }
 .ch-ap__deletes {
   color: var(--ba-bad);
-  font-size: 0.875rem;
+  font-size: var(--ba-text-small);
 }
 .ch-ap__tables > table {
   width: 100%;
@@ -381,12 +375,12 @@ body {
   display: block;
 }
 .ch-ap__tables tbody th > span {
-  font-weight: 600;
+  font-weight: var(--ba-weight-strong);
 }
 .ch-ap__tables small {
   color: var(--ba-muted);
-  font-size: 0.75rem;
-  font-weight: 400;
+  font-size: var(--ba-text-small);
+  font-weight: var(--ba-weight);
 }
 .ch-ap__new > * {
   background: var(--ba-warn-soft);
@@ -400,8 +394,8 @@ body {
   width: 30px;
   height: 30px;
   color: var(--ba-accent-ink);
-  font-size: 0.9375rem;
-  font-weight: 700;
+  font-size: var(--ba-text-small);
+  font-weight: var(--ba-weight-strong);
   background: var(--ba-accent);
   border-radius: 7px;
 }
@@ -414,7 +408,7 @@ body {
 }
 .ch-ap__had {
   color: var(--ba-good);
-  font-weight: 700;
+  font-weight: var(--ba-weight-strong);
 }
 .ch-ap__folds {
   overflow: hidden;
@@ -465,7 +459,7 @@ body {
 .ch-ap__step-rights > .ch-ap__right {
   width: 24px;
   height: 24px;
-  font-size: 0.8125rem;
+  font-size: var(--ba-text-small);
 }
 .ch-ap__covers {
   padding-inline-start: 1.25rem;
@@ -476,7 +470,7 @@ body {
 }
 .ch-ap__tables thead th:first-child {
   padding-inline-end: 0;
-  font-size: 0.875rem;
+  font-size: var(--ba-text-small);
 }
 /* On a phone the request itself is the page: its name stays for screen readers. */
 /* Always at hand, however long the card is. */
@@ -556,21 +550,18 @@ body {
   margin-top: 6px;
 }
 .ch-ap__tool {
-  font-size: 0.875rem;
+  font-size: var(--ba-text-small);
   overflow-wrap: anywhere;
 }
 .ch-ap__lines {
-  max-height: 60vh;
-  overflow: auto;
+  overflow-x: auto;
   border: 1px solid var(--ba-line);
   border-radius: var(--ba-radius);
 }
 .ch-ap__lines table {
   width: 100%;
   border-collapse: collapse;
-  font:
-    0.8125rem/1.5 ui-monospace,
-    monospace;
+  font: var(--ba-text-small)/1.5 var(--ba-mono);
 }
 .ch-ap__lines td {
   padding: 1px 6px;
@@ -584,7 +575,7 @@ body {
 }
 .ch-ap__lines td:nth-child(2) {
   width: 1ch;
-  font-weight: 700;
+  font-weight: var(--ba-weight-strong);
 }
 .ch-ap__lines td:last-child {
   white-space: pre-wrap;
@@ -597,11 +588,9 @@ body {
   background: color-mix(in srgb, var(--ba-good) 14%, transparent);
 }
 .ch-ap__input {
-  max-height: 40vh;
   margin: 6px 0 0;
   padding: 8px;
-  overflow: auto;
-  font-size: 0.8125rem;
+  font-size: var(--ba-text-small);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   border: 1px solid var(--ba-line);
@@ -663,14 +652,13 @@ body {
   flex: none;
 }
 .ch-ap__ran {
-  max-height: 50vh;
   padding: 0;
-  margin: 0;
-  overflow: auto;
+  margin: 8px 0 0;
   list-style: none;
 }
 .ch-ap__ran li {
   display: flex;
+  align-items: baseline;
   gap: 12px;
   padding: 8px 0;
   border-top: 1px solid var(--ba-line);
@@ -684,8 +672,31 @@ body {
   margin: 0;
 }
 .ch-ap__ran li > div {
+  flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+/* The line itself unfolds, in the size and place of the text around it. */
+.ch-ap__ran .ba-disclosure.ba-disclosure {
+  flex-wrap: nowrap;
+  padding: 0;
+  text-align: start;
+}
+.ch-ap__run-details > * + * {
+  margin-top: 8px;
+}
+.ch-ap__running {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  justify-content: space-between;
+}
+.ch-ap__running > p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: center;
 }
 /* What unfolds stands beside the request where there is room. */
 @container approvals (width >= 52rem) {
@@ -719,7 +730,7 @@ body {
 }
 .ch-ap-list__open > h3 {
   margin: 0 0 4px;
-  font-size: 1rem;
+  font-size: var(--ba-text);
 }
 .ch-ap-list__open--none {
   padding: 10px 14px;
@@ -729,7 +740,7 @@ body {
 .ch-ap-list__day {
   margin: 4px 0;
   color: var(--ba-muted);
-  font-size: 0.8125rem;
+  font-size: var(--ba-text-small);
 }
 .ch-ap__tone--good {
   color: var(--ba-good);
@@ -741,7 +752,7 @@ body {
   color: var(--ba-warn);
 }
 .ch-ap__folds :is(.ch-ap__tone--good, .ch-ap__tone--bad, .ch-ap__tone--warn) {
-  font-weight: 600;
+  font-weight: var(--ba-weight-strong);
 }
 .ch-ap__sign {
   display: grid;
@@ -749,8 +760,8 @@ body {
   place-items: center;
   width: 22px;
   height: 22px;
-  font-size: 0.8125rem;
-  font-weight: 700;
+  font-size: var(--ba-text-small);
+  font-weight: var(--ba-weight-strong);
   border: 2px solid currentColor;
   border-radius: 50%;
 }
@@ -762,6 +773,13 @@ body {
 }
 .ch-ap__result p {
   margin: 0;
+}
+.ch-ap__result--done {
+  flex-wrap: wrap;
+  align-items: center;
+}
+.ch-ap__result--done > .ch-ap__running {
+  flex: 1 0 100%;
 }
 .ch-ap__did > h4 {
   margin: 0;
@@ -819,7 +837,7 @@ body {
   display: block;
 }
 .ch-ap__small {
-  font-size: 0.8125rem;
+  font-size: var(--ba-text-small);
 }
 @media (pointer: coarse) {
   .ch-ap .ba-button:not(.ba-button--link) {

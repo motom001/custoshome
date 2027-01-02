@@ -16,12 +16,11 @@ import {
 } from "@basis-app/ui";
 import type { Texts } from "@basis-app/workbench";
 import { Stopped } from "./AfterDeny.tsx";
+import { ResultTag } from "./Done.tsx";
 import {
   HINT_TONE,
-  RESULT_TONE,
   WORDS,
   type Past,
-  type Result,
   deviceInWords,
   grouped,
   headline,
@@ -212,11 +211,7 @@ export function ApprovalList({
                 key={r.id}
                 at={iso(r.since)}
                 language={texts.language}
-                tag={
-                  <Tag small tone="info">
-                    {w.filter.runs}
-                  </Tag>
-                }
+                tag={<ResultTag result="runs" words={w.filter} />}
                 source={w.until(time.format(r.until))}
                 title={<bdi>{releaseInWords(r, lang)}</bdi>}
                 sub={r.chat ? from(r.chat) : `${view.nameOf(r.app)} · ${r.scopeTitle[lang]}`}
@@ -262,19 +257,5 @@ export function ApprovalList({
         </a>
       </p>
     </div>
-  );
-}
-
-function ResultTag({
-  result,
-  words,
-}: {
-  readonly result: Result;
-  readonly words: Readonly<Record<Result, string>>;
-}) {
-  return (
-    <Tag small tone={RESULT_TONE[result]}>
-      {words[result]}
-    </Tag>
   );
 }
