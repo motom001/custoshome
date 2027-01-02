@@ -60,7 +60,7 @@ npm start
 
 On the first start CustosHome asks for a setup code, which the log and the file `SETUP_CODE` in the data folder show, then for the admin's e-mail address and the public address, and leads on to setting the password. In claude.ai add a custom connector with the address `<public address>/mcp`. A newly connected assistant may only read; **Rights** decides more. Data stays in `.custoshome-data`. Optional settings, all starting with `CUSTOSHOME_`: [docs/deploy.md](docs/deploy.md#settings).
 
-After signing in you land in the Workbench: **Packages** installs packages, **Connections** adds one connection per device, **Rights** is one table of who may create, read, update, delete and execute with which package; every click holds at once and can be taken back. Each of these can be allowed after asking you first, reading too.
+After signing in you, as the admin, land in the Workbench: **Packages** installs packages, **Connections** adds one connection per device, **Rights** is one table of who may create, read, update, delete and execute with which package; every click holds at once and can be taken back. Each of these can be allowed after asking you first, reading too.
 
 ![Workbench with the Docker package installed](docs/screenshots/workbench-systems-en.png)
 

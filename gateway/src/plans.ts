@@ -63,6 +63,7 @@ import {
   withoutOrigin,
 } from "./origin.ts";
 import { hashOf } from "./input-hash.ts";
+import { type Title, systemOfTool } from "./tool-names.ts";
 import { type PlanState, overRest, planOfHeader, sayOverRest } from "./rest-plans.ts";
 import { type Covering, type PlannedCall, ReleaseRuns } from "./release-runs.ts";
 import { type AccessLock, AccessLocks, stands } from "./access-locks.ts";
@@ -138,8 +139,6 @@ const NO_PLAN =
   "single call.";
 /** What was handed in, so that the assistant can go on waiting without sending a long plan again. */
 const WAITING = "plan.waiting";
-
-type Title = { en: string; de: string };
 
 /** What a plan allows. */
 export interface PlanAction {
@@ -1210,14 +1209,8 @@ export class PlanConfirmations extends Confirmations {
     );
   }
 
-  /** The system of a tool as the person knows it, with its connection where the package has several. */
   private systemOf(tool: string): Title {
-    const groups = this.may.groups();
-    const nameOf = (name: string) => groups.find((g) => g.name === name)?.title;
-    const [system = tool, instance = ""] = tool.split(".");
-    const title = nameOf(system) ?? { en: system, de: system };
-    const own = instance.startsWith("@") ? nameOf(`${system}.${instance}`) : undefined;
-    return own ? { en: `${title.en}: ${own.en}`, de: `${title.de}: ${own.de}` } : title;
+    return systemOfTool(this.may, tool);
   }
 
   /** The actions of a plan as an excerpt of the table of rights. */
