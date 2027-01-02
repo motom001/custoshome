@@ -44,6 +44,7 @@ import { APPROVALS_BASE, WORKBENCH_BASE } from "./areas.ts";
 import { createPackages, type LocalServices } from "./packages.ts";
 import { LOGO_SVG } from "./logo.ts";
 import { toolsWithOrigin, withProgram } from "./origin.ts";
+import { inOwnWindow } from "./own-window.ts";
 import { createMaintenance } from "./maintenance.ts";
 import { toolsForRest, withPlans } from "./rest-plans.ts";
 import { PlanApprovals, PlanConfirmations, Plans, planTools } from "./plans.ts";
@@ -413,29 +414,31 @@ export function createGateway(options: {
   };
 
   return {
-    handler: (safekeeping?.whileSwapping ?? ((handler: Handler) => handler))(
-      chain(
-        ...(safekeeping ? [safekeeping.gate] : []),
-        maintenance.gate,
-        uploads.handler,
-        webApp,
-        oauthRoutes(oauth),
-        mcp,
-        rest,
-        keys,
-        workbench,
-        pageRoutes({
-          site: NAME,
-          flow,
-          sessions,
-          oauth,
-          links,
-          home: "/workbench",
-          brand: { logo: LOGO_SVG },
-          account: { accounts, passwords: password, secondFactor },
-          ...(rescue ? { rescue } : {}),
-        }),
-        home,
+    handler: inOwnWindow(
+      (safekeeping?.whileSwapping ?? ((handler: Handler) => handler))(
+        chain(
+          ...(safekeeping ? [safekeeping.gate] : []),
+          maintenance.gate,
+          uploads.handler,
+          webApp,
+          oauthRoutes(oauth),
+          mcp,
+          rest,
+          keys,
+          workbench,
+          pageRoutes({
+            site: NAME,
+            flow,
+            sessions,
+            oauth,
+            links,
+            home: "/workbench",
+            brand: { logo: LOGO_SVG },
+            account: { accounts, passwords: password, secondFactor },
+            ...(rescue ? { rescue } : {}),
+          }),
+          home,
+        ),
       ),
     ),
     accounts,
