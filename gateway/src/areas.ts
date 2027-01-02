@@ -63,6 +63,9 @@ export const isAccountPage = (pathname: string) =>
  */
 export const APPROVALS_BASE = "/approvals";
 export const MY_CALLS_BASE = "/my-calls";
+/** The setup assistant of the first start, and its routes. */
+export const SETUP_PAGE = "/setup";
+export const SETUP_API = "/api/setup";
 /** Where the quiet link "Support the project" leads. */
 export const SUPPORT_URL = "https://github.com/sponsors/motom001";
 export const GROUPS = ["build", "accounts", "data", "settings", "maintenance"] as const;

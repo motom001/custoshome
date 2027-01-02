@@ -1,8 +1,11 @@
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
+  Accounts,
+  AuditLog,
   type Handler,
-  SetupCode,
+  PasswordSignIn,
+  Sessions,
   Startup,
   chain,
   listenEarly,
@@ -10,7 +13,7 @@ import {
   parseTrust,
   sqliteStore,
 } from "@basis-app/server";
-import { startLog } from "@basis-app/workbench/server";
+import { auditToLog, startLog } from "@basis-app/workbench/server";
 import { NAME, VERSION, createGateway } from "./app.ts";
 import { DATABASE_FILE, PACKAGES_FOLDER } from "./backup.ts";
 import { backupFolder, checkWritable } from "./data-owner.ts";
@@ -20,12 +23,12 @@ import { createGatewayLog } from "./log.ts";
 import { type LocalServices, folderBlobs } from "./packages.ts";
 import { reopenableStore } from "./reopen.ts";
 import { setupHandler } from "./setup.ts";
+import { siteFiles } from "./site.ts";
 
 /**
  * Starts CustosHome. No environment variable is required (#37); each one only overrides:
  *   CUSTOSHOME_PUBLIC_URL   the https address of your reverse proxy, for example https://custoshome.example.org.
- *                           Without it, the setup page of the first start asks for it and keeps it.
- *   CUSTOSHOME_ADMIN_EMAIL  the admin's address for the first start; without it, the setup page asks for it
+ *                           Without it, the setup assistant of the first start asks for it and keeps it.
  *   CUSTOSHOME_PORT         default 3000
  *   CUSTOSHOME_HOST         the address to listen on; default all. 127.0.0.1 with `network_mode: host`, so that only
  *                           the reverse proxy on the same host reaches it.
@@ -69,8 +72,7 @@ try {
   setTimeout(() => process.exit(1), 30_000);
   await new Promise(() => {});
 }
-// From here on everything stands in the log, in the output of the container and in the area "Log". Only what holds a
-// one-time link or code goes to the output alone.
+// From here on everything stands in the log, in the output of the container and in the area "Log".
 const logLevel = envSetting("LOG_LEVEL");
 const log = createGatewayLog({ folder: join(dir, "log"), level: logLevel });
 const system = log.module("system");
@@ -129,7 +131,6 @@ const { store } = database;
 await startLog({ log, store: store.settings, logLevel, version: VERSION });
 const envUrl = envSetting("PUBLIC_URL");
 const savedUrl = (await store.settings.get<string>(PUBLIC_URL_KEY)) ?? undefined;
-const adminEmail = envSetting("ADMIN_EMAIL");
 const firstStart = (await store.accounts.list()).length === 0;
 
 /** Exit code after a restore: not 0, so that service managers which restart only after a failure start it again too. */
@@ -185,25 +186,7 @@ async function start(publicUrl: string | undefined) {
   return { gateway, issuer };
 }
 
-/** Creates the first admin and returns the one-time link that sets the password (7 days); null when it was mailed. */
-async function firstAdmin(
-  gateway: Awaited<ReturnType<typeof start>>["gateway"],
-  email: string,
-  locale?: "en" | "de",
-) {
-  const system = { account: null, via: "system", viaId: null } as const;
-  // The language of the setup page, so tool titles for AI assistants come in it too (#78).
-  const admin = await gateway.accounts.create(system, {
-    email,
-    name: "Admin",
-    role: "admin",
-    ...(locale ? { locale } : {}),
-  });
-  const issued = await gateway.links.issue(system, admin.id, { show: true });
-  return issued.sent ? null : issued.link;
-}
-
-function ready(issuer: string, publicUrl: string | undefined, invitation?: string | null) {
+function ready(issuer: string, publicUrl: string | undefined) {
   console.log(
     [
       `${NAME} is ready.`,
@@ -211,7 +194,6 @@ function ready(issuer: string, publicUrl: string | undefined, invitation?: strin
       `Connector for claude.ai: ${issuer}/mcp`,
       `Sign in:                 ${issuer}/signin`,
       `Workbench:               ${issuer}/workbench`,
-      ...(invitation ? [`Set the admin password (once, 7 days): ${invitation}`] : []),
       ...(publicUrl
         ? []
         : ["claude.ai cannot reach localhost: set CUSTOSHOME_PUBLIC_URL to your https address."]),
@@ -228,39 +210,39 @@ const listener = nodeListener((req, info) => current(req, info), {
   },
 });
 
-if (firstStart && !(adminEmail && (envUrl || savedUrl))) {
-  // First start without the values: the setup page asks for them, protected by the setup code (#37, #50).
-  const code = new SetupCode({ folder: dir });
-  await code.provide();
+if (firstStart) {
+  // No account yet: whoever opens CustosHome first sets it up in the browser, no code and no password in the log.
+  const audit = new AuditLog(store, Date.now);
+  audit.observe(auditToLog(log));
   current = setupHandler({
-    code,
-    dataDir: dir,
-    ...(adminEmail ? { email: adminEmail } : {}),
-    ...((envUrl ?? savedUrl) ? { publicUrl: (envUrl ?? savedUrl)! } : {}),
-    async finish({ email, publicUrl, locale }) {
-      const chosen = envUrl ?? publicUrl;
-      if (!envUrl) await store.settings.set(PUBLIC_URL_KEY, chosen);
-      const { gateway, issuer } = await start(chosen);
-      const link = await firstAdmin(gateway, email, locale);
-      current = chain(gateway.handler);
-      ready(issuer, chosen);
-      // Mailed instead (a mail module is set up): the sign-in page tells the rest.
-      return link ?? `${issuer}/signin`;
+    store,
+    accounts: new Accounts(store, audit, Date.now),
+    passwords: new PasswordSignIn(store, audit, Date.now),
+    sessions: new Sessions(store, audit, Date.now),
+    ...(existsSync(site) ? { site: siteFiles(site) } : {}),
+    publicUrl: envUrl,
+    save: (publicUrl) => store.settings.set(PUBLIC_URL_KEY, publicUrl),
+    async start(publicUrl) {
+      try {
+        const { gateway, issuer } = await start(publicUrl);
+        current = chain(gateway.handler);
+        ready(issuer, publicUrl);
+      } catch (e) {
+        // The account is made: a new start goes on from there, and says again what is wrong.
+        system.error("CustosHome did not start after the setup", say(e));
+        setTimeout(() => process.exit(1), 1_000);
+        throw e;
+      }
     },
   });
   early.serve(listener);
   console.log(
-    [
-      `${NAME} starts for the first time. Open it in the browser, through your reverse proxy`,
-      `or at http://localhost:${early.port}, and set it up once with this code:`,
-      ...code.logLines(NAME),
-    ].join("\n"),
+    `${NAME} starts for the first time. Open it in the browser now and set it up: through your reverse proxy or at http://localhost:${early.port}`,
   );
 } else {
   const publicUrl = envUrl ?? savedUrl;
   const { gateway, issuer } = await start(publicUrl);
-  const invitation = firstStart && adminEmail ? await firstAdmin(gateway, adminEmail) : null;
   current = chain(gateway.handler);
   early.serve(listener);
-  ready(issuer, publicUrl, invitation);
+  ready(issuer, publicUrl);
 }

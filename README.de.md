@@ -57,7 +57,7 @@ cd gateway
 npm start
 ```
 
-Beim ersten Start fragt CustosHome nach einem Einrichtungscode, den das Protokoll und die Datei `SETUP_CODE` im Datenordner zeigen, dann nach der E-Mail-Adresse des Admins und der öffentlichen Adresse, und führt dann zum Setzen des Passworts. In claude.ai fügst du einen eigenen Connector mit der Adresse `<öffentliche Adresse>/mcp` hinzu. Ein neu zugelassener KI-Assistent darf nur lesen; mehr legst du unter **Berechtigungen** fest. Die Daten bleiben in `.custoshome-data`. Optionale Einstellungen, alle mit `CUSTOSHOME_`: [docs/deploy.de.md](docs/deploy.de.md#einstellungen).
+Öffne die Adresse im Browser und richte CustosHome ein: Der Assistent fragt nach der Sprache, deinem Konto und der öffentlichen Adresse und meldet dich an. Wer es zuerst öffnet, wird der Admin, also mach es gleich nach dem Start. In claude.ai fügst du einen eigenen Connector mit der Adresse `<öffentliche Adresse>/mcp` hinzu. Ein neu zugelassener KI-Assistent darf nur lesen; mehr legst du unter **Berechtigungen** fest. Die Daten bleiben in `.custoshome-data`. Optionale Einstellungen, alle mit `CUSTOSHOME_`: [docs/deploy.de.md](docs/deploy.de.md#einstellungen).
 
 Nach der Anmeldung landest du als Admin in der Werkbank: Unter **Pakete** installierst du Pakete, unter **Verbindungen** legst du je Gerät eine Verbindung an, unter **Berechtigungen** steht in einer Tabelle, wer mit welchem Paket anlegen, lesen, ändern, löschen und ausführen darf; jeder Klick gilt sofort und lässt sich zurücknehmen. Jedes davon kannst du auch mit Rückfrage erlauben, Lesen eingeschlossen.
 

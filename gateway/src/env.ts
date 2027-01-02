@@ -7,7 +7,6 @@ export const ENV_PREFIX = "CUSTOSHOME_";
 /** The names CustosHome reads; the old name of each is the same without the prefix. */
 export const ENV_NAMES = [
   "PUBLIC_URL",
-  "ADMIN_EMAIL",
   "PORT",
   "DATA_DIR",
   "TRUST_PROXY",

@@ -14,13 +14,9 @@ CustosHome runs as one container. It gets the Docker socket mounted and passes o
    docker compose up -d
    ```
 
-4. On the first start the log shows a setup code; it is also in the file `SETUP_CODE` in the data folder:
+4. Open CustosHome in the browser right away and set it up: through your reverse proxy (`https://custoshome.example.org`) or on the server itself. The assistant asks for the language, your own account with its password, and the public address (filled in with the address you opened it at), and signs you in at the end. Whoever opens a fresh CustosHome first sets it up and becomes its admin; then the assistant is closed for good.
 
-   ```sh
-   docker compose logs custoshome
-   ```
-
-   Open CustosHome at its usual address, through your reverse proxy (`https://custoshome.example.org`) or on the server itself. The page asks for the setup code, the admin's e-mail address and the public address (prefilled with the address you opened it at), then leads on to the page that sets the password. The code stays the same over restarts until the setup is done.
+   ![The setup assistant](screenshots/setup-de.png)
 
 5. In claude.ai add a custom connector with the address `https://custoshome.example.org/mcp` and sign in. A new connection may only read.
 
@@ -180,8 +176,7 @@ None is required. Each one only overrides; all start with `CUSTOSHOME_`. The old
 
 | Variable                        | Default                                                          | What                                                                                                    |
 | ------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `CUSTOSHOME_PUBLIC_URL`         | the address from the setup page                                  | the https address claude.ai reaches CustosHome at                                                       |
-| `CUSTOSHOME_ADMIN_EMAIL`        | asked on the setup page                                          | the first admin; with it and a public address there is no setup page                                    |
+| `CUSTOSHOME_PUBLIC_URL`         | the address from the setup assistant                             | the https address claude.ai reaches CustosHome at                                                       |
 | `CUSTOSHOME_DOCKER_SOCKET`      | `/var/run/docker.sock` when it is mounted                        | another path, or `off` for no Docker                                                                    |
 | `CUSTOSHOME_DOCKER_BRIDGE_PORT` | `2375`                                                           | port of the reading list inside the container                                                           |
 | `CUSTOSHOME_TRUST_PROXY`        | `auto`                                                           | which proxies may set the client address (see basis-app)                                                |
@@ -191,7 +186,7 @@ None is required. Each one only overrides; all start with `CUSTOSHOME_`. The old
 | `CUSTOSHOME_BACKUP_DIR`         | `/backups` when it is mounted, else `backups` in the data folder | another folder for the backups                                                                          |
 | `CUSTOSHOME_LOG_LEVEL`          | `info`                                                           | how much the log tells until you choose it under **Logging**: `error`, `warn`, `info`, `debug`, `trace` |
 
-The public address is not read from each request's Host header: it goes into the sign-in answers for claude.ai (OAuth), and a forged header must not change it. It is confirmed once on the setup page and kept.
+The public address is not read from each request's Host header: it goes into the sign-in answers for claude.ai (OAuth), and a forged header must not change it. It is confirmed once in the setup assistant and kept.
 
 For working on CustosHome, [`compose.dev.yml`](../compose.dev.yml) builds the image from the source instead of pulling it: `docker compose -f docker-compose.yml -f compose.dev.yml up -d --build`.
 

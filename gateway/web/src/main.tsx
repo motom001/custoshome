@@ -25,7 +25,10 @@ import "./custoshome.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { browserReachability, confirmingFetch, watchedFetch, watchPage } from "@basis-app/ui";
+import "@basis-app/ui/setup.css";
+import { SETUP_PAGE } from "../../src/areas.ts";
 import { App } from "./App.tsx";
+import { Setup } from "./Setup.tsx";
 import { startRouter } from "./router.ts";
 
 // A bar on top says when CustosHome is away, back, or running in a newer version than this page. Every request of the
@@ -44,11 +47,11 @@ setInterval(() => {
     void reachability.check();
 }, 60_000);
 
-startRouter();
+// The first start has no account and no Workbench yet.
+const setup = window.location.pathname === SETUP_PAGE;
+if (!setup) startRouter();
 const root = document.getElementById("root");
 if (root)
   createRoot(root).render(
-    <StrictMode>
-      <App reachability={reachability} />
-    </StrictMode>,
+    <StrictMode>{setup ? <Setup /> : <App reachability={reachability} />}</StrictMode>,
   );

@@ -19,7 +19,6 @@ describe("start", () => {
         PATH: process.env.PATH,
         CUSTOSHOME_PORT: "0",
         CUSTOSHOME_DATA_DIR: dir,
-        CUSTOSHOME_ADMIN_EMAIL: "admin@example.org",
         CUSTOSHOME_PUBLIC_URL: "https://custoshome.example.org",
         CUSTOSHOME_SITE_DIR: join(dir, "no-site"),
         CUSTOSHOME_DOCKER_SOCKET: "off",
@@ -36,7 +35,7 @@ describe("start", () => {
           30_000,
         );
         child.stdout.on("data", () => {
-          if (out.includes("is ready.")) {
+          if (out.includes("starts for the first time")) {
             clearTimeout(timer);
             done();
           }
@@ -46,7 +45,25 @@ describe("start", () => {
           fail(new Error(`CustosHome stopped (${code}):\n${out}`));
         });
       });
+      expect(out).toContain("set it up");
+      const base = /http:\/\/localhost:\d+/u.exec(out)![0];
+      const made = await fetch(`${base}/api/setup`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: base },
+        body: JSON.stringify({
+          name: "Sam",
+          email: "sam@example.org",
+          password: "a demo password",
+        }),
+      });
+      expect(made.status).toBe(201);
+      // The same port now answers as CustosHome, and knows who set it up.
+      const cookie = made.headers.get("set-cookie")!.split(";")[0]!;
+      const me = await fetch(`${base}/api/me`, { headers: { cookie } });
+      expect(await me.json()).toMatchObject({ email: "sam@example.org", admin: true });
+      expect(await (await fetch(`${base}/api/setup`)).json()).toEqual({ open: false });
       expect(out).toContain("is ready.");
+      expect(out).not.toContain("a demo password");
       const ended = once(child, "exit");
       child.kill("SIGTERM");
       // Code 0 and no signal: CustosHome ended itself. Ended by the system it would be [null, "SIGTERM"].

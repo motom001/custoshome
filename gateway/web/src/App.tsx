@@ -248,8 +248,12 @@ const areas = createAreaList({
   overviewCount: OVERVIEW_COUNT,
 });
 
+/** The language shown last, so that a page opens in it before the account is known. */
+const LANGUAGE_KEY = "custoshome:language";
+
 interface Me {
   id: string;
+  readonly locale?: string | null;
   name: string;
   email: string;
   readonly admin: boolean;
@@ -292,7 +296,13 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
   // "My account" is a window: below it stays the page the person came from.
   const below = usePageBelow(router, isAccountPage, APPROVALS_BASE);
   const where = { ...below, hash: below.covered ? "" : at.hash };
-  const language = navigator.language.toLowerCase().startsWith("de") ? "de" : "en";
+  const [me, changeMe] = useMe();
+  // The language of My account; until it is known the one this browser last showed, else the browser's.
+  const chosen = (me ? me.locale : window.localStorage.getItem(LANGUAGE_KEY)) || navigator.language;
+  const language = chosen.toLowerCase().startsWith("de") ? "de" : "en";
+  useEffect(() => {
+    if (me) window.localStorage.setItem(LANGUAGE_KEY, language);
+  }, [me, language]);
   const texts = useMemo(() => createTexts(language, TEXTS), [language]);
   const t = texts.t;
   const frame = useFrame(fetchFrame());
@@ -341,7 +351,6 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
   }, [area, packages]);
   const narrow = useNarrow(PHONE_UP_TO);
   const href = (to: string, entry?: string) => areas.href(to, entry);
-  const [me, changeMe] = useMe();
   const account = accountAt(at.pathname);
   const mine = myAreaAt(where.pathname);
   const approvals = useApprovals({
@@ -825,8 +834,8 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
           onClose={() => {
             go(below.path);
           }}
-          onAccount={({ account: { name, email }, picture }) => {
-            changeMe({ name, email, picture: picture ?? null });
+          onAccount={({ account: { name, email, locale }, picture }) => {
+            changeMe({ name, email, locale, picture: picture ?? null });
           }}
           {...(me?.manages ? { apiDocs: `${WORKBENCH_BASE}/tools` } : {})}
           sections={[

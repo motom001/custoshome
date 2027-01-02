@@ -25,6 +25,6 @@ describe("environment variables (#37)", () => {
   });
 
   it("counts empty as not set", () => {
-    expect(envSetting("ADMIN_EMAIL", { CUSTOSHOME_ADMIN_EMAIL: "  " }, () => {})).toBeUndefined();
+    expect(envSetting("DATA_DIR", { CUSTOSHOME_DATA_DIR: "  " }, () => {})).toBeUndefined();
   });
 });
