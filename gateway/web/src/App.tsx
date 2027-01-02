@@ -50,7 +50,6 @@ import {
   PackagePage,
   RightsPage,
   ServiceAccountDetail,
-  SignInProtection,
   ToolList,
   ToolPage,
   UserDetail,
@@ -496,10 +495,7 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
                 onRemoved={() => go(href("users"))}
               />
             ) : (
-              // Sign-in protection for everyone.
-              <UsersLead texts={texts} narrow={narrow}>
-                <SignInProtection texts={texts} passkeysApi="/api/passkeys/requirement" />
-              </UsersLead>
+              <UsersLead texts={texts} narrow={narrow} />
             ),
         };
       case "rights":

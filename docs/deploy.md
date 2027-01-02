@@ -77,7 +77,9 @@ Nobody can name another image or another setting: CustosHome takes them from the
 
 ![My area with the calls of a person](screenshots/my-area-calls-de.png)
 
-**Passkeys.** Under **My account → Security → Passkeys** everyone adds their own and then signs in with fingerprint, face or device PIN. A passkey belongs to the public https address of CustosHome (`CUSTOSHOME_PUBLIC_URL`) and works only there. Whom one is required of, you set in the Workbench under **Users**.
+**Passkeys.** Under **My account → Security → Passkeys** everyone adds their own and then signs in with fingerprint, face or device PIN. A passkey belongs to the public https address of CustosHome (`CUSTOSHOME_PUBLIC_URL`) and works only there.
+
+**Sign-in protection.** In the Workbench under **Sign-in protection** you set how many failed tries lock a sign-in and for how long, which addresses are never locked, and whom a second factor or a passkey is required of. Locked sign-ins stand there too, with **Unlock**. Signing in through a provider of your own (OpenID Connect, for example Authentik or Keycloak) is set up there as well; the page names the address to enter at the provider. Until then it is off.
 
 ## Approvals and notifications
 
