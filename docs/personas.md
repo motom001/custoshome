@@ -4,6 +4,20 @@
 
 Every issue of CustosHome starts from one of these people: who needs it, in which situation. All of them are made up.
 
+## Usual use
+
+How much CustosHome holds and who uses it, so that everybody builds and checks for the same size. With the large case its lists open and its search answers within about a second on an ordinary home server.
+
+|                                       | Ordinary | Large     |
+| ------------------------------------- | -------- | --------- |
+| Installed packages                    | 6        | 30        |
+| Connections to systems                | 8        | 40        |
+| Calls of tools in the log             | 50,000   | 1,000,000 |
+| People with an account                | 3        | 10        |
+| AI assistants and programs with a key | 3        | 15        |
+| Requests that wait for a yes          | 1        | 50        |
+| Open at the same time                 | 1        | 5         |
+
 ## Sam, who runs the home · `persona:sam`
 
 Sam has a small server at home with containers, a reverse proxy, the network controller, a NAS, Home Assistant and Homey. Sam is the admin of CustosHome: installs it with Docker, connects each system once, and decides in the table of rights which assistant may do what. Sam wants to ask Claude "why is the NAS slow?" from the phone without opening a port for every system, and wants nothing to change without a yes.

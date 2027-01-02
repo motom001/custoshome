@@ -85,6 +85,8 @@ export { NAME, VERSION };
 
 export interface Gateway {
   handler: Handler;
+  /** The areas of the Workbench and which route belongs to which: a test checks that none is forgotten. */
+  workbench: Pick<ReturnType<typeof workbenchRoutes>, "rules" | "areas">;
   accounts: Accounts;
   password: PasswordSignIn;
   links: PasswordLinks;
@@ -130,6 +132,8 @@ export function createGateway(options: {
   technicalLog?: Log;
   /** `CUSTOSHOME_LOG_LEVEL`, until an admin chooses a level under "Logging". */
   logLevel?: string;
+  /** Hears the time zone of the area "Region", at the start and after each change. */
+  onTimeZone?: (zone: string) => void;
   /** Errors and what people report (area "Reported errors"); default in memory. */
   errorStore?: ErrorStore;
   reportStore?: ReportStore;
@@ -406,6 +410,7 @@ export function createGateway(options: {
         }
       : {}),
     ...(options.logLevel ? { logLevel: options.logLevel } : {}),
+    ...(options.onTimeZone ? { onTimeZone: options.onTimeZone } : {}),
     ...(safekeeping ? { safekeeping } : {}),
     ...(options.site ? { site: options.site } : {}),
     ...(options.latestVersion ? { latestVersion: options.latestVersion } : {}),
@@ -536,6 +541,7 @@ export function createGateway(options: {
   };
 
   return {
+    workbench: { rules: workbench.rules, areas: workbench.areas },
     handler: inOwnWindow((safekeeping?.whileSwapping ?? ((handler: Handler) => handler))(answer)),
     accounts,
     password,

@@ -14,6 +14,7 @@ describe("the Workbench of CustosHome", () => {
   let base: string;
   let gateway: Gateway;
   let site: string;
+  let zones: string[];
 
   beforeAll(() => setPasswordTestParameters({ m: 64, t: 1, p: 1 }));
   afterAll(() => setPasswordTestParameters(null));
@@ -26,7 +27,14 @@ describe("the Workbench of CustosHome", () => {
     server = createServer();
     await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    gateway = createGateway({ store: memoryStore(), key: randomBytes(32), issuer: base, site });
+    zones = [];
+    gateway = createGateway({
+      store: memoryStore(),
+      key: randomBytes(32),
+      issuer: base,
+      site,
+      onTimeZone: (zone) => zones.push(zone),
+    });
     server.on("request", nodeListener(gateway.handler));
     const system = { account: null, via: "system", viaId: null } as const;
     for (const [email, role] of [
@@ -319,6 +327,21 @@ describe("the Workbench of CustosHome", () => {
       href: "/workbench/calls?result=failed",
     });
     expect(overview.notices.filter((n) => n.key.startsWith("overview.source-failed"))).toEqual([]);
+  });
+
+  it("passes on the time zone of the home, at the start and when it changes", async () => {
+    const cookie = await signIn("sam@example.org", "demo-password-admin");
+    expect(zones).toEqual(["Europe/Berlin"]);
+    const { region } = (await (
+      await fetch(`${base}/api/workbench/region`, { headers: { cookie } })
+    ).json()) as { region: object };
+    const saved = await fetch(`${base}/api/workbench/region`, {
+      method: "PUT",
+      headers: { cookie, origin: base, "content-type": "application/json" },
+      body: JSON.stringify({ ...region, timeZone: "Atlantic/Canary" }),
+    });
+    expect(saved.status).toBe(200);
+    expect(zones.at(-1)).toBe("Atlantic/Canary");
   });
 
   it("leads the admin from the start to the Workbench and serves the page", async () => {

@@ -73,6 +73,8 @@ export const REPOSITORY = "motom001/custoshome";
 /** Where the quiet link "Support the project" leads. */
 export const SUPPORT_URL = "https://github.com/sponsors/motom001";
 export const GROUPS = ["build", "accounts", "data", "settings", "maintenance"] as const;
+/** What the navigation shows until somebody chooses otherwise; only the last level, "all", shows the hidden areas. */
+export const START_LEVEL = "household";
 export const AREAS = [
   {
     path: "packages",
@@ -112,6 +114,10 @@ export const AREAS = [
   { path: "backup", group: "data", sensitive: true, help: "backup/" },
   { path: "encryption", group: "data", sensitive: true, help: "backup/#emergency-sheet" },
   { path: "call-log", group: "settings", sensitive: true },
+  // Few people need these three: the search finds them, and an admin shows them under "Customise Workbench".
+  { path: "region", group: "settings", from: "all", help: "look/#region" },
+  { path: "languages", group: "settings", from: "all", help: "look/#languages" },
+  { path: "designs", group: "settings", middle: true, from: "all", help: "look/#designs" },
   { path: "logging", group: "settings", sensitive: true, help: "log/" },
   { path: "calls", group: "maintenance", middle: true },
   { path: "log", group: "maintenance", middle: true, sensitive: true, help: "log/" },

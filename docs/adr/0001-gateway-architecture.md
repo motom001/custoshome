@@ -69,7 +69,7 @@ The matrix is generic and lives in basis-app; CustosHome fills it with the tools
 
 The first version of every package brings read tools only. Write tools come later and always have a preview: a call without a confirmation returns what would happen and a one-time token (five minutes, same person, app, tool and input); only the same call with that token changes anything (`Confirmations` of `@basis-app/server`). A write tool set to `write` in the matrix runs without asking; the default for write tools is `write after confirmation`.
 
-Pass-through tools take their kind from the upstream annotations: `readOnlyHint: true` counts as read, everything else as write. For a write tool of an upstream server the preview is CustosHome's own sentence ("Would call home-assistant.lights.turn_on with …"), because upstream servers have no preview.
+Pass-through tools take their kind from the upstream annotations: `readOnlyHint: true` counts as read, everything else as write. For a write tool of an upstream server the preview is CustosHome's own sentence ("Calls home-assistant.lights.turn_on with …", in the language of the person), because upstream servers have no preview.
 
 **Since #149** CustosHome asks the person itself: a call of an AI assistant gets no token but waits until the person allows it in the browser, told by a push notification (`Approvals` of `@basis-app/server`). The token stays for the Workbench. Since the REST API may change things too, a call with an API key waits for the person in the same way: "ask" means the same over every interface.
 

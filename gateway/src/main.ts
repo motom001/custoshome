@@ -22,7 +22,7 @@ import {
 } from "@basis-app/workbench/server";
 import { NAME, VERSION, createGateway } from "./app.ts";
 import { DATABASE_FILE, PACKAGES_FOLDER } from "./backup.ts";
-import { backupFolder, checkWritable } from "./data-owner.ts";
+import { backupFolder, backupProblem } from "./backup-folder.ts";
 import { startDockerBridge } from "./docker-socket.ts";
 import { envSetting } from "./env.ts";
 import { createGatewayLog } from "./log.ts";
@@ -55,6 +55,7 @@ const DEFAULT_SOCKET = "/var/run/docker.sock";
 
 const port = Number(envSetting("PORT") ?? 3000);
 const host = envSetting("HOST");
+const ownZone = Boolean(process.env.TZ?.trim());
 const dir = envSetting("DATA_DIR") ?? ".custoshome-data";
 const { trust, error } = parseTrust(envSetting("TRUST_PROXY"));
 if (error) console.warn(error);
@@ -69,15 +70,6 @@ const early = await listenEarly(startup, { port, trust, ...(host ? { host } : {}
 console.log(`Start page on http://localhost:${early.port}`);
 
 startup.step("prepare");
-// A data folder CustosHome cannot write stops the start with a message that says how to fix it (#42).
-try {
-  checkWritable(dir, { uid: process.getuid?.() ?? -1, gid: process.getgid?.() ?? -1 });
-} catch (e) {
-  console.error((e as Error).message);
-  startup.fail(e);
-  setTimeout(() => process.exit(1), 30_000);
-  await new Promise(() => {});
-}
 // From here on everything stands in the log, in the output of the container and in the area "Log".
 const logLevel = envSetting("LOG_LEVEL");
 const log = createGatewayLog({ folder: join(dir, "log"), level: logLevel });
@@ -85,15 +77,8 @@ const system = log.module("system");
 const say = (e: unknown) => ({ error: e instanceof Error ? (e.stack ?? e.message) : String(e) });
 // Backups that cannot be written do not stop CustosHome: the log says how to fix it, and the overview that they fail.
 const backups = backupFolder(dir, envSetting("BACKUP_DIR"));
-try {
-  checkWritable(
-    backups,
-    { uid: process.getuid?.() ?? -1, gid: process.getgid?.() ?? -1 },
-    "backup",
-  );
-} catch (e) {
-  log.module("backup").error((e as Error).message);
-}
+const backupsFail = backupProblem(NAME, backups);
+if (backupsFail) log.module("backup").error(backupsFail);
 const site = envSetting("SITE_DIR") ?? new URL("../web/dist", import.meta.url).pathname;
 if (!existsSync(site)) system.warn(`No Workbench page in ${site}: run npm run build first.`);
 
@@ -173,6 +158,8 @@ async function start(publicUrl: string | undefined) {
     errorStore: sqliteErrorStore(reported),
     reportStore: sqliteReportStore(reported),
     ...(logLevel ? { logLevel } : {}),
+    // "02:00" of a backup means the time at home. `TZ` of the container wins; Node.js follows a change at once.
+    ...(ownZone ? {} : { onTimeZone: (zone: string) => void (process.env.TZ = zone) }),
     rescueFile: join(dir, "RESCUE"),
     blobs: folderBlobs(join(dir, PACKAGES_FOLDER)),
     local,

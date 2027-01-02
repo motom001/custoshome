@@ -7,7 +7,13 @@ import type {
   PackageManager,
   PackageRef,
 } from "@basis-app/packages";
-import { type McpTool, type McpTools, type ToolStep, mcpNameOf } from "@basis-app/server";
+import {
+  type McpTool,
+  type McpToolContext,
+  type McpTools,
+  type ToolStep,
+  mcpNameOf,
+} from "@basis-app/server";
 import type { ConnectionCalls } from "./connection-calls.ts";
 import { oneLine } from "./origin.ts";
 import { ADDRESS_TOOL, FILE_INPUT, type Uploads, sizeOf } from "./uploads.ts";
@@ -537,8 +543,12 @@ export class Upstreams {
         ...(reads
           ? {}
           : {
-              preview: async (input: Record<string, unknown>) =>
-                `Would call ${t.name} of ${title} with ${short(JSON.stringify(input), 600)}.`,
+              preview: async (input: Record<string, unknown>, context?: McpToolContext) => {
+                const sent = short(JSON.stringify(input), 600);
+                return context?.actor.account?.locale?.startsWith("de")
+                  ? `Ruft ${t.name} von ${title} auf mit ${sent}.`
+                  : `Calls ${t.name} of ${title} with ${sent}.`;
+              },
             }),
       });
     }

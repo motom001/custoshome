@@ -1,65 +1,56 @@
 /**
- * The start of the container (#37, #42). Started as root, it
- * - finds the user that may write the data folder: the folder's owner when it belongs to a normal user, else the
- *   image's user "node" (1000:1000), to whom a folder of root is handed over;
- * - hands a folder mounted for the backups to that user when it belongs to root (only the folder, #142);
- * - gives that user the group of the mounted Docker socket, read from the socket itself;
- * - drops root for good, checks that the data folder can be written, and only then loads CustosHome.
- * No PUID, PGID or DOCKER_GID to set. CustosHome itself never runs as root. Outside a container (not root) it only
- * loads CustosHome.
+ * The start of the container. `startContainer` of @basis-app/server finds the user for the data folder, adds the group
+ * of the mounted Docker socket, drops root for good and checks that the folder can be written; while it cannot, a page
+ * at the address of CustosHome says what to do. No PUID, PGID or DOCKER_GID to set. Outside a container (not root) it
+ * only checks the folder. Two things are our own and need root, so they come before:
+ * - a folder mounted for the backups goes to the same user when it belongs to root;
+ * - a Docker socket of group root (Docker Desktop, some NAS) gets its group too. The family leaves that group out; here
+ *   Docker would be gone without it. CustosHome still runs as a normal user without capabilities.
  */
-import { chownSync, mkdirSync, statSync } from "node:fs";
-import { backupFolder, checkWritable, chooseOwner, handOver } from "./data-owner.ts";
-import { groupsFor } from "./socket-group.ts";
+import { mkdirSync, statSync } from "node:fs";
+import {
+  NODE_IMAGE_USER,
+  chooseDataOwner,
+  dropRoot,
+  handOverData,
+  startContainer,
+} from "@basis-app/server";
+import { backupFolder, handOverBackups } from "./backup-folder.ts";
+import { envSetting } from "./env.ts";
 
 // The first process of a container ends on a signal only when it listens for it. Without this, Docker waits ten
 // seconds at every stop and then kills CustosHome.
 for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, () => process.exit(0));
 
-if (process.getuid?.() === 0) {
-  const env = process.env;
-  const dir = env.CUSTOSHOME_DATA_DIR?.trim() || env.DATA_DIR?.trim() || "/data";
-  const socket =
-    env.CUSTOSHOME_DOCKER_SOCKET?.trim() || env.DOCKER_SOCKET?.trim() || "/var/run/docker.sock";
-  // The user "node" of the official Node image.
-  const imageUser = { uid: 1000, gid: 1000 };
+const quiet = () => {}; // main.ts reads the same settings and warns about old names
+const setting = (name: Parameters<typeof envSetting>[0]) => envSetting(name, process.env, quiet);
+const root = process.getuid?.() === 0;
+const app = "CustosHome";
+const dir = setting("DATA_DIR") ?? (root ? "/data" : ".custoshome-data");
+const socket = setting("DOCKER_SOCKET") ?? "/var/run/docker.sock";
+
+if (root) {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const s = statSync(dir);
-  const { user, handOver: give } = chooseOwner({ uid: s.uid, gid: s.gid }, imageUser);
-  if (give) {
+  const { user, handOver } = chooseDataOwner(statSync(dir), NODE_IMAGE_USER);
+  handOverBackups(backupFolder(dir, setting("BACKUP_DIR")), user);
+  const s = socket === "off" ? undefined : statSync(socket, { throwIfNoEntry: false });
+  if (s?.isSocket() && s.gid === 0) {
     try {
-      handOver(dir, user);
-      console.log(`Data folder ${dir} belonged to root: handed over to ${user.uid}:${user.gid}.`);
+      if (handOver) handOverData(dir, user);
+      dropRoot(app, user, [user.gid, 0]);
     } catch (e) {
-      console.warn(
-        `Could not hand ${dir} over to ${user.uid}:${user.gid}: ${(e as Error).message}`,
-      );
+      // The page of startContainer explains what is missing.
+      console.warn((e as Error).message);
     }
-  } else if (user.uid !== imageUser.uid || user.gid !== imageUser.gid) {
-    console.log(
-      `Data folder ${dir} belongs to ${user.uid}:${user.gid}: CustosHome runs as that user.`,
-    );
-  }
-  const backups = backupFolder(dir, env.CUSTOSHOME_BACKUP_DIR?.trim());
-  if (statSync(backups, { throwIfNoEntry: false })?.uid === 0) {
-    try {
-      chownSync(backups, user.uid, user.gid);
-      console.log(`Backup folder ${backups} belonged to root: handed to ${user.uid}:${user.gid}.`);
-    } catch (e) {
-      console.warn(`Could not hand ${backups} to the user: ${(e as Error).message}`);
-    }
-  }
-  process.setgroups!(groupsFor(user.gid, socket));
-  process.setgid!(user.gid);
-  process.setuid!(user.uid);
-  if (process.getuid() === 0 || process.geteuid!() === 0) throw new Error("Could not drop root.");
-  try {
-    checkWritable(dir, user);
-  } catch (e) {
-    console.error((e as Error).message);
-    // Stay a while so the message is seen, then let the container restart.
-    setTimeout(() => process.exit(1), 30_000);
-    await new Promise(() => {});
   }
 }
+
+const host = setting("HOST");
+await startContainer({
+  app,
+  dir,
+  sockets: [socket],
+  port: Number(setting("PORT") ?? 3000),
+  ...(host ? { host } : {}),
+});
 await import("./main.ts");

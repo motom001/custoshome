@@ -4,6 +4,20 @@
 
 Jedes Issue von CustosHome geht von einer dieser Personen aus: wer es braucht, in welcher Lage. Alle sind ausgedacht.
 
+## Üblicher Gebrauch
+
+Wie viel in CustosHome liegt und wer es nutzt, damit alle für dieselbe Größe bauen und prüfen. Auch im großen Fall öffnen sich die Listen und antwortet die Suche auf einem gewöhnlichen Heimserver in etwa einer Sekunde.
+
+|                                            | Gewöhnlich | Groß      |
+| ------------------------------------------ | ---------- | --------- |
+| Installierte Pakete                        | 6          | 30        |
+| Verbindungen zu Systemen                   | 8          | 40        |
+| Aufrufe von Werkzeugen im Protokoll        | 50.000     | 1.000.000 |
+| Personen mit Konto                         | 3          | 10        |
+| KI-Assistenten und Programme mit Schlüssel | 3          | 15        |
+| Rückfragen, die auf ein Ja warten          | 1          | 50        |
+| Gleichzeitig geöffnet                      | 1          | 5         |
+
 ## Sam, der das Zuhause betreibt · `persona:sam`
 
 Sam hat zu Hause einen kleinen Server mit Containern, einem Reverse Proxy, dem Netzwerk-Controller, einem NAS, Home Assistant und Homey. Sam ist Admin von CustosHome: installiert es mit Docker, verbindet jedes System einmal und legt in der Tabelle der Berechtigungen fest, welcher Assistent was darf. Sam möchte Claude vom Handy aus fragen „Warum ist das NAS langsam?“, ohne für jedes System einen Port zu öffnen, und möchte, dass sich nichts ohne ein Ja ändert.

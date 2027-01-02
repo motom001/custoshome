@@ -24,7 +24,7 @@ import {
   loadKey,
   packageSecretsKind,
 } from "./backup.ts";
-import { backupFolder } from "./data-owner.ts";
+import { backupFolder } from "./backup-folder.ts";
 import { folderBlobs } from "./packages.ts";
 import { type ReopenableStore, reopenableStore } from "./reopen.ts";
 

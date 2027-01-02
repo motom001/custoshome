@@ -4,7 +4,7 @@
  * (connections in the columns, systems with their groups and tools in the rows), and the users with the system
  * accounts of the packages (#85).
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   APP_BAR_TEXTS_DE,
   APP_BAR_TEXTS_EN,
@@ -32,6 +32,14 @@ import {
   CallList,
   CallPage,
   CallsSettingsPage,
+  CustomisePage,
+  DesignEditor,
+  DesignList,
+  HiddenNote,
+  PageHead,
+  LanguagesPage,
+  MyDesign,
+  RegionPage,
   AboutDialog,
   HealthPage,
   LogDetail,
@@ -73,6 +81,19 @@ import {
   isSystemEntry,
   managesAll,
   overviewApi,
+  designsApi,
+  languageApi,
+  languagesApi,
+  lookApi,
+  regionApi,
+  useDesigns,
+  useLanguage,
+  useLanguages,
+  useLook,
+  useRegion,
+  useView,
+  viewApi,
+  type Texts,
   parseLocation,
   useFrame,
   useNarrow,
@@ -130,6 +151,8 @@ const TEXTS = {
     "custoshome.kind.fileStorage": "Files on servers",
     "custoshome.kind.home": "Answers in the shared language of smart homes",
     "custoshome.kind.service": "Says how its service is doing",
+    "workbench.customise.not-set":
+      "Not set yet: everyone sees what a household needs; the search finds the rest. Choose a level for everyone and save.",
     "workbench.area.packages.name": "Packages",
     "workbench.area.packages.when": "connect a system of your home: Docker, the network, the NAS …",
     "custoshome.kind.mcpUpstream": "Pass-through to an MCP server",
@@ -172,6 +195,8 @@ const TEXTS = {
     "custoshome.kind.home": "Antwortet in der gemeinsamen Sprache der Smart Homes",
     "custoshome.kind.service": "Sagt, wie es seinem Dienst geht",
     "custoshome.kind.mcpUpstream": "Durchreichen an einen MCP-Server",
+    "workbench.customise.not-set":
+      "Noch nicht eingestellt: Alle sehen, was ein Haushalt braucht; den Rest findet die Suche. Wähle eine Stufe für alle und speichere.",
     "workbench.area.packages.name": "Pakete",
     "workbench.area.packages.when":
       "ein System deines Zuhauses anbinden: Docker, das Netzwerk, das NAS …",
@@ -289,6 +314,22 @@ function useMe() {
   return [me, change] as const;
 }
 
+// One client each for the whole page, so nothing is loaded twice.
+const look = lookApi();
+const installation = languageApi();
+const views = viewApi();
+const designsClient = designsApi();
+
+function RegionArea({ texts }: { readonly texts: Texts }) {
+  const client = useMemo(() => regionApi("/api/workbench", texts.language), [texts.language]);
+  return <RegionPage state={useRegion(client)} texts={texts} />;
+}
+
+function LanguagesArea({ texts }: { readonly texts: Texts }) {
+  const client = useMemo(() => languagesApi("/api/workbench", texts.language), [texts.language]);
+  return <LanguagesPage state={useLanguages(client)} texts={texts} />;
+}
+
 /** Signs out through the server's page: a form POST, as the sign-out button there does. */
 function signOut() {
   const form = document.createElement("form");
@@ -304,18 +345,26 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
   const below = usePageBelow(router, isAccountPage, APPROVALS_BASE);
   const where = { ...below, hash: below.covered ? "" : at.hash };
   const [me, changeMe] = useMe();
-  // The language of My account; until it is known the one this browser last showed, else the browser's.
-  const chosen = (me ? me.locale : window.localStorage.getItem(LANGUAGE_KEY)) || navigator.language;
+  const design = useLook(look);
+  const { look: allowed } = useLanguage(installation);
+  // The language of My account, else that of the installation; until both are known the one this browser last showed.
+  const chosen =
+    me?.locale ||
+    (me && allowed?.language) ||
+    window.localStorage.getItem(LANGUAGE_KEY) ||
+    navigator.language;
   const language = chosen.toLowerCase().startsWith("de") ? "de" : "en";
   useEffect(() => {
-    if (me) window.localStorage.setItem(LANGUAGE_KEY, language);
-  }, [me, language]);
+    if (me && (me.locale || allowed)) window.localStorage.setItem(LANGUAGE_KEY, language);
+  }, [me, allowed, language]);
   const texts = useMemo(() => createTexts(language, TEXTS), [language]);
   const t = texts.t;
   const frame = useFrame(fetchFrame());
   // What waits for a yes follows by itself, on every page.
   const waiting = useWaitingApprovals();
   const overview = useOverview(overviewApi(), true, { reachability });
+  const view = useView(views, areas);
+  const designs = useDesigns(designsClient);
   const location = parseLocation(areas, where.pathname, where.search);
   const { area } = location;
   const packages = usePackages({ visible: area === "packages" || area === "connections" });
@@ -408,6 +457,13 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
   const content = (current: string, entry: string | undefined): AreaContent | null => {
     const cur = entry === undefined ? {} : { current: entry };
     const at = entry === undefined ? {} : { id: entry };
+    // These pages of `@basis-app/workbench` bring no title of their own.
+    const titled = (page: ReactNode) => (
+      <>
+        <PageHead title={t(`workbench.area.${current}.name`)} texts={texts} narrow={narrow} />
+        {page}
+      </>
+    );
     switch (current) {
       case "overview":
         return {
@@ -421,6 +477,37 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
               />
             </>
           ),
+        };
+      case "customise":
+        return {
+          page: (
+            <CustomisePage view={view} areas={areas} texts={texts} managed={frame.managed ?? []} />
+          ),
+        };
+      case "region":
+        return { page: titled(<RegionArea texts={texts} />) };
+      case "languages":
+        return { page: titled(<LanguagesArea texts={texts} />) };
+      case "designs":
+        return {
+          list: titled(
+            <DesignList
+              state={designs}
+              texts={texts}
+              open={entry}
+              href={(id) => href("designs", id)}
+            />,
+          ),
+          page: entry ? (
+            <DesignEditor
+              state={designs}
+              id={entry}
+              texts={texts}
+              appName={t("custoshome.name")}
+              restore={() => void design.reload()}
+              go={(id) => go(href("designs", id ?? undefined))}
+            />
+          ) : undefined,
         };
       case "packages":
         return {
@@ -703,7 +790,7 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
       <AppBar
         brand={
           <BrandMark
-            brand={undefined}
+            brand={design.look?.brand}
             name={t("custoshome.name")}
             symbol={<img src={logoMark} alt="" width={28} height={28} />}
           />
@@ -845,6 +932,8 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
             location={location}
             frame={frame}
             notices={overview.notices}
+            shown={view.shown}
+            navNote={<HiddenNote view={view} areas={areas} texts={texts} managed={frame.managed} />}
             content={content}
             parts={{
               connections: connectionParts(
@@ -884,6 +973,8 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
               content: <Notifications texts={texts} />,
             },
           ]}
+          {...(allowed ? { languages: allowed.allowed.map((l) => l.code) } : {})}
+          display={<MyDesign look={design.look} choose={design.choose} texts={texts} />}
           about={aboutApp(language)}
           storagePrefix="custoshome:"
         />
