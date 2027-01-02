@@ -68,15 +68,14 @@ function start(version?: string) {
 }
 let server = start();
 
-/** The setup code from the log (#50); the page itself is at every address. */
-async function setupCode(): Promise<string> {
+/** The assistant of the first start answers. */
+async function readyForSetup(): Promise<void> {
   for (let i = 0; i < 300; i++) {
-    const m = /Setup code for CustosHome:\s+([A-Z0-9-]{14})/u.exec(log);
-    if (m) return m[1]!;
+    if (log.includes("starts for the first time")) return;
     if (server.exitCode !== null) break;
     await new Promise((r) => setTimeout(r, 100));
   }
-  throw new Error(`CustosHome showed no setup code:\n${log}`);
+  throw new Error(`CustosHome does not wait for its setup:\n${log}`);
 }
 
 /** What the browser computes for the page: font, token, contrast of the text that matters. */
@@ -1042,7 +1041,7 @@ settings:
 
 let browser: Browser | undefined;
 try {
-  const code = await setupCode();
+  await readyForSetup();
   browser = await chromium.launch(
     process.env.CUSTOSHOME_LOOK_CHROMIUM
       ? { executablePath: process.env.CUSTOSHOME_LOOK_CHROMIUM }
@@ -1062,20 +1061,50 @@ try {
     await check(p, "setup");
   }
 
-  // Setup done in the light browser, sent with Enter: on to the page that sets the password.
-  await light.fill("input[name=code]", code.toLowerCase());
-  await light.fill("input[name=email]", EMAIL);
-  await light.fill("input[name=url]", BASE);
-  await Promise.all([light.waitForURL(/\/password\//u), light.press("input[name=email]", "Enter")]);
-  const passwordLink = light.url();
-  await check(light, "password");
-  await dark.goto(passwordLink);
-  await check(dark, "password");
+  // Setup done in the light browser, step by step with Enter; at the end the person is signed in.
+  const next = () => light.click(".ba-setup button[type=submit]");
+  await next();
+  await light.fill("input[autocomplete=name]", "Admin");
+  await light.fill("input[type=email]", EMAIL);
+  const secrets = light.locator("input[autocomplete=new-password]");
+  for (const field of await secrets.all()) await field.fill(PASSWORD);
+  await check(light, "setup-account");
+  await secrets.last().press("Enter");
+  await light.waitForSelector("input[name=address]");
+  if ((await light.inputValue("input[name=address]")) !== BASE)
+    problems.push("setup: the address in use is not filled in");
+  await check(light, "setup-address");
+  await light.press("input[name=address]", "Enter");
+  await light.waitForFunction(() => !document.querySelector("input[name=address]"));
+  await check(light, "setup-summary");
+  await next();
+  await light.waitForFunction(() => !document.querySelector(".ba-setup__part, .ba-setup__run"), {
+    timeout: 20_000,
+  });
+  await check(light, "setup-done");
+  await next();
+  await light.waitForURL(`${BASE}/workbench`, { timeout: 15_000 });
+  // Too late in the other browser: somebody was first.
+  await dark.reload();
+  if (new URL(dark.url()).pathname !== "/signin")
+    problems.push(`setup: still open after the setup, at ${dark.url()}`);
 
-  await light.fill("input[name=password]", PASSWORD);
-  await light.fill("input[name=repeat]", PASSWORD);
-  await light.press("input[name=repeat]", "Enter");
-  await light.waitForLoadState("networkidle");
+  // The page behind a password link, which an admin makes for somebody.
+  const passwordLink = await light.evaluate(async () => {
+    const { id } = (await (await fetch("/api/me")).json()) as { id: string };
+    const made = await fetch(`/api/accounts/${id}/link`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ show: true }),
+    });
+    return ((await made.json()) as { link?: { link?: string } }).link?.link ?? "";
+  });
+  if (!passwordLink) problems.push("password: an admin gets no password link");
+  await light.context().clearCookies();
+  for (const p of passwordLink ? pages : []) {
+    await p.goto(passwordLink);
+    await check(p, "password");
+  }
 
   for (const p of pages) {
     await p.goto(`${BASE}/signin`);

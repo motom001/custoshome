@@ -1,5 +1,4 @@
-import { readFileSync, statSync } from "node:fs";
-import { extname, join, normalize, resolve } from "node:path";
+import { resolve } from "node:path";
 import type { Catalogues, PackageManager, PackageRunner, Store } from "@basis-app/packages";
 import {
   type AccountRoutesOptions,
@@ -63,6 +62,7 @@ import {
 import type { Safekeeping } from "./backup.ts";
 import { type ConnectionCalls, withConnectionCalls } from "./connection-calls.ts";
 import type { Discovery } from "./discovery.ts";
+import { siteFiles } from "./site.ts";
 import { UploadRefused } from "./uploads.ts";
 import type { FileStorages } from "./file-storage.ts";
 import type { Upstreams } from "./upstream.ts";
@@ -385,6 +385,7 @@ export function workbenchRoutes(options: {
             id: account.id,
             name: account.name,
             email: account.email,
+            locale: account.locale,
             admin: options.maintenance.maintenance.isAdmin(account),
             manages: await manages(actor),
           })
@@ -490,7 +491,7 @@ export function workbenchRoutes(options: {
     );
   };
 
-  const site = options.site ? resolve(options.site) : null;
+  const site = options.site ? siteFiles(options.site) : null;
   const page: Handler = async (request, info) => {
     if (!site || (request.method !== "GET" && request.method !== "HEAD")) return null;
     const path = decodeURIComponent(new URL(request.url).pathname);
@@ -498,45 +499,25 @@ export function workbenchRoutes(options: {
     const account = options.account !== undefined && isAccountPage(path);
     const alone = account || inside(APPROVALS_BASE) || inside(MY_CALLS_BASE);
     if (!inside(WORKBENCH_BASE) && !alone) return null;
-    // The built files under /workbench/assets/ hold no data; every page needs a session.
+    // The built files hold no data; every page needs a session.
+    const asset = site.asset(path);
+    if (asset) return asset;
     const rest = alone ? "" : path.slice(WORKBENCH_BASE.length);
-    const asset = rest.startsWith("/assets/");
-    if (!asset) {
-      const session = await sessionOf(sessions, request, info);
-      if (!session) return signInRedirect(request);
-      // A notification or a link may still lead to the approvals in the Workbench.
-      const approval = /^\/approvals(?:\/[^/]+)?$/u.exec(rest)?.[0];
-      // Who manages nothing has no Workbench: after the sign-in they land in the work area.
-      const elsewhere =
-        approval ?? (alone || (await manages(session.actor)) ? null : APPROVALS_BASE);
-      if (elsewhere)
-        return new Response(null, {
-          status: 303,
-          headers: {
-            location: elsewhere.split("/").map(encodeURIComponent).join("/"),
-            "cache-control": "no-store",
-          },
-        });
-    }
-    const file = normalize(join(site, rest));
-    const found =
-      asset && file.startsWith(`${site}/`) && statSync(file, { throwIfNoEntry: false })?.isFile();
-    if (asset && !found) return new Response("Not found", { status: 404 });
-    const target = found ? file : join(site, "index.html");
-    // The page carries the version it belongs to, so an open one notices that a newer CustosHome runs.
-    const body = found
-      ? readFileSync(target)
-      : readFileSync(target, "utf8").replace(
-          "<head>",
-          () => `<head><meta name="custoshome-version" content="${encodeURIComponent(VERSION)}">`,
-        );
-    return new Response(body, {
-      headers: {
-        "content-type": TYPES[extname(target)] ?? "application/octet-stream",
-        "cache-control": found ? "public, max-age=31536000, immutable" : "no-cache",
-        "x-content-type-options": "nosniff",
-      },
-    });
+    const session = await sessionOf(sessions, request, info);
+    if (!session) return signInRedirect(request);
+    // A notification or a link may still lead to the approvals in the Workbench.
+    const approval = /^\/approvals(?:\/[^/]+)?$/u.exec(rest)?.[0];
+    // Who manages nothing has no Workbench: after the sign-in they land in the work area.
+    const elsewhere = approval ?? (alone || (await manages(session.actor)) ? null : APPROVALS_BASE);
+    if (elsewhere)
+      return new Response(null, {
+        status: 303,
+        headers: {
+          location: elsewhere.split("/").map(encodeURIComponent).join("/"),
+          "cache-control": "no-store",
+        },
+      });
+    return site.page();
   };
 
   return async (request, info) =>
@@ -628,16 +609,6 @@ function safekeepingRoutes(
     },
   };
 }
-
-const TYPES: Record<string, string> = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".json": "application/json; charset=utf-8",
-  ".svg": "image/svg+xml",
-  ".png": "image/png",
-  ".woff2": "font/woff2",
-};
 
 /** The settings of the call log for the Workbench (basis-app #338): admins only; keeping more needs a fresh sign-in. */
 function requestLogPort(

@@ -59,6 +59,7 @@ import { createMaintenance } from "./maintenance.ts";
 import { toolsForRest, withPlans } from "./rest-plans.ts";
 import { PlanApprovals, PlanConfirmations, Plans, planTools } from "./plans.ts";
 import { withInstructions } from "./together.ts";
+import { setupClosed } from "./setup.ts";
 import { TextEdits } from "./text-edits.ts";
 import { UploadRequestLog, Uploads, uploadTool } from "./uploads.ts";
 import { NAME, VERSION } from "./version.ts";
@@ -473,6 +474,7 @@ export function createGateway(options: {
   const routes = chain(
     ...(safekeeping ? [safekeeping.gate] : []),
     maintenance.gate,
+    setupClosed,
     uploads.handler,
     webApp,
     oauthRoutes(oauth),

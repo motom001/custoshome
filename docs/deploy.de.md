@@ -14,13 +14,9 @@ CustosHome läuft als ein Container. Es bekommt den Docker-Socket gemountet und 
    docker compose up -d
    ```
 
-4. Beim ersten Start zeigt das Protokoll einen Einrichtungscode; er steht auch in der Datei `SETUP_CODE` im Datenordner:
+4. Öffne CustosHome gleich im Browser und richte es ein: über deinen Reverse Proxy (`https://custoshome.example.org`) oder auf dem Server selbst. Der Assistent fragt nach der Sprache, deinem eigenen Konto mit Passwort und der öffentlichen Adresse (eingetragen ist die, unter der du ihn geöffnet hast) und meldet dich am Ende an. Wer ein frisches CustosHome zuerst öffnet, richtet es ein und wird sein Admin; danach ist der Assistent für immer geschlossen.
 
-   ```sh
-   docker compose logs custoshome
-   ```
-
-   Öffne CustosHome unter seiner üblichen Adresse, über deinen Reverse Proxy (`https://custoshome.example.org`) oder auf dem Server selbst. Die Seite fragt nach dem Einrichtungscode, der E-Mail-Adresse des Admins und der öffentlichen Adresse (vorausgefüllt mit der Adresse, unter der du sie geöffnet hast) und führt dann zur Seite, auf der du das Passwort setzt. Der Code bleibt über Neustarts gleich, bis die Einrichtung erledigt ist.
+   ![Der Einrichtungsassistent](screenshots/setup-de.png)
 
 5. Füge in claude.ai einen eigenen Connector mit der Adresse `https://custoshome.example.org/mcp` hinzu und melde dich an. Eine neue Verbindung darf nur lesen.
 
@@ -180,8 +176,7 @@ Keine ist Pflicht. Jede überschreibt nur; alle beginnen mit `CUSTOSHOME_`. Die 
 
 | Variable                        | Standard                                                          | Was                                                                                                                   |
 | ------------------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `CUSTOSHOME_PUBLIC_URL`         | die Adresse von der Einrichtungsseite                             | die https-Adresse, unter der claude.ai CustosHome erreicht                                                            |
-| `CUSTOSHOME_ADMIN_EMAIL`        | wird auf der Einrichtungsseite gefragt                            | der erste Admin; mit ihr und einer öffentlichen Adresse entfällt die Einrichtungsseite                                |
+| `CUSTOSHOME_PUBLIC_URL`         | die Adresse aus dem Einrichtungsassistenten                       | die https-Adresse, unter der claude.ai CustosHome erreicht                                                            |
 | `CUSTOSHOME_DOCKER_SOCKET`      | `/var/run/docker.sock`, wenn er gemountet ist                     | ein anderer Pfad, oder `off` für kein Docker                                                                          |
 | `CUSTOSHOME_DOCKER_BRIDGE_PORT` | `2375`                                                            | Port der Leseliste im Container                                                                                       |
 | `CUSTOSHOME_TRUST_PROXY`        | `auto`                                                            | welche Proxys die Client-Adresse setzen dürfen (siehe basis-app)                                                      |
@@ -191,7 +186,7 @@ Keine ist Pflicht. Jede überschreibt nur; alle beginnen mit `CUSTOSHOME_`. Die 
 | `CUSTOSHOME_BACKUP_DIR`         | `/backups`, wenn es gemountet ist, sonst `backups` im Datenordner | ein anderer Ordner für die Sicherungen                                                                                |
 | `CUSTOSHOME_LOG_LEVEL`          | `info`                                                            | wie viel das Protokoll erzählt, bis du es unter **Protokollierung** wählst: `error`, `warn`, `info`, `debug`, `trace` |
 
-Die öffentliche Adresse wird nicht bei jeder Anfrage aus dem Host-Header gelesen: Sie steht in den Anmelde-Antworten für claude.ai (OAuth), und ein gefälschter Header darf sie nicht ändern. Sie wird einmal auf der Einrichtungsseite bestätigt und gespeichert.
+Die öffentliche Adresse wird nicht bei jeder Anfrage aus dem Host-Header gelesen: Sie steht in den Anmelde-Antworten für claude.ai (OAuth), und ein gefälschter Header darf sie nicht ändern. Sie wird einmal im Einrichtungsassistenten bestätigt und gespeichert.
 
 Wer an CustosHome arbeitet: [`compose.dev.yml`](../compose.dev.yml) baut das Image aus dem Quellcode, statt es zu laden: `docker compose -f docker-compose.yml -f compose.dev.yml up -d --build`.
 

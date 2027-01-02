@@ -1,105 +1,133 @@
-import { describe, expect, it } from "vitest";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  Accounts,
+  AuditLog,
+  PasswordSignIn,
+  Sessions,
+  memoryStore,
+  setPasswordTestParameters,
+} from "@basis-app/server";
 import { publicOrigin, setupHandler } from "./setup.ts";
+import { siteFiles } from "./site.ts";
 
-const CODE = "ABCD-EFGH-JKMN";
-const info = { address: "127.0.0.1", origin: "http://localhost:3000", https: false };
+const BASE = "http://localhost:3000";
+const info = { address: "127.0.0.1", origin: BASE, https: false };
+const SAM = {
+  name: "Sam",
+  email: "sam@example.org",
+  password: "a demo password",
+  locale: "de",
+  publicUrl: "https://custoshome.example.org/",
+};
 
-function make() {
-  const calls: { email: string; publicUrl: string; locale: string }[] = [];
-  let removed = false;
-  const code = {
-    check: (input: unknown) =>
-      removed
-        ? ("done" as const)
-        : !input
-          ? ("missing" as const)
-          : input === CODE
-            ? ("ok" as const)
-            : ("wrong" as const),
-    remove: async () => {
-      removed = true;
-    },
-  };
-  const handler = setupHandler({
-    code,
-    dataDir: "/data",
-    finish: async (input) => {
-      calls.push(input);
-      return `${input.publicUrl}/password/once`;
-    },
+describe("the first start", () => {
+  let site: string;
+  beforeAll(() => {
+    setPasswordTestParameters({ m: 64, t: 1, p: 1 });
+    site = mkdtempSync(join(tmpdir(), "custoshome-setup-"));
+    mkdirSync(join(site, "assets"));
+    writeFileSync(join(site, "index.html"), "<!doctype html><head><title>CustosHome</title>");
+    writeFileSync(join(site, "assets", "app.js"), "console.log('made up');");
   });
-  const post = (body: string, path = "/setup") =>
-    handler(
-      new Request(`http://localhost:3000${path}`, {
-        method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded" },
-        body,
-      }),
-      info,
-    );
-  return { handler, calls, post, removed: () => removed };
-}
+  afterAll(() => {
+    setPasswordTestParameters(null);
+    rmSync(site, { recursive: true, force: true });
+  });
 
-const good = `code=${CODE}&email=admin%40example.org&url=https%3A%2F%2Fcustoshome.example.org%2F`;
+  function make(publicUrl?: string) {
+    const store = memoryStore();
+    const log = new AuditLog(store, Date.now);
+    const did: string[] = [];
+    const handler = setupHandler({
+      store,
+      accounts: new Accounts(store, log, Date.now),
+      passwords: new PasswordSignIn(store, log, Date.now),
+      sessions: new Sessions(store, log, Date.now),
+      site: siteFiles(site),
+      publicUrl,
+      save: async (url) => void did.push(`save ${url}`),
+      start: async (url) => void did.push(`start ${url}`),
+    });
+    const get = (path: string) =>
+      handler(new Request(BASE + path, { headers: { accept: "text/html" } }), info);
+    const post = (body: object, headers: Record<string, string> = { origin: BASE }) =>
+      handler(
+        new Request(`${BASE}/api/setup`, {
+          method: "POST",
+          headers: { "content-type": "application/json", ...headers },
+          body: JSON.stringify(body),
+        }),
+        info,
+      );
+    return { store, did, get, post };
+  }
 
-describe("setup page of the first start (#37, #50)", () => {
-  it("shows the form at every address, prefilled with the address in use, and asks for the code", async () => {
-    const { handler } = make();
-    for (const path of ["/", "/workbench", "/setup"]) {
-      const page = await handler(new Request(`http://localhost:3000${path}`), info);
-      expect(page!.status).toBe(200);
-      const body = await page!.text();
-      expect(body).toContain('value="http://localhost:3000"');
-      expect(body).toContain('name="code"');
-      expect(body).toContain("SETUP_CODE");
+  it("leads every page to the assistant and serves its files", async () => {
+    const { get } = make();
+    for (const path of ["/", "/workbench", "/signin"]) {
+      const answer = (await get(path))!;
+      expect(answer.status, path).toBe(303);
+      expect(answer.headers.get("location"), path).toBe("/setup");
     }
-    const german = await handler(
-      new Request("http://localhost:3000/", { headers: { "accept-language": "de-DE,de;q=0.9" } }),
-      info,
+    const page = (await get("/setup"))!;
+    expect(page.status).toBe(200);
+    expect(await page.text()).toContain("<title>CustosHome");
+    expect(page.headers.get("x-frame-options")).toBe("DENY");
+    expect((await get("/workbench/assets/app.js"))!.headers.get("content-type")).toContain(
+      "javascript",
     );
-    expect(await german!.text()).toContain("Einrichtungscode");
+    expect((await get("/workbench/assets/../index.html"))!.status).toBe(303);
+    expect((await get("/workbench/assets/none.js"))!.status).toBe(404);
   });
 
-  it("starts with the right code and valid values, then the code is gone", async () => {
-    const { calls, post, removed } = make();
-    const r = await post(good);
-    expect(r!.status).toBe(303);
-    expect(r!.headers.get("location")).toBe("https://custoshome.example.org/password/once");
-    expect(calls).toEqual([
-      { email: "admin@example.org", publicUrl: "https://custoshome.example.org", locale: "en" },
+  it("makes the admin, signs them in and starts at the address they confirmed", async () => {
+    const { store, did, post } = make();
+    const answer = (await post(SAM))!;
+    expect(answer.status).toBe(201);
+    expect(answer.headers.get("set-cookie")).toBeTruthy();
+    expect(did).toEqual([
+      "save https://custoshome.example.org",
+      "start https://custoshome.example.org",
     ]);
-    expect(removed()).toBe(true);
-    expect((await post(good))!.status).toBe(410);
+    expect(await store.accounts.list()).toMatchObject([
+      { email: "sam@example.org", role: "admin", locale: "de" },
+    ]);
   });
 
-  it("refuses a missing or wrong code, wrong values and another address", async () => {
-    const { calls, post } = make();
-    expect((await post(good.replace(CODE, "")))!.status).toBe(403);
-    expect((await post(good.replace(CODE, "AAAA-AAAA-AAAA")))!.status).toBe(403);
-    expect((await post(good.replace("admin%40example.org", "nobody")))!.status).toBe(422);
-    expect((await post(`${good}mcp`))!.status).toBe(422);
-    expect((await post(good, "/elsewhere"))!.status).toBe(503);
-    expect(calls).toEqual([]);
+  it("lets only the first one in, also when two send at the same time", async () => {
+    const { store, did, post } = make();
+    const other = { ...SAM, email: "kim@example.org", publicUrl: "https://other.example.org" };
+    const answers = await Promise.all([post(SAM), post(other)]);
+    expect(answers.map((a) => a!.status)).toEqual([201, 409]);
+    expect((await store.accounts.list()).map((a) => a.email)).toEqual(["sam@example.org"]);
+    expect(did.join()).not.toContain("other.example.org");
   });
 
-  it("keeps what was typed when it refuses", async () => {
-    const { post } = make();
-    const body = await (await post(good.replace(CODE, "AAAA-AAAA-AAAA")))!.text();
-    expect(body).toContain('value="AAAA-AAAA-AAAA"');
-    expect(body).toContain('value="admin@example.org"');
+  it("makes nothing when an answer does not fit or comes from another site", async () => {
+    const { store, did, post } = make();
+    const wrong = async (body: object, headers?: Record<string, string>) => {
+      const answer = (await post(body, headers))!;
+      return [answer.status, ((await answer.json()) as { error: string }).error];
+    };
+    expect(await wrong({ ...SAM, publicUrl: `${BASE}/mcp` })).toEqual([422, "address"]);
+    expect(await wrong({ ...SAM, publicUrl: undefined })).toEqual([422, "address"]);
+    expect(await wrong({ ...SAM, password: "short" })).toEqual([422, "too-short"]);
+    expect(await wrong(SAM, { origin: "https://elsewhere.example.org" })).toEqual([403, "foreign"]);
+    expect(await store.accounts.list()).toEqual([]);
+    expect(did.filter((d) => d.startsWith("start"))).toEqual([]);
   });
 
-  it("looks like the server's own pages and serves their styles itself", async () => {
-    const { handler } = make();
-    const page = await handler(new Request("http://localhost:3000/"), info);
-    const body = await page!.text();
-    expect(body).toContain('class="bas-page"');
-    for (const sheet of ["/_basis/ui/tokens.css", "/_basis/ui/parts.css", "/_basis/pages.css"]) {
-      expect(body).toContain(`href="${sheet}"`);
-      const css = await handler(new Request(`http://localhost:3000${sheet}`), info);
-      expect(css!.status).toBe(200);
-      expect(css!.headers.get("content-type")).toContain("text/css");
-    }
+  it("does not ask for an address that is set already", async () => {
+    const { did, get, post } = make("https://custoshome.example.org");
+    expect(await (await get("/api/setup"))!.json()).toMatchObject({
+      open: true,
+      askAddress: false,
+    });
+    expect((await post({ ...SAM, publicUrl: "https://other.example.org" }))!.status).toBe(201);
+    expect(did).toEqual(["start https://custoshome.example.org"]);
   });
 
   it("keeps only the origin of an http(s) address", () => {
