@@ -16,7 +16,7 @@
     "look": "node e2e/look.ts"
   },
   "dependencies": {
-    "@basis-app/packages": "0.16.2-next.202701012333",
+    "@basis-app/packages": "0.16.2-next.202701020227",
     "@basis-app/server": "2.0.2-next.202701012333",
     "@basis-app/ui": "0.12.2-next.202701012333",
     "@basis-app/workbench": "0.13.2-next.202701012333",
