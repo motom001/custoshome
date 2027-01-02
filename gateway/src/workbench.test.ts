@@ -63,6 +63,16 @@ describe("the Workbench of CustosHome", () => {
     expect((await fetch(`${base}/api/rights`)).status).toBe(401);
   });
 
+  it("opens its pages only in a window of their own", async () => {
+    const cookie = await signIn("sam@example.org", "demo-password-admin");
+    for (const path of ["/workbench", "/approvals", "/approvals/a", "/account", "/signin"]) {
+      const page = await fetch(`${base}${path}`, { headers: { cookie } });
+      expect(page.headers.get("content-type"), path).toContain("text/html");
+      expect(page.headers.get("content-security-policy"), path).toContain("frame-ancestors 'none'");
+      expect(page.headers.get("x-frame-options"), path).toBe("DENY");
+    }
+  });
+
   it("finds a call by a word of its kept answer, beyond the newest ones, but never a masked value", async () => {
     const cookie = await signIn("sam@example.org", "demo-password-admin");
     const account = (
