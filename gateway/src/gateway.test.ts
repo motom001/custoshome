@@ -5,7 +5,10 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import {
+  type Actor,
+  ApiKeys,
   CLAUDE_CALLBACK,
+  type Right,
   memoryStore,
   nodeListener,
   setPasswordTestParameters,
@@ -15,8 +18,30 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { AccessLocks } from "./access-locks.ts";
 import { type Gateway, createGateway } from "./app.ts";
 import { type Fake, fakeWebdav } from "./storage/fake-servers.test-support.ts";
+
+/** A new API key of CustosHome, with rows that ask: `{ docker: "CU" }`. */
+async function keyWith(
+  gateway: Gateway,
+  admin: Actor,
+  name: string,
+  asks: Record<string, string> = {},
+  people: { accountId?: string; approvers?: string[] } = {},
+) {
+  // As at every start, once the packages are loaded.
+  await gateway.moveRights();
+  const made = await gateway.apiKeys.create(admin, { name, ...people });
+  for (const [row, rights] of Object.entries(asks))
+    await gateway.rights.setGrant(admin, {
+      column: { kind: "key", id: made.key.id },
+      row,
+      rights: [...rights] as Right[],
+      grant: "ask",
+    });
+  return made;
+}
 
 /** Claude connects once, as claude.ai does it, against a real HTTP server. Made-up data only. */
 describe("connecting Claude to CustosHome", () => {
@@ -332,10 +357,7 @@ describe("connecting Claude to CustosHome", () => {
       run: async () => "Done.",
     });
     const session = { account: sam, via: "session", viaId: "s", fresh: true } as const;
-    const { key, token } = await gateway.apiKeys.create(session, {
-      name: "Watcher",
-      level: "write",
-    });
+    const { key, token } = await keyWith(gateway, session, "Watcher");
     const allow = (row: string) =>
       gateway.rights.setGrant(session, {
         column: { kind: "key", id: key.id },
@@ -398,15 +420,9 @@ describe("connecting Claude to CustosHome", () => {
         },
       });
     const session = { account: sam, via: "session", viaId: "s", fresh: true } as const;
-    const { key, token } = await gateway.apiKeys.create(session, {
-      name: "Watcher",
-      level: "write",
-    });
-    await gateway.rights.setGrant(session, {
-      column: { kind: "key", id: key.id },
-      row: "custoshome.gateway.report",
-      rights: ["R"],
-      grant: "ask",
+    const { token } = await keyWith(gateway, session, "Watcher", {
+      "custoshome.gateway.restart": "CUDX",
+      "custoshome.gateway.report": "R",
     });
     const browser = (path: string, body?: unknown) =>
       fetch(`${base}${path}`, {
@@ -464,6 +480,110 @@ describe("connecting Claude to CustosHome", () => {
     expect(ran).toHaveLength(3);
   });
 
+  it("asks all the people who answer for an API key, and the first answer counts", async () => {
+    // Signs Sam in at the browser.
+    await (await connect()).close();
+    const sams = cookie;
+    const system = { account: null, via: "system", viaId: null } as const;
+    const person = async (name: string) => {
+      const email = `${name.toLowerCase()}@example.org`;
+      const account = await gateway.accounts.create(system, { email, name: `${name} Demo` });
+      await gateway.password.setPassword(system, account.id, `demo-password-${name}`);
+      return { id: account.id, browser: await signIn(email, `demo-password-${name}`) };
+    };
+    const [lea, kim] = [await person("Lea"), await person("Kim")];
+    const ran: string[] = [];
+    gateway.tools.add({
+      name: "demo.dns.change",
+      title: { en: "Change an address", de: "Adresse ändern" },
+      description: "Made-up tool for this test.",
+      kind: "write",
+      rights: ["U"],
+      inputSchema: { type: "object", properties: { value: { type: "string" } } },
+      preview: async () => "Would change.",
+      run: async ({ value }) => {
+        ran.push(String(value));
+        return "Done.";
+      },
+    });
+    const session = { account: sam, via: "session", viaId: "s", fresh: true } as const;
+    const { token } = await keyWith(
+      gateway,
+      session,
+      "DynDNS",
+      { demo: "U" },
+      { accountId: lea.id, approvers: [lea.id, sam.id] },
+    );
+    const api = (path: string, body: unknown, plan?: string) =>
+      fetch(`${base}/rest/v1/${path}`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${token}`,
+          "content-type": "application/json",
+          ...(plan ? { Plan: plan } : {}),
+        },
+        body: JSON.stringify(body),
+      });
+    const browser = async (who: string, path: string, body?: unknown, method = "POST") => {
+      const res = await fetch(`${base}/api/${path}`, {
+        ...(body === undefined ? {} : { method, body: JSON.stringify(body) }),
+        headers: { cookie: who, origin: base, "content-type": "application/json" },
+      });
+      const text = await res.text();
+      return { status: res.status, ...(text ? (JSON.parse(text) as Record<string, any>) : {}) } as {
+        status: number;
+      } & Record<string, any>;
+    };
+    const waiting = async (who: string) => (await browser(who, "approvals")).waiting as any[];
+
+    const first = api("demo/dns/change", { value: "192.0.2.1" });
+    await expect.poll(() => waiting(lea.browser)).toHaveLength(1);
+    const [asked] = await waiting(sams);
+    expect(asked).toMatchObject({ app: "API key DynDNS", hint: { why: "no-chat" } });
+    expect(await waiting(kim.browser)).toEqual([]);
+    const allow = { allow: true };
+    expect((await browser(kim.browser, `approvals/${asked.id}`, allow)).status).toBe(404);
+    expect((await browser(lea.browser, `approvals/${asked.id}`, allow)).status).toBe(204);
+    expect((await browser(sams, `approvals/${asked.id}`, { allow: false })).status).toBe(404);
+    expect((await first).status).toBe(200);
+    const done = async (who: string) => (await browser(who, "approvals/done")).done as any[];
+    expect((await done(sams))[0]).toMatchObject({ outcome: "allowed", by: "Lea Demo" });
+    expect((await done(lea.browser))[0].by).toBeUndefined();
+    expect(JSON.stringify(await done(sams))).not.toContain(lea.id);
+    expect(await done(kim.browser)).toEqual([]);
+
+    // A plan of the key goes to the same people: one sees every step and allows it, the other ends it.
+    const steps = [{ tool: "demo.dns.change", input: { value: "192.0.2.2" } }];
+    const proposed = api("custoshome/plan/propose", { purpose: "New address", steps });
+    await expect.poll(() => waiting(sams)).toHaveLength(1);
+    const [plan] = await waiting(lea.browser);
+    expect(plan.steps).toHaveLength(1);
+    expect((await browser(sams, `approvals/${plan.id}`, allow)).status).toBe(204);
+    const { data } = (await (await proposed).json()) as { data: { plan: string } };
+    const again = { value: "192.0.2.2" };
+    expect((await api("demo/dns/change", again, data.plan)).status).toBe(200);
+    expect(ran).toEqual(["192.0.2.1", "192.0.2.2"]);
+    const [running] = (await browser(lea.browser, "approvals")).releases as any[];
+    expect(running).toMatchObject({ id: data.plan, runs: { count: 1 } });
+    expect((await done(lea.browser))[0]).toMatchObject({ by: "Sam Demo", open: true });
+    const end = await browser(lea.browser, `approvals/releases/${data.plan}`, {}, "DELETE");
+    expect(end.status).toBe(204);
+    expect((await api("demo/dns/change", again, data.plan)).status).not.toBe(200);
+
+    // Either of them stops the key, and the other lets it go on.
+    expect((await browser(lea.browser, `approvals/${asked.id}/lock`, {})).status).toBe(204);
+    expect(await (await api("demo/dns/change", again)).text()).toContain("locked your access");
+    const [lock] = (await browser(sams, "approvals")).locks as any[];
+    expect((await browser(kim.browser, `approvals/locks/${lock.id}`, {}, "DELETE")).status).toBe(
+      404,
+    );
+    expect((await browser(sams, `approvals/locks/${lock.id}`, {}, "DELETE")).status).toBe(204);
+
+    // "My calls" shows them to the people of the key, and to nobody else.
+    expect((await browser(lea.browser, "my/calls")).calls.length).toBeGreaterThan(1);
+    expect((await browser(kim.browser, "my/calls")).calls).toEqual([]);
+  });
+
   it("ends the questions for an API key and one tool for good, when an admin says so", async () => {
     // Signs Sam in at the browser.
     await (await connect()).close();
@@ -487,7 +607,7 @@ describe("connecting Claude to CustosHome", () => {
       });
     const session = { account: sam, via: "session", viaId: "s", fresh: true } as const;
     const keyFor = async (name: string) =>
-      (await gateway.apiKeys.create(session, { name, level: "write" })).token;
+      (await keyWith(gateway, session, name, { demo: "CUDX" })).token;
     const [dyndns, other] = [await keyFor("DynDNS"), await keyFor("Other")];
     const browser = (path: string, body?: unknown) =>
       fetch(`${base}${path}`, {
@@ -588,14 +708,13 @@ describe("connecting Claude to CustosHome", () => {
       });
     const session = { account: sam, via: "session", viaId: "s", fresh: true } as const;
     const program = async (name: string) => {
-      const { key, token } = await gateway.apiKeys.create(session, { name, level: "write" });
-      for (const right of ["C", "U", "D"] as const)
-        await gateway.rights.setGrant(session, {
-          column: { kind: "key", id: key.id },
-          row: "docker",
-          rights: [right],
-          grant: "ask",
-        });
+      const { key, token } = await keyWith(gateway, session, name, { docker: "CUD" });
+      await gateway.rights.setGrant(session, {
+        column: { kind: "key", id: key.id },
+        row: "docker",
+        rights: ["R"],
+        grant: "yes",
+      });
       const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
       return async (path: string, body?: unknown, plan?: string) => {
         const res = await fetch(`${base}/rest/v1/${path}`, {
@@ -1307,9 +1426,12 @@ settings:
         "services:\n  web:\n    image: ghcr.io/demo/web:1.4.0\n    environment:\n      DB_PASSWORD: made-up-pass\n";
       writeFileSync(at, old);
       await gateway.requests.save(session(), { answer: true, input: true, reads: true });
-      const { key, token } = await gateway.apiKeys.create(session(), {
-        name: "Watcher",
-        level: "write",
+      const { key, token } = await keyWith(gateway, session(), "Watcher");
+      await gateway.rights.setGrant(session(), {
+        column: { kind: "key", id: key.id },
+        row: "storage",
+        rights: ["R"],
+        grant: "yes",
       });
       const auth = { authorization: `Bearer ${token}`, "content-type": "application/json" };
       const url = `${base}/rest/v1/storage/@cellar/files`;
@@ -2090,11 +2212,10 @@ describe("the REST API of CustosHome", () => {
     const lea = await gateway.accounts.create(system, {
       email: "lea@example.org",
       name: "Lea Demo",
+      role: "admin",
     });
-    const { token } = await gateway.apiKeys.create(
-      { account: lea, via: "session", viaId: "s1", fresh: true },
-      { name: "Wall display", level: "read" },
-    );
+    const actor = { account: lea, via: "session", viaId: "s1", fresh: true } as const;
+    const { key, token } = await keyWith(gateway, actor, "Wall display");
     expect((await fetch(`${base}/rest/v1/openapi.json`)).status).toBe(401);
     const auth = { authorization: `Bearer ${token}` };
     const doc = (await (await fetch(`${base}/rest/v1/openapi.json`, { headers: auth })).json()) as {
@@ -2102,7 +2223,23 @@ describe("the REST API of CustosHome", () => {
       paths: Record<string, unknown>;
     };
     expect(doc.openapi).toBe("3.1.0");
+    // A new key may do nothing yet; these reach nothing by themselves.
     expect(Object.keys(doc.paths)).toEqual([
+      "/custoshome/plan/propose",
+      "/custoshome/plan/status",
+      "/custoshome/plan/done",
+      "/custoshome/upload/address",
+    ]);
+    await gateway.rights.setGrant(actor, {
+      column: { kind: "key", id: key.id },
+      row: "custoshome",
+      rights: ["R"],
+      grant: "yes",
+    });
+    const more = (await (
+      await fetch(`${base}/rest/v1/openapi.json`, { headers: auth })
+    ).json()) as typeof doc;
+    expect(Object.keys(more.paths)).toEqual([
       "/custoshome/gateway/status",
       "/custoshome/plan/propose",
       "/custoshome/plan/status",
@@ -2117,6 +2254,85 @@ describe("the REST API of CustosHome", () => {
       headers: { authorization: "Bearer bas_key_nothing" },
     });
     expect(wrong.status).toBe(401);
+  });
+
+  it("keeps the keys people had: same secret, never more rights, and a locked one stays locked", async () => {
+    const store = memoryStore();
+    const open = () => createGateway({ store, key: randomBytes(32), issuer: base });
+    const before = open();
+    const kinds = { list: "R", add: "C", change: "U", remove: "D", start: "X" } as const;
+    const tools = Object.entries(kinds).map(([name, right]) => ({
+      name: `demo.things.${name}`,
+      title: { en: name, de: name },
+      description: "Made-up tool for this test.",
+      kind: right === "R" ? ("read" as const) : ("write" as const),
+      rights: [right],
+      preview: async () => "Would do it.",
+      run: async () => "Done.",
+    }));
+    for (const tool of tools) before.tools.add(tool);
+    const system = { account: null, via: "system", viaId: null } as const;
+    const create = (name: string, role: string) =>
+      before.accounts.create(system, { email: `${name}@example.org`, name, role });
+    const [lea, sam] = [await create("lea", "person"), await create("sam", "admin")];
+    const as = (account: typeof sam): Actor => ({
+      account,
+      via: "session",
+      viaId: "s",
+      fresh: true,
+    });
+    await before.rights.moveToTable({ connections: [], keys: [] });
+    await before.rights.setGrant(as(sam), {
+      column: { kind: "person", id: lea.id },
+      row: "demo.things.remove",
+      rights: ["D"],
+      grant: "no",
+    });
+    const ofPeople = new ApiKeys({ store });
+    const made: Awaited<ReturnType<ApiKeys["create"]>>[] = [];
+    for (const account of [lea, sam])
+      for (const level of ["read", "write"] as const)
+        made.push(await ofPeople.create(as(account), { name: `${account.name} ${level}`, level }));
+    await before.rights.setGrant(as(sam), {
+      column: { kind: "key", id: made[3]!.key.id },
+      row: "demo.things.change",
+      rights: ["U"],
+      grant: "yes",
+    });
+    const locked = made[1]!.key;
+    await new AccessLocks(store, Date.now).lock(lea.id, locked.id, "API key");
+    const decisions = async (keys: ApiKeys, rights: Gateway["rights"]) => {
+      const out: Record<string, string> = {};
+      for (const { token, key } of made) {
+        const headers = { authorization: `Bearer ${token}` };
+        const access = await keys.access(new Request(base, { headers }));
+        if (!access?.ok) throw new Error(`${key.name} does not work`);
+        const { account, through } = access;
+        for (const tool of tools)
+          out[`${key.name} ${tool.name}`] = await rights.authorize({
+            account,
+            through,
+            tool: tool.name,
+          });
+      }
+      return out;
+    };
+    const was = await decisions(ofPeople, before.rights);
+    expect(new Set(Object.values(was))).toEqual(new Set(["allow", "confirm", "deny"]));
+
+    const after = open();
+    for (const tool of tools) after.tools.add(tool);
+    // Every start runs it again.
+    await after.moveRights();
+    await after.moveRights();
+    expect(await decisions(after.apiKeys, after.rights)).toEqual(was);
+    const keys = await store.apiKeys.list();
+    expect(keys).toHaveLength(4);
+    for (const key of keys) expect(key).toMatchObject({ standalone: true });
+    expect(keys.find((k) => k.id === locked.id)?.approvers).toEqual([lea.id]);
+    const locks = new AccessLocks(store, Date.now);
+    expect(await locks.locked(`key:${locked.id}`, locked.id)).toBe(true);
+    expect(await locks.list(lea.id)).toEqual([]);
   });
 
   it("never answers or logs a secret, whatever a tool says", async () => {
@@ -2142,7 +2358,13 @@ describe("the REST API of CustosHome", () => {
     });
     const actor = { account: sam, via: "session", viaId: "s1", fresh: true } as const;
     await gateway.requests.save(actor, { answer: true });
-    const { token } = await gateway.apiKeys.create(actor, { name: "Wall display", level: "read" });
+    const { key, token } = await keyWith(gateway, actor, "Wall display");
+    await gateway.rights.setGrant(actor, {
+      column: { kind: "key", id: key.id },
+      row: "radio",
+      rights: ["R"],
+      grant: "yes",
+    });
     const answer = await fetch(`${base}/rest/v1/radio/state/read`, {
       headers: { authorization: `Bearer ${token}` },
     });

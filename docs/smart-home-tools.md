@@ -24,7 +24,7 @@ The tools are named `<package>.<group>.<tool>`, for example `homey.devices.list`
 | 2 switch | `automations.run`    | run a flow or automation once                                                                     | write |
 | 3 change | `automations.enable` | switch an automation on or off                                                                    | write |
 
-Level 1 comes first, read only. A write is hidden from a new connection; once allowed in the rights matrix, every call shows its preview and waits for confirmation.
+Level 1 comes first, read only. A new connection sees nothing until it is allowed; once a write is allowed in the rights matrix, every call shows its preview and waits for confirmation.
 
 ## One question for every system
 

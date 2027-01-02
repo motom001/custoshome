@@ -25,9 +25,9 @@ CustosHome ist ein MCP-Server vor allen. Der Assistent verbindet sich einmal, pe
 
 - **Eine Verbindung:** Der Assistent verbindet sich nur mit der Adresse von CustosHome (OAuth-Erkennung, Client-Registrierung, Zustimmung).
 - **Ein Paket je System:** Jedes System ist ein Paket, das seine Werkzeuge mitbringt. Installiere nur, was es bei dir gibt.
-- **Erst lesen:** Jedes Paket beginnt nur lesend. Werkzeuge, die etwas ändern, sind gesperrt, bis du sie unter **Berechtigungen** erlaubst. Sie fragen, bevor sie handeln, außer du erlaubst eines ohne Rückfrage.
+- **Nichts von selbst:** Ein neuer KI-Assistent oder API-Schlüssel darf nichts, bis du es unter **Berechtigungen** erlaubst, und ein später installiertes Paket ist für alle zu. Was etwas ändern darf, fragt vorher, außer du erlaubst es ohne Rückfrage.
 - **Jede Nacht gesichert:** verschlüsselt, mit wöchentlicher Probe-Wiederherstellung und auf Wunsch mit einer Kopie außer Haus. Wiederherstellen geht in der Werkbank ([docs/deploy.de.md](docs/deploy.de.md#sicherung)).
-- **Auch eine REST-API:** Dieselben Werkzeuge antworten unter `/rest/v1` für Skripte, mit einem API-Schlüssel aus „Mein Konto“. Ihre OpenAPI-Beschreibung (`/rest/v1/openapi.json`) enthält nur, was der Aufrufer nutzen darf. Was auf Rückfrage steht, wartet unter **Rückfragen** auf dein Ja, bei einem Schlüssel genauso wie bei einem Assistenten; kein Schlüssel kann selbst bestätigen. Der Werkbank-Bereich „Werkzeuge“ listet jedes Werkzeug, ruft es auf und zeigt, was eine andere Person oder ein zugelassener KI-Assistent sieht.
+- **Auch eine REST-API:** Dieselben Werkzeuge antworten unter `/rest/v1` für Skripte, mit einem API-Schlüssel, den ein Admin unter **Werkbank → API-Schlüssel** anlegt. Ein Schlüssel gehört zu CustosHome, nicht zu einer Person: Nur seine eigenen Berechtigungen zählen, eine Person ist verantwortlich, und gefragt werden die, die du auswählst. Ihre OpenAPI-Beschreibung (`/rest/v1/openapi.json`) enthält nur, was der Aufrufer nutzen darf. Was auf Rückfrage steht, wartet unter **Rückfragen** auf dein Ja, bei einem Schlüssel genauso wie bei einem Assistenten; kein Schlüssel kann selbst bestätigen. Der Werkbank-Bereich „Werkzeuge“ listet jedes Werkzeug, ruft es auf und zeigt, was eine andere Person oder ein zugelassener KI-Assistent sieht.
 
 ## Pakete
 
@@ -63,7 +63,7 @@ cd gateway
 npm start
 ```
 
-Öffne die Adresse im Browser und richte CustosHome ein: Der Assistent fragt nach der Sprache, deinem Konto und der öffentlichen Adresse und meldet dich an. Wer es zuerst öffnet, wird der Admin, also mach es gleich nach dem Start. In claude.ai fügst du einen eigenen Connector mit der Adresse `<öffentliche Adresse>/mcp` hinzu. Ein neu zugelassener KI-Assistent darf nur lesen; mehr legst du unter **Berechtigungen** fest. Die Daten bleiben in `.custoshome-data`. Optionale Einstellungen, alle mit `CUSTOSHOME_`: [docs/deploy.de.md](docs/deploy.de.md#einstellungen).
+Öffne die Adresse im Browser und richte CustosHome ein: Der Assistent fragt nach der Sprache, deinem Konto und der öffentlichen Adresse und meldet dich an. Wer es zuerst öffnet, wird der Admin, also mach es gleich nach dem Start. In claude.ai fügst du einen eigenen Connector mit der Adresse `<öffentliche Adresse>/mcp` hinzu. Ein neu zugelassener KI-Assistent darf noch nichts; was er darf, legst du unter **Berechtigungen** fest. Die Daten bleiben in `.custoshome-data`. Optionale Einstellungen, alle mit `CUSTOSHOME_`: [docs/deploy.de.md](docs/deploy.de.md#einstellungen).
 
 Nach der Anmeldung landest du als Admin in der Werkbank: Unter **Pakete** installierst du Pakete, unter **Verbindungen** legst du je Gerät eine Verbindung an, unter **Berechtigungen** steht in einer Tabelle, wer mit welchem Paket anlegen, lesen, ändern, löschen und ausführen darf; jeder Klick gilt sofort und lässt sich zurücknehmen. Jedes davon kannst du auch mit Rückfrage erlauben, Lesen eingeschlossen.
 

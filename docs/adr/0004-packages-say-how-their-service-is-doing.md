@@ -98,7 +98,7 @@ A package never guesses: what it cannot tell is `unknown` or null. An addition i
 
 `service.items.list`, `service.sensors.list` and `service.help.list`, over MCP and the REST API like every tool. The first two ask every connection the caller may read at once, exactly as `home.*` does: each entry carries its `source`, what does not answer stands under `failed`, and the rights of each package's own tool decide. A source has 20 seconds instead of 5, because a FRITZ!Box answers a dozen questions one after the other. The code that asks is shared with `home` (`ask-every.ts`).
 
-An API key has its own column under Rights, so a program needs no account of its own. A new key may read everything its person may, so it is narrowed to the `service` tools there.
+An API key has its own column under Rights, so a program needs no account of its own. A new key may do nothing, so only the `service` tools are allowed there.
 
 ### 4. CustosHome looks nothing up on the internet
 

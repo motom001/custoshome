@@ -41,6 +41,8 @@ export interface PastRequest extends Pick<
   outcome: "allowed" | "denied" | "expired";
   /** When it was answered. */
   at?: number;
+  /** Who answered, when it was somebody else: several people may answer for an API key. */
+  by?: string;
   /** The user agent it was answered with. */
   device?: string;
   how?: How;
@@ -54,7 +56,9 @@ export interface PastRequest extends Pick<
   open?: true;
 }
 
-type Stored = Omit<PastRequest, "outcome" | "runs" | "own" | "open"> & {
+type Stored = Omit<PastRequest, "outcome" | "runs" | "own" | "open" | "by"> & {
+  /** The account that answered. */
+  answeredBy?: string;
   /** The connection of the assistant: never sent to the page. */
   connection: string;
   /** The tool with what it acts on, to find the same action again. */
@@ -129,7 +133,7 @@ export class RequestHistory {
     accountId: string,
     asked: ApprovalRequest,
     shown: Waiting,
-    answer: { allow: boolean; device?: string | undefined; how?: How | undefined },
+    answer: { allow: boolean; by: string; device?: string | undefined; how?: How | undefined },
   ): Promise<void> {
     const at = this.clock();
     const device = short(answer.device, DEVICE_MAX);
@@ -137,6 +141,7 @@ export class RequestHistory {
       ...this.entry(asked, shown),
       outcome: answer.allow ? "allowed" : "denied",
       at,
+      answeredBy: answer.by,
       ...(device ? { device } : {}),
       ...(answer.how ? { how: answer.how } : {}),
     };
@@ -167,7 +172,7 @@ export class RequestHistory {
     );
   }
 
-  async list(accountId: string): Promise<PastRequest[]> {
+  async list(accountId: string): Promise<(PastRequest & { answeredBy?: string })[]> {
     return (await this.over(accountId)).map(
       ({ connection: _connection, action: _action, call: _call, ...rest }) => rest,
     );

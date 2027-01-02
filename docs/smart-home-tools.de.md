@@ -24,7 +24,7 @@ Die Werkzeuge heißen `<paket>.<gruppe>.<werkzeug>`, zum Beispiel `homey.devices
 | 2 schalten | `automations.run`    | einen Flow oder eine Automation einmal ausführen                                                   | schreiben |
 | 3 ändern   | `automations.enable` | eine Automation ein- oder ausschalten                                                              | schreiben |
 
-Stufe 1 kommt zuerst, nur lesend. Ein schreibendes Werkzeug sieht eine neue Verbindung nicht; ist es in der Rechte-Matrix erlaubt, zeigt jeder Aufruf seine Vorschau und wartet auf Bestätigung.
+Stufe 1 kommt zuerst, nur lesend. Eine neue Verbindung sieht nichts, bis es erlaubt ist; ist ein schreibendes Werkzeug in der Rechte-Matrix erlaubt, zeigt jeder Aufruf seine Vorschau und wartet auf Bestätigung.
 
 ## Eine Frage an jedes System
 

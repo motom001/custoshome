@@ -8,6 +8,7 @@
  *   - the Workbench or "My account" has no AppBar of basis-app,
  *   - the page "AI assistants" (#74) shows no address to copy,
  *   - the users area (#85) shows no person or no page for the one chosen,
+ *   - an admin cannot make an API key, or does not see its secret once,
  *   - the area Tools (basis-app ADR 0005) cannot call the gateway status over the REST API,
  *   - a package just installed is missing under "New connection" until the page is reloaded (#132),
  *   - the emergency sheet (#142) does not download, or the first backup does not follow it by itself,
@@ -183,6 +184,9 @@ async function signInAgain(page: Page) {
       problems.push(`sign in again: the page was left ${when}`);
   };
   await page.evaluate(() => Object.assign(window, { stays: true }));
+  // The new API key may do nothing yet.
+  await press(true);
+  await shows("on", "before anything was asked");
   await press(false);
   await shows("off", "before anything was asked");
 
@@ -1176,6 +1180,16 @@ try {
     await p.click(".ba-entry");
     await p.waitForSelector(".ba-users-page", { timeout: 15_000 });
     await check(p, "users", { appBar: true });
+    // An admin makes an API key of CustosHome: its page opens with the secret, and its rights are still empty.
+    await p.goto(`${BASE}/workbench/api-keys/new`);
+    await p.waitForSelector(".ba-keys-form", { timeout: 15_000 });
+    await p.fill(".ba-keys-form input >> nth=0", "Demo dashboard");
+    await p.click(".ba-keys-form button[type=submit]");
+    await p.waitForURL((u) => /api-keys\/(?!new)./u.test(u.pathname), { timeout: 15_000 });
+    await p.waitForSelector("main h2", { timeout: 15_000 });
+    if (!(await p.textContent("main"))?.includes("bas_key_"))
+      problems.push("api-keys: a new key does not show its secret");
+    await check(p, "api-key", { appBar: true });
     // Tools (basis-app ADR 0005): the gateway's own status tool, called for real over the REST API.
     await p.goto(`${BASE}/workbench/tools/custoshome.gateway.status`);
     await p.waitForSelector(".ba-tools-form button[type=submit]", { timeout: 15_000 });

@@ -81,6 +81,8 @@ export interface Past extends Named {
   readonly until: number;
   readonly outcome: Outcome;
   readonly at?: number;
+  /** Who answered, when it was somebody else who answers for the same API key. */
+  readonly by?: string;
   /** The user agent it was answered with. */
   readonly device?: string;
   readonly how?: {
@@ -266,6 +268,7 @@ export const WORDS = {
     outcomes: "Outcome",
     outcome: { allowed: "Allowed", denied: "Denied", expired: "Ran out" },
     nobody: "Nobody answered",
+    by: (name: string) => `by ${name}`,
     forMinutes: (n: number) => `for ${n} min`,
     along: "along with another request",
     withLock: "by locking the access",
@@ -450,6 +453,7 @@ export const WORDS = {
     outcomes: "Ergebnis",
     outcome: { allowed: "Zugelassen", denied: "Abgelehnt", expired: "Abgelaufen" },
     nobody: "Niemand hat geantwortet",
+    by: (name: string) => `von ${name}`,
     forMinutes: (n: number) => `für ${n} Min.`,
     along: "mit einer anderen Anfrage",
     withLock: "mit der Sperre",

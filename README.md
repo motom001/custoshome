@@ -25,10 +25,10 @@ CustosHome is one MCP server in front of all of them. The assistant connects onc
 
 - **One connection:** the assistant connects to CustosHome by its address alone (OAuth discovery, client registration, consent).
 - **One package per system:** each system is a package that brings its tools. Install only what your home has.
-- **Read first:** every package starts read-only. Tools that change something are locked until you allow them under **Rights**. They ask before they act, unless you allow one without asking.
+- **Nothing by itself:** a new AI assistant or API key may do nothing until you allow it under **Rights**, and a package you install later is closed for all of them. What may change something asks before it acts, unless you allow it without asking.
 - **A log:** every call is written down, so you can see what the assistant did and when.
 - **Backed up every night:** encrypted, with a trial restore every week and a copy off site if you wish. Restore in the Workbench ([docs/deploy.md](docs/deploy.md#backup)).
-- **A REST API too:** the same tools answer under `/rest/v1` for scripts, with an API key from "My account". Its OpenAPI description (`/rest/v1/openapi.json`) holds only what the caller may use. What is set to ask waits for your yes under **Approvals**, for a key as for an assistant; no key can confirm by itself. The Workbench area "Tools" lists every tool, calls it, and shows what another person or an approved AI assistant sees.
+- **A REST API too:** the same tools answer under `/rest/v1` for scripts, with an API key an admin makes under **Workbench → API keys**. A key belongs to CustosHome, not to a person: only its own rights count, one person is responsible, and the people you choose are asked. Its OpenAPI description (`/rest/v1/openapi.json`) holds only what the caller may use. What is set to ask waits for your yes under **Approvals**, for a key as for an assistant; no key can confirm by itself. The Workbench area "Tools" lists every tool, calls it, and shows what another person or an approved AI assistant sees.
 
 ## Packages
 
@@ -64,7 +64,7 @@ cd gateway
 npm start
 ```
 
-Open the address in the browser and set CustosHome up: the assistant asks for the language, your account and the public address, and signs you in. Whoever opens it first becomes the admin, so do it right after the start. In claude.ai add a custom connector with the address `<public address>/mcp`. A newly connected assistant may only read; **Rights** decides more. Data stays in `.custoshome-data`. Optional settings, all starting with `CUSTOSHOME_`: [docs/deploy.md](docs/deploy.md#settings).
+Open the address in the browser and set CustosHome up: the assistant asks for the language, your account and the public address, and signs you in. Whoever opens it first becomes the admin, so do it right after the start. In claude.ai add a custom connector with the address `<public address>/mcp`. A newly connected assistant may do nothing yet; you decide that under **Rights**. Data stays in `.custoshome-data`. Optional settings, all starting with `CUSTOSHOME_`: [docs/deploy.md](docs/deploy.md#settings).
 
 After signing in you, as the admin, land in the Workbench: **Packages** installs packages, **Connections** adds one connection per device, **Rights** is one table of who may create, read, update, delete and execute with which package; every click holds at once and can be taken back. Each of these can be allowed after asking you first, reading too.
 

@@ -53,7 +53,7 @@ Die Gruppen sind die Zeilen der Matrix zwischen System und einzelnem Werkzeug.
 
 ### 5. Die Rechte-Matrix
 
-_Seit Dezember 2026 ist das eine Tabelle mit Anlegen, Lesen, Ändern, Löschen und Ausführen je Werkzeug ([basis-app ADR 0006](https://github.com/motom001/basis-app/blob/main/docs/adr/0006-one-table-of-rights.de.md)). Die vier Stufen unten sind Geschichte; Spalten, Zeilen, der Start nur lesend und „nie mehr als ihre Person“ gelten weiter._
+_Seit Dezember 2026 ist das eine Tabelle mit Anlegen, Lesen, Ändern, Löschen und Ausführen je Werkzeug ([basis-app ADR 0006](https://github.com/motom001/basis-app/blob/main/docs/adr/0006-one-table-of-rights.de.md)). Die vier Stufen unten sind Geschichte; Spalten und Zeilen gelten weiter. Ein KI-Assistent bekommt nie mehr als seine Person; ein API-Schlüssel gehört zu CustosHome, und nur seine eigene Spalte zählt._
 
 Die Rechteseite ist eine Matrix (basis-app #197 für das Modell, #198 für die Seite):
 
@@ -61,7 +61,7 @@ Die Rechteseite ist eine Matrix (basis-app #197 für das Modell, #198 für die S
 - **Zeilen:** Systeme → Gruppen → Werkzeuge, als auf- und zuklappbarer Baum mit festen Kopfzeilen.
 - **Zellen:** `keins`, `lesen`, `schreiben nach Bestätigung`, `schreiben`. Eine Stufe am System gilt für alle seine Gruppen und Werkzeuge, eine an der Gruppe für deren Werkzeuge, solange eine tiefere Zeile keine eigene setzt; geerbte Zellen sehen anders aus als gesetzte. Eine ganze Zeile oder Spalte lässt sich auf einmal setzen.
 - **Wirksame Stufe** = die niedrigste aus der Stufe der Person, der Stufe der App und den Scopes, denen die Person zugestimmt hat. Eine App bekommt nie mehr als ihre Person und nie Admin-Rechte.
-- **Neue Apps starten nur lesend:** lesende Werkzeuge `lesen`, schreibende `keins`, bis der Besitzer sie öffnet.
+- **Neue Apps starten mit nichts:** Ein KI-Assistent oder API-Schlüssel darf nichts, bis ein Admin es öffnet, und ein später hinzugefügtes Paket ist für alle zu. Offen sind von Anfang an nur das Einreichen eines Plans und die Adresse für Dateien: Sie erreichen selbst nichts.
 
 Die Matrix ist allgemein und lebt in basis-app; CustosHome füllt sie mit den Werkzeugen seiner Pakete.
 
@@ -71,7 +71,7 @@ Die erste Version jedes Pakets bringt nur lesende Werkzeuge. Schreibende kommen 
 
 Durchgereichte Werkzeuge bekommen ihre Art aus den Angaben des vorgelagerten Servers: `readOnlyHint: true` gilt als lesend, alles andere als schreibend. Für ein schreibendes Werkzeug eines vorgelagerten Servers ist die Vorschau ein eigener Satz von CustosHome („Würde home-assistant.lights.turn_on aufrufen mit …“), weil vorgelagerte Server keine Vorschau kennen.
 
-**Seit #149** fragt CustosHome die Person selbst: Der Aufruf eines KI-Assistenten bekommt kein Token, sondern wartet, bis die Person ihn im Browser zulässt; eine Push-Mitteilung sagt ihr Bescheid (`Approvals` aus `@basis-app/server`). Das Token bleibt für die Werkbank. Seit auch die REST-API ändern darf, wartet ein Aufruf mit einem API-Schlüssel genauso auf die Person: „Mit Rückfrage“ bedeutet über jede Schnittstelle dasselbe.
+**Seit #149** fragt CustosHome die Person selbst: Der Aufruf eines KI-Assistenten bekommt kein Token, sondern wartet, bis die Person ihn im Browser zulässt; eine Push-Mitteilung sagt ihr Bescheid (`Approvals` aus `@basis-app/server`). Das Token bleibt für die Werkbank. Seit auch die REST-API ändern darf, wartet ein Aufruf mit einem API-Schlüssel genauso, und zwar auf die Menschen, die der Schlüssel nennt; die erste Antwort entscheidet: „Mit Rückfrage“ bedeutet über jede Schnittstelle dasselbe.
 
 **Seit #156** kann der Assistent zuerst einen Plan einreichen (`custoshome.plan.propose`): alle Schritte der Reihe nach, mit genauer Eingabe. Die Person lässt ihn einmal zu, auch die Schritte, die löschen, und genau diese Schritte laufen. Jeder andere Aufruf währenddessen, auch ein lesender, wartet auf die Person, und ein Nein beendet den Plan. So fällt auf, wenn ein gelesener Text (ein Brief, ein Log) den Assistenten umlenkt. Ein Text, den er vor dem Plan gelesen hat, kann schon im Plan stecken; deshalb wird jeder Plan, der etwas ändert, gefragt. `gateway/src/plans.ts` sitzt dafür zwischen den MCP-Routen und `Approvals`.
 

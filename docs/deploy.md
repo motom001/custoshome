@@ -18,14 +18,14 @@ CustosHome runs as one container. It gets the Docker socket mounted and passes o
 
    ![The setup assistant](screenshots/setup-de.png)
 
-5. In claude.ai add a custom connector with the address `https://custoshome.example.org/mcp` and sign in. A new connection may only read.
+5. In claude.ai add a custom connector with the address `https://custoshome.example.org/mcp` and sign in. A new connection may do nothing yet; you allow it under **Rights**.
 
 ## Connect Docker
 
 1. Sign in at `https://custoshome.example.org/workbench` and open **Packages**.
 2. Install the package `docker`. Until the catalogue of [custoshome-registry](https://github.com/motom001/custoshome-registry) is signed and published, use **Upload a package file** with an archive built there (`npx basis-registry catalogue` writes `site/archives/docker-<version>.zip`). The preview lists what its code may do; install after confirming.
 3. There is nothing to enter: the package finds the Docker socket of the CustosHome container by itself. Only for Docker on another host enter its address under **Settings**.
-4. Claude now sees the tools of the package (containers, their logs and resources, compose stacks, images, volumes, networks, system), all reading; [removing unused images](#remove-unused-images) is locked until you allow it. Who may use them is set under **Rights**.
+4. Allow Claude to read the package under **Rights**. Then it sees its tools (containers, their logs and resources, compose stacks, images, volumes, networks, system), all reading; [removing unused images](#remove-unused-images) is locked until you allow it.
 
 ## Docker socket
 
@@ -69,7 +69,7 @@ Nobody can name another image or another setting: CustosHome takes them from the
 
 ## My area and the Workbench
 
-**My area** is for everyone with an account: **Approvals** shows what waits for your yes, **My calls** what your AI assistants and API keys did in your name, and what you called yourself. Each person sees only their own there, an admin too. In the **Workbench** CustosHome is set up; only those who manage something see it, and there **Calls** lists the calls of everyone. Without the Workbench you land in My area after signing in.
+**My area** is for everyone with an account: **Approvals** shows what waits for your yes, **My calls** what your AI assistants did in your name, what you called yourself, and what the API keys did that you are responsible or answer for. Each person sees only these there, an admin too. In the **Workbench** CustosHome is set up; only those who manage something see it, and there **Calls** lists the calls of everyone. Without the Workbench you land in My area after signing in.
 
 ![My area with the calls of a person](screenshots/my-area-calls-de.png)
 
@@ -85,7 +85,7 @@ What an AI assistant may change only after asking waits until you say yes yourse
 
 **Who asks.** Below the connection, which CustosHome checked, a request shows what the assistant says about itself: its chat or topic, why it wants this, and the program (user agent) the call came with. The assistant is asked for chat and reason, not forced; without them the request says "not given". Nobody checks these words, and they can be made up: take them as help to place a request, never as proof. A release always covers the whole connection, so all its chats.
 
-**API keys.** "Ask" means the same over every interface: a script or app that calls the REST API (`/rest/v1`) with an API key waits for your yes on the same page, for reading as for changes. It gets no code to confirm with. The call waits up to 40 seconds, then it answers 202 with `status: "waiting"`; the same call sent again goes on waiting, and after your yes it runs. After a no it answers 403. A key that was created to change things starts with asking at most; under **Rights** you set each tool per key, and switch it off again there. A change that is locked until you allow it, such as removing an image or updating a container, stays locked for a key too until you allow it: in the row of that tool, or for its whole group, connection or package. A single call of a key names no chat. After a no you can lock it on the same page like an assistant.
+**API keys.** An admin makes them under **Workbench → API keys**, for a script or a program that works alone. A key belongs to CustosHome, not to a person: only its own column under **Rights** counts, so "without asking" means it. One person is responsible; whoever stands under **Questions go to** gets the notification, and the first answer decides. A key never gets into the Workbench, the accounts or other keys. It can be renewed (the old secret works for 24 more hours), paused and revoked; when its person is locked or deleted, it goes to the admin who does that. "Ask" means the same over every interface: a call of the REST API (`/rest/v1`) with an API key waits for a yes on the same page, for reading as for changes. It gets no code to confirm with. The call waits up to 40 seconds, then it answers 202 with `status: "waiting"`; the same call sent again goes on waiting, and after your yes it runs. After a no it answers 403. A new key may do nothing; under **Rights** you set each tool per key, or copy the rights of another one on its page. A change that is locked until you allow it, such as removing an image or updating a container, stays locked for a key too until you allow it: in the row of that tool, or for its whole group, connection or package. A single call of a key names no chat. After a no you can lock it on the same page like an assistant.
 
 **Plans of a program.** A program with an API key hands in a plan too, for example for the update of a container: pull the image, move the container, and then either bring the old one back or remove it. You say yes once, before anything starts. Unlike the plan of an assistant it allows exactly the calls you see, each with exactly these inputs, also more than once: another container or another version asks you again, and if you deny that, the plan ends. A step can say when it comes, such as "only if the new version does not run"; like the purpose, these are the words of the program, and nobody checks them. Only the key that handed in a plan can use it. Changing a text file stays out of plans and is asked by itself.
 
