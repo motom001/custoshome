@@ -6,7 +6,7 @@
 import { useMemo, useState } from "react";
 import { Facts, Notice, Tag } from "@basis-app/ui";
 import { PageHead, type Texts, useCalls } from "@basis-app/workbench";
-import type { CallInWords } from "../../src/my-calls.ts";
+import type { CallInWords, IN_WORDS as ON_SERVER } from "../../src/my-calls.ts";
 import { Fold } from "./Fold.tsx";
 import { langOf } from "./useApprovals.ts";
 
@@ -14,7 +14,7 @@ type View = ReturnType<typeof useCalls>;
 type Call = NonNullable<View["calls"]>[number];
 
 /** As `IN_WORDS` of the server; its file would bring server code into the page. */
-const IN_WORDS: typeof import("../../src/my-calls.ts").IN_WORDS = "custoshome:words";
+const IN_WORDS: typeof ON_SERVER = "custoshome:words";
 const TONE = {
   ok: "good",
   confirmed: "good",
