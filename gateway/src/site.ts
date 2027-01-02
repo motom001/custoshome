@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { extname, join, normalize, resolve } from "node:path";
 import { WORKBENCH_BASE } from "./areas.ts";
 import { VERSION } from "./version.ts";
@@ -12,6 +12,15 @@ const TYPES: Record<string, string> = {
   ".png": "image/png",
   ".woff2": "font/woff2",
 };
+
+/** The file; null when there is none at this address, or a folder. */
+function read(file: string) {
+  try {
+    return readFileSync(file);
+  } catch {
+    return null;
+  }
+}
 
 /** The built page (`gateway/web/dist`): one page for every address, and its files under `/workbench/assets/`. */
 export function siteFiles(folder: string) {
@@ -29,10 +38,10 @@ export function siteFiles(folder: string) {
     asset(path: string): Response | null {
       if (!path.startsWith(`${WORKBENCH_BASE}/assets/`)) return null;
       const file = normalize(join(site, path.slice(WORKBENCH_BASE.length)));
-      if (!file.startsWith(`${site}/`) || !statSync(file, { throwIfNoEntry: false })?.isFile())
-        return new Response("Not found", { status: 404 });
+      const body = file.startsWith(`${site}/`) ? read(file) : null;
+      if (!body) return new Response("Not found", { status: 404 });
       return answer(
-        readFileSync(file),
+        body,
         TYPES[extname(file)] ?? "application/octet-stream",
         "public, max-age=31536000, immutable",
       );
