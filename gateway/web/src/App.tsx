@@ -9,6 +9,7 @@ import {
   APP_BAR_TEXTS_DE,
   APP_BAR_TEXTS_EN,
   AppBar,
+  ConfirmIdentity,
   CONNECTION_BAR_TEXTS_DE,
   CONNECTION_BAR_TEXTS_EN,
   ConnectionBar,
@@ -16,6 +17,8 @@ import {
   MAINTENANCE_BAR_TEXTS_EN,
   MaintenanceBar,
   type Reachability,
+  IDENTITY_TEXTS_DE,
+  IDENTITY_TEXTS_EN,
 } from "@basis-app/ui";
 import {
   AiAssistantList,
@@ -637,6 +640,8 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
           onOpen={(entry) => go(href("connections", entry))}
         />
       )}
+      {/* Signing in again, also on the pages outside the Workbench: My account and the approvals. */}
+      <ConfirmIdentity texts={language === "de" ? IDENTITY_TEXTS_DE : IDENTITY_TEXTS_EN} />
       <main className="ch-main">
         {alone ? (
           <WorkArea

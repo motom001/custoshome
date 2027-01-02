@@ -4,7 +4,7 @@
  * emergency sheet the server switches the nightly backup on.
  */
 import { type ReactNode, useCallback, useEffect, useState } from "react";
-import { Button, Notice, SectionTitle } from "@basis-app/ui";
+import { Button, ConfirmLink, Notice, SectionTitle } from "@basis-app/ui";
 import { PageHead } from "@basis-app/workbench";
 
 const WORDS = {
@@ -159,7 +159,13 @@ export function EncryptionPage({
       setSaid(
         answer?.error === "freshSignIn" ? (
           <Notice tone="warn">
-            {w.fresh} <a href={`/signin/fresh?next=${encodeURIComponent(here)}`}>{w.confirm}</a>
+            {w.fresh}{" "}
+            <ConfirmLink
+              href={`/signin/fresh?next=${encodeURIComponent(here)}`}
+              onConfirmed={() => setSaid(null)}
+            >
+              {w.confirm}
+            </ConfirmLink>
           </Notice>
         ) : (
           <Notice tone="bad">{answer?.message ?? w.failed}</Notice>
