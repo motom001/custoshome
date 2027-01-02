@@ -141,7 +141,7 @@ Instead of the named volume you may mount a folder of the host, for example on a
 
 - It belongs to a normal user (your UGOS user, for example): CustosHome runs as exactly that user and changes no rights.
 - It belongs to root, or is missing: the start creates it and hands what belongs to root to the image's user `node` (1000:1000).
-- Then it writes a test file. If that fails, the log names the folder, both ids and the fix, such as `sudo chown -R 1000:1000 /volume1/docker/custoshome`. No `chmod 777` is needed.
+- Then it writes a test file. If that fails, the page at the address of CustosHome and the log name the folder, both ids and the fix, such as `sudo chown -R 1000:1000 /volume1/docker/custoshome`. No `chmod 777` is needed. CustosHome looks again every few seconds and goes on by itself.
 
 ## Backup
 
@@ -160,7 +160,7 @@ volumes:
 
 If that folder belongs to root, the start hands the folder itself to CustosHome's user. If it belongs to somebody else, the log names the command that fixes it. For a copy off site, enter a WebDAV folder (Nextcloud, many NAS) at the bottom of **Backup**.
 
-**Time.** The container runs in UTC. For 02:00 of your own time set `TZ`, for example `environment: [TZ=Europe/Berlin]`.
+**Time.** 02:00 is the time of the time zone under **Workbench → Region** (at first Europe/Berlin). The area is hidden at first: the search finds it. A `TZ` of the container wins.
 
 **Restore.** Choose the backup under **Backup → Restore** and confirm. CustosHome backs up the current state first, puts the backup in place, ends and is started again by Docker (`restart: unless-stopped`). Meanwhile AI assistants get "try again in a moment". What was changed after the backup is gone: a password changed since is the old one again, and an AI assistant connected or renewed since may have to be connected again. A device signed out since then may be signed in again, so end what must not be there under **Users** and **AI assistants**.
 

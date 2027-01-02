@@ -27,7 +27,7 @@ body {
   gap: var(--ba-space-4, 16px);
   margin-top: var(--ba-space-6, 32px);
   padding-top: var(--ba-space-5, 20px);
-  border-top: 1px solid var(--ba-line, #dde2e8);
+  border-top: 1px solid var(--ba-line);
 }
 .ch-found > * {
   margin: 0;
@@ -44,7 +44,7 @@ body {
   font-size: 1.375rem;
 }
 .ch-found__count {
-  color: var(--ba-muted, #4b5565);
+  color: var(--ba-muted);
   font-weight: 500;
 }
 .ch-found__look {
@@ -63,9 +63,9 @@ body {
   flex-direction: column;
   gap: var(--ba-space-2, 8px);
   padding: var(--ba-space-4, 16px);
-  border: 1px solid var(--ba-line, #dde2e8);
-  border-radius: var(--ba-radius, 12px);
-  background: var(--ba-surface, #fff);
+  border: 1px solid var(--ba-line);
+  border-radius: var(--ba-radius);
+  background: var(--ba-surface);
 }
 .ch-found__card > * {
   margin: 0;
@@ -83,11 +83,11 @@ body {
   min-width: 0;
 }
 .ch-found__package {
-  color: var(--ba-muted, #4b5565);
+  color: var(--ba-muted);
   font-size: 0.875rem;
 }
 .ch-found__quiet {
-  color: var(--ba-muted, #4b5565);
+  color: var(--ba-muted);
 }
 .ch-found__value {
   display: flex;
@@ -130,7 +130,7 @@ body {
   flex-wrap: wrap;
   gap: 0 var(--ba-space-3, 12px);
   padding: var(--ba-space-1, 4px) 0;
-  border-bottom: 1px solid var(--ba-border, rgba(127, 127, 127, 0.2));
+  border-bottom: 1px solid var(--ba-line);
 }
 .ch-found__value {
   overflow-wrap: anywhere;
@@ -143,15 +143,12 @@ body {
 .ch-encryption section {
   margin-top: var(--ba-space-6, 32px);
 }
-.ch-encryption__quiet {
-  color: var(--ba-muted, #4b5565);
-  font-size: 0.9rem;
-}
-.ch-encryption__check {
-  display: flex;
-  align-items: baseline;
-  gap: var(--ba-space-2, 8px);
+.ch-encryption .ba-field--check {
   margin-top: var(--ba-space-4, 16px);
+}
+.ch-encryption__quiet {
+  color: var(--ba-muted);
+  font-size: 0.9rem;
 }
 .ch-encryption__facts {
   display: grid;
@@ -160,27 +157,12 @@ body {
   margin: 0;
 }
 .ch-encryption__facts dt {
-  color: var(--ba-muted, #4b5565);
+  color: var(--ba-muted);
 }
 .ch-encryption__facts dd {
   margin: 0;
   overflow-wrap: anywhere;
 }
-.ch-encryption__table {
-  border-collapse: collapse;
-}
-.ch-encryption__table th,
-.ch-encryption__table td {
-  padding: var(--ba-space-1, 4px) var(--ba-space-4, 16px) var(--ba-space-1, 4px) 0;
-  border-bottom: 1px solid var(--ba-line, #dde2e8);
-  text-align: left;
-  font-weight: 400;
-}
-.ch-encryption__table thead th {
-  color: var(--ba-muted, #4b5565);
-  font-size: 0.9rem;
-}
-
 /* Backup: sections with a jump bar as in Ablago, how things stand on top of the first one (Backup.tsx). */
 .ch-backup .ba-backup {
   display: flex;

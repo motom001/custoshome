@@ -1,9 +1,9 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 /**
  * Starts CustosHome the way the image does, with plain `node` and type stripping (#40). A syntax Node cannot strip
@@ -73,4 +73,41 @@ describe("start", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   }, 40_000);
+
+  // Root writes everywhere, so there is nothing to see as root.
+  it.skipIf(process.getuid?.() === 0)(
+    "shows a folder it cannot write, and goes on",
+    async () => {
+      const dir = mkdtempSync(join(tmpdir(), "custoshome-closed-"));
+      chmodSync(dir, 0o500);
+      const child = spawn(process.execPath, ["src/launch.ts"], {
+        cwd: new URL("..", import.meta.url).pathname,
+        env: {
+          PATH: process.env.PATH,
+          CUSTOSHOME_PORT: "0",
+          CUSTOSHOME_DATA_DIR: dir,
+          CUSTOSHOME_DOCKER_SOCKET: "off",
+        },
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      let out = "";
+      child.stdout.on("data", (d) => (out += d));
+      child.stderr.on("data", (d) => (out += d));
+      const says = (text: string) =>
+        vi.waitFor(() => expect(out).toContain(text), { timeout: 20_000, interval: 50 });
+      try {
+        await says("The page at port");
+        const port = /The page at port (\d+)/u.exec(out)![1]!;
+        const page = await fetch(`http://localhost:${port}/`, { headers: { accept: "text/html" } });
+        expect(await page.text()).toContain("chown");
+        chmodSync(dir, 0o700);
+        await says("starts for the first time");
+      } finally {
+        child.kill();
+        chmodSync(dir, 0o700);
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+    40_000,
+  );
 });

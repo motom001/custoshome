@@ -1,0 +1,81 @@
+# GitHub shows this form in the category "Show and tell"; the file must keep the name of the category.
+# "How did you install it?" names the ways this app is published: add each new one here.
+title: "I use CustosHome · Ich nutze CustosHome"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Tell others that and how you use CustosHome. **Everything is optional:** fill in what you like to share. Write in English or German.
+
+        > **Everybody can read this.** Never real names, addresses, domains, keys or pictures of real documents.
+
+        ---
+
+        Erzähl anderen, dass und wie du CustosHome nutzt. **Alles ist freiwillig:** Füll nur aus, was du erzählen möchtest. Schreib auf Deutsch oder Englisch.
+
+        > **Das kann jeder lesen.** Nie echte Namen, Adressen, Domains, Schlüssel oder Bilder echter Unterlagen.
+  - type: input
+    id: since
+    attributes:
+      label: Since when do you use CustosHome? · Seit wann nutzt du CustosHome?
+      description: Roughly is enough, such as "since spring". · Ungefähr reicht, etwa „seit dem Frühjahr“.
+  - type: input
+    id: version-first
+    attributes:
+      label: Which version did you start with? · Mit welcher Version hast du angefangen?
+  - type: input
+    id: version-now
+    attributes:
+      label: Which version do you use now? · Welche Version nutzt du jetzt?
+  - type: dropdown
+    id: runs-on
+    attributes:
+      label: What does it run on? · Worauf läuft es?
+      multiple: true
+      options:
+        - NAS (Synology, UGREEN, QNAP, TrueNAS, Unraid …)
+        - Home server system · Heimserver-System (umbrelOS, CasaOS, ZimaOS …)
+        - Home Assistant
+        - Raspberry Pi
+        - PC or mini PC · PC oder Mini-PC
+        - Virtual machine · Virtuelle Maschine (Proxmox …)
+        - Rented server · Gemieteter Server
+        - Something else · Etwas anderes
+  - type: dropdown
+    id: installed
+    attributes:
+      label: How did you install it? · Wie hast du es installiert?
+      options:
+        - Docker Compose
+        - Docker without Compose · Docker ohne Compose
+        - From the source code · Aus dem Quellcode
+        - Something else · Etwas anderes
+  - type: textarea
+    id: systems
+    attributes:
+      label: Which systems have you connected? · Welche Systeme hast du verbunden?
+      description: Such as Home Assistant, Docker, a router or a NAS. · Etwa Home Assistant, Docker, ein Router oder ein NAS.
+  - type: input
+    id: assistant
+    attributes:
+      label: Which AI assistant do you use with it? · Welchen KI-Assistenten nutzt du damit?
+  - type: dropdown
+    id: for-whom
+    attributes:
+      label: For whom, roughly? · Grob für wen?
+      multiple: true
+      options:
+        - Just me · Nur für mich
+        - Household or family · Haushalt oder Familie
+        - Self-employed or small business · Selbständig oder kleiner Betrieb
+        - Club or volunteering · Verein oder Ehrenamt
+        - Something else · Etwas anderes
+  - type: textarea
+    id: good
+    attributes:
+      label: What works well? · Was läuft gut?
+      description: Tell or show what you made of it. · Erzähl oder zeig, was du daraus gemacht hast.
+  - type: textarea
+    id: missing
+    attributes:
+      label: Where did you get stuck, what is missing? · Wo hat es gehakt, was fehlt dir?

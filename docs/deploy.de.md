@@ -141,7 +141,7 @@ Statt des benannten Volumes kannst du einen Ordner des Hosts mounten, zum Beispi
 
 - Gehört er einem normalen Benutzer (zum Beispiel deinem UGOS-Benutzer), läuft CustosHome als genau dieser Benutzer und ändert keine Rechte.
 - Gehört er root oder fehlt er, legt der Start ihn an und übergibt, was root gehört, an den Benutzer `node` des Images (1000:1000).
-- Dann schreibt er eine Testdatei. Klappt das nicht, nennt das Protokoll den Ordner, beide IDs und die Lösung, etwa `sudo chown -R 1000:1000 /volume1/docker/custoshome`. Ein `chmod 777` ist nicht nötig.
+- Dann schreibt er eine Testdatei. Klappt das nicht, nennen die Seite unter der Adresse von CustosHome und das Protokoll den Ordner, beide IDs und die Lösung, etwa `sudo chown -R 1000:1000 /volume1/docker/custoshome`. Ein `chmod 777` ist nicht nötig. CustosHome sieht alle paar Sekunden wieder nach und macht von selbst weiter.
 
 ## Sicherung
 
@@ -160,7 +160,7 @@ volumes:
 
 Gehört dieser Ordner root, übergibt der Start den Ordner selbst an den Benutzer von CustosHome. Gehört er jemand anderem, nennt das Protokoll den Befehl, der es behebt. Für eine Kopie außer Haus trägst du unten unter **Sicherung** einen WebDAV-Ordner ein (Nextcloud, viele NAS).
 
-**Uhrzeit.** Der Container läuft in UTC. Für 02:00 Uhr deiner Zeit setz `TZ`, zum Beispiel `environment: [TZ=Europe/Berlin]`.
+**Uhrzeit.** 02:00 Uhr gilt in der Zeitzone unter **Werkbank → Region** (am Anfang Europe/Berlin). Der Bereich ist zuerst ausgeblendet: Die Suche findet ihn. Ein `TZ` des Containers geht vor.
 
 **Wiederherstellen.** Wähle die Sicherung unter **Sicherung → Wiederherstellen** und bestätige. CustosHome sichert zuerst den jetzigen Stand, spielt die Sicherung ein, beendet sich und wird von Docker neu gestartet (`restart: unless-stopped`). KI-Assistenten bekommen währenddessen die Antwort, es gleich noch einmal zu versuchen. Was nach der Sicherung geändert wurde, ist weg: Ein seitdem geändertes Passwort ist wieder das alte, und ein seitdem verbundener oder erneuerter KI-Assistent muss vielleicht neu verbunden werden. Ein seitdem abgemeldetes Gerät kann wieder angemeldet sein; beende unter **Benutzer** und **KI-Assistenten**, was nicht mehr da sein soll.
 

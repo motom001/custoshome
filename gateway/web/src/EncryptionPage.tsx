@@ -4,7 +4,7 @@
  * emergency sheet the server switches the nightly backup on.
  */
 import { type ReactNode, useCallback, useEffect, useState } from "react";
-import { Button, ConfirmLink, Notice, SectionTitle } from "@basis-app/ui";
+import { Button, CheckField, ConfirmLink, Notice, SectionTitle, Table } from "@basis-app/ui";
 import { PageHead } from "@basis-app/workbench";
 
 const WORDS = {
@@ -248,18 +248,17 @@ export function EncryptionPage({
             <div aria-live="polite">{said}</div>
             {status.emergency && (
               <>
-                <label className="ch-encryption__check">
+                <CheckField
+                  label={w.internet}
+                  hint={w.internetHelp(`${window.location.origin}/emergency`)}
+                >
                   <input
                     type="checkbox"
                     checked={status.emergency.internet}
                     disabled={busy}
                     onChange={(e) => void allowInternet(e.currentTarget.checked)}
                   />
-                  {w.internet}
-                </label>
-                <p className="ch-encryption__quiet">
-                  {w.internetHelp(`${window.location.origin}/emergency`)}
-                </p>
+                </CheckField>
               </>
             )}
           </section>
@@ -276,24 +275,20 @@ export function EncryptionPage({
           </section>
           <section aria-labelledby="encryption-sealed">
             <SectionTitle id="encryption-sealed">{w.sealed}</SectionTitle>
-            <table className="ch-encryption__table">
-              <thead>
-                <tr>
-                  <th scope="col">{w.kind}</th>
-                  <th scope="col">{w.count}</th>
-                  <th scope="col">{w.unreadable}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {status.kinds.map((k) => (
-                  <tr key={k.id}>
-                    <th scope="row">{k.label}</th>
-                    <td>{k.count}</td>
-                    <td>{k.unreadable}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <Table
+              label={w.sealed}
+              columns={[
+                { key: "kind", title: w.kind },
+                { key: "count", title: w.count, end: true },
+                { key: "unreadable", title: w.unreadable, end: true },
+              ]}
+              rows={status.kinds.map((k) => ({
+                key: k.id,
+                name: k.label,
+                cells: { count: k.count, unreadable: k.unreadable },
+              }))}
+              empty="–"
+            />
             {status.issues.length > 0 && (
               <>
                 <Notice tone="warn">{w.enterAgain}</Notice>

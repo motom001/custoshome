@@ -165,7 +165,7 @@ describe("passing an MCP server through (Home Assistant)", () => {
       await tools.get("home_assistant.config.get_area_settings")!.run({ area: "kitchen" }, context),
     ).toBe("Area kitchen: floor 1");
     expect(await turnOn.preview!({ name: "Kitchen light" }, context)).toBe(
-      'Would call intent__HassTurnOn of Home Assistant with {"name":"Kitchen light"}.',
+      'Calls intent__HassTurnOn of Home Assistant with {"name":"Kitchen light"}.',
     );
     expect(calls).toEqual([]);
     expect(await turnOn.run({ name: "Kitchen light" }, context)).toBe("Kitchen light is on");

@@ -61,6 +61,7 @@ import {
   isAccountPage,
   MANUAL_URL,
   REPOSITORY,
+  START_LEVEL,
   OVERVIEW_COUNT,
   MY_CALLS_BASE,
   SUPPORT_URL,
@@ -69,6 +70,7 @@ import {
 import type { Safekeeping } from "./backup.ts";
 import { type ConnectionCalls, withConnectionCalls } from "./connection-calls.ts";
 import type { Discovery } from "./discovery.ts";
+import { LOGO_SVG } from "./logo.ts";
 import { siteFiles } from "./site.ts";
 import { UploadRefused } from "./uploads.ts";
 import type { FileStorages } from "./file-storage.ts";
@@ -116,6 +118,8 @@ export function workbenchRoutes(options: {
   /** The log of what CustosHome did, and how it is kept. */
   technicalLog: Log;
   logLevel?: string;
+  /** Hears the time zone of the area "Region", at the start and after each change. */
+  onTimeZone?: (zone: string) => void;
   /** Errors and what people report; default in memory. */
   errorStore?: ErrorStore;
   reportStore?: ReportStore;
@@ -129,7 +133,7 @@ export function workbenchRoutes(options: {
   latestVersion?: () => Promise<string | null>;
   /** For tests: the component list of the build; by default /app/components.csv of the image. */
   componentsFile?: string;
-}): Handler {
+}) {
   const { store, log, clock, sessions } = options;
   const adminAreas = new AdminAreas(store, log, clock);
   const areas = createAreaList({
@@ -152,6 +156,10 @@ export function workbenchRoutes(options: {
     const managed = await adminAreas.managedAreas(actor);
     return managed === null || (managed !== false && managed.some((area) => areas.get(area)));
   };
+
+  /** The language of My account, else that of the installation. */
+  const languageFor = async (request: Request): Promise<string> =>
+    (await actorOf(request))?.account?.locale ?? workbench.language(request);
 
   const runner = options.packages.runner;
   const { upstreams, fileStorages } = options.packages;
@@ -179,7 +187,7 @@ export function workbenchRoutes(options: {
         : { id: "unknown" };
     },
     // Previews and problems of the package manager in the language the person chose (basis-app#261).
-    language: (request) => workbench.language(request),
+    language: (request) => languageFor(request),
   });
   // Whether a newer image is out on the channel this one runs (next, beta or latest), from the registry; the
   // answer is kept for 6 hours, so the overview does not ask on every visit. Only an image knows its version
@@ -282,6 +290,23 @@ export function workbenchRoutes(options: {
     folders: options.folders ?? [],
     logger,
   });
+  const rules = [
+    ...packages.rules,
+    ...versions.rules,
+    ...calls.rules,
+    ...logServer.rules,
+    ...errors.rules,
+    ...reports.rules,
+    ...health.rules,
+    ...(keep?.rules ?? []),
+    rule("*", "/api/rights*", "rights"),
+    rule("*", "/api/accounts*", "users"),
+    rule("*", "/api/service-accounts*", "users"),
+    rule("*", "/api/account/second-factor/requirement", "sign-in-protection", "users"),
+    rule("*", "/api/assistants*", "ai-assistants"),
+    rule("*", "/api/discovery*", "packages"),
+    rule("*", "/api/maintenance*", "maintenance-mode"),
+  ];
   const workbench = createWorkbenchServer({
     areas,
     store: store.settings,
@@ -339,23 +364,16 @@ export function workbenchRoutes(options: {
       actor: async (request) => (await actorOf(request))?.account?.email ?? "unknown",
       person: async (request) => (await actorOf(request))?.account?.id ?? null,
     },
-    rules: [
-      ...packages.rules,
-      ...versions.rules,
-      ...calls.rules,
-      ...logServer.rules,
-      ...errors.rules,
-      ...reports.rules,
-      ...health.rules,
-      ...(keep?.rules ?? []),
-      rule("*", "/api/rights*", "rights"),
-      rule("*", "/api/accounts*", "users"),
-      rule("*", "/api/service-accounts*", "users"),
-      rule("*", "/api/account/second-factor/requirement", "sign-in-protection", "users"),
-      rule("*", "/api/assistants*", "ai-assistants"),
-      rule("*", "/api/discovery*", "packages"),
-    ],
+    rules,
+    defaultLevel: START_LEVEL,
+    brand: { primary: "#1f4e79", logo: LOGO_SVG },
+    languages: { texts: {} },
   });
+  const tellTimeZone = async () => options.onTimeZone?.((await workbench.region()).timeZone);
+  void tellTimeZone().catch((e: unknown) =>
+    logger.warn("The time zone could not be read", { error: String(e) }),
+  );
+
   const accountApi = options.account
     ? accountRoutes({
         ...options.account,
@@ -541,6 +559,11 @@ export function workbenchRoutes(options: {
     if (look) return look;
     const refused = await workbench.guard(request);
     if (refused) return refused;
+    if (path === "/api/workbench/region" && changes) {
+      const saved = await workbench.handle(request);
+      if (saved?.ok) await tellTimeZone();
+      return saved;
+    }
     return (
       (await workbench.handle(request)) ??
       (await packages.handle(request)) ??
@@ -589,7 +612,7 @@ export function workbenchRoutes(options: {
     return site.page();
   };
 
-  return async (request, info) => {
+  const handler: Handler = async (request, info) => {
     try {
       return (
         (await keep?.emergency(request, info)) ??
@@ -601,6 +624,7 @@ export function workbenchRoutes(options: {
       throw error;
     }
   };
+  return Object.assign(handler, { rules, areas });
 }
 
 /**

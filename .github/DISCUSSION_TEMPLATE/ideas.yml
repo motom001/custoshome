@@ -1,0 +1,44 @@
+# GitHub shows this form in the category "Ideas"; the file must keep the name of the category.
+title: "Idea: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ideas and concepts that nobody builds yet are collected and discussed here. Once somebody builds one, it becomes an issue. A thumbs-up shows that an idea matters to you too. Write in English or German.
+
+        > **Everybody can read this.** Never real names, addresses, keys or pictures of real documents.
+
+        ---
+
+        Hier sammeln und besprechen wir Ideen und Konzepte, an denen noch niemand baut. Sobald jemand eine Idee umsetzt, wird daraus ein Issue. Ein Daumen hoch zeigt, dass sie dir auch wichtig ist. Schreib auf Deutsch oder Englisch.
+
+        > **Das kann jeder lesen.** Nie echte Namen, Adressen, Schlüssel oder Bilder echter Unterlagen.
+  - type: dropdown
+    id: persona
+    attributes:
+      label: Who needs it? · Wer braucht es?
+      description: See docs/personas.md. · Siehe docs/personas.de.md.
+      multiple: true
+      options:
+        - Sam, runs the home · betreibt das Zuhause
+        - Lea, lives there too · wohnt auch dort
+        - The AI assistant · Der KI-Assistent
+        - Dana, writes a package · schreibt ein Paket
+        - Somebody else · Jemand anderes
+  - type: textarea
+    id: wish
+    attributes:
+      label: What do you wish for, and what for? · Was wünschst du dir, und wozu?
+      description: For a concept, also its parts and the open questions. · Bei einem Konzept auch die Bausteine und die offenen Fragen.
+      placeholder: "As … I wish for …, so that I … · Als … wünsche ich mir …, damit ich …"
+    validations:
+      required: true
+  - type: textarea
+    id: matters
+    attributes:
+      label: What matters to you about it? · Was ist dir dabei wichtig?
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you do it today? · Wie machst du es heute?
+      description: A detour, another program, paper. Everything helps. · Ein Umweg, ein anderes Programm, Papier. Alles hilft.
