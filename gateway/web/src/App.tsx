@@ -259,6 +259,14 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
   // Every API key of every account, for admins (basis-app #319).
   const apiKeys = useApiKeys({ visible: area === "api-keys" });
   // Every tool, as the REST API describes it for the person signed in (basis-app ADR 0005).
+  const toolsOf = (() => {
+    const c = new URLSearchParams(where.search).get("connection");
+    if (!c) return null;
+    const [system = "", instance] = c.split("/");
+    const pkg = connections.answer?.packages.find((p) => p.id === system);
+    const at = pkg?.instances.find((i) => !instance || i.id === instance);
+    return { system, ...(instance ? { instance } : {}), name: at?.name ?? system };
+  })();
   const tools = useTools({ language, visible: area === "tools" });
   // What CustosHome found stands at the bottom of the overview (ADR 0002); while findings are being set up, it stays
   // loaded, so the bar above the Workbench can lead to the next one from the connection form.
@@ -387,6 +395,7 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
               narrow={narrow}
               hrefOf={(e) => href("connections", e)}
               packageHref={(p) => href("packages", p)}
+              toolsHref={(p, i) => `${href("tools")}?connection=${i ? `${p}/${i}` : p}`}
               go={(to) => go(to)}
               preset={connectionPresetOf(where.search)}
             />
@@ -399,7 +408,8 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
               view={tools}
               texts={texts}
               {...cur}
-              hrefOf={(e) => href("tools", e)}
+              hrefOf={(e) => href("tools", e) + (toolsOf ? where.search : "")}
+              {...(toolsOf ? { only: { ...toolsOf, allHref: href("tools", entry) } } : {})}
               {...(me ? { me: me.id } : {})}
             />
           ),
