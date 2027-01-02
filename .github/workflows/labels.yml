@@ -25,11 +25,11 @@ jobs:
     permissions:
       contents: read
       issues: write
-    uses: motom001/basis-app/.github/workflows/labels-sync.yml@fa2c37c030b31b130c9979cd207ddc4e5c1ae38c # workflows/v2.0.0
+    uses: motom001/basis-app/.github/workflows/labels-sync.yml@158e2305706534c89410897cbcb7395f18ddb201 # workflows/v2.5.0
   report:
     name: Report
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     permissions:
       contents: read
       issues: write
-    uses: motom001/basis-app/.github/workflows/labels-report.yml@fa2c37c030b31b130c9979cd207ddc4e5c1ae38c # workflows/v2.0.0
+    uses: motom001/basis-app/.github/workflows/labels-report.yml@158e2305706534c89410897cbcb7395f18ddb201 # workflows/v2.5.0
