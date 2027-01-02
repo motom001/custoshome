@@ -5,6 +5,7 @@ import {
   type McpTool,
   type Release,
   type Right,
+  type RightsColumn,
   type Store,
   newId,
 } from "@basis-app/server";
@@ -60,8 +61,16 @@ interface KindTitle extends Title {
   file?: WantedFile | null;
   /** What the call acts on (#172). */
   act?: Omit<TableRow, "title">;
+  /** The column of the table of rights in which an admin can end the questions for this tool. */
+  lasting?: Lasting;
   /** Of a call that departs from its plan: the title without the warning, and what the plan allows. */
   departs?: PlanAllows & { title: Title };
+}
+
+/** What "always without asking" allows in the table of rights. */
+export interface Lasting {
+  column: RightsColumn;
+  rights: readonly Right[];
 }
 
 /** What the plan allows that a call departs from. */
@@ -114,6 +123,11 @@ export interface SameKind {
 }
 
 export interface Waiting extends ApprovalRequest {
+  /**
+   * This person may end the questions for good: the table of rights then allows the tool without asking, for this app.
+   * `times`: how often they allowed the same lately.
+   */
+  lasting?: { times: number };
   /** Of a long plan; `preview` has every step. */
   overview?: string;
   sameKind?: SameKind;
@@ -315,6 +329,15 @@ export const titleOfDeparture = (title: Title, allows: PlanAllows): Title => {
   };
   return out;
 };
+
+export const titleWithLasting = (title: Title, lasting: Lasting): Title => {
+  const out: KindTitle = { ...title, lasting };
+  return out;
+};
+
+/** Undefined where "always without asking" is not offered. */
+export const lastingOf = (request: ApprovalRequest): Lasting | undefined =>
+  (request.title as KindTitle).lasting;
 
 export const titleWithMark = (title: Title, mark: CallMark): Title => {
   const out: KindTitle = { ...title, mark };

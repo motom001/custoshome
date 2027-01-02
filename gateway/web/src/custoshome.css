@@ -606,6 +606,17 @@ body {
 .ch-ap__fold .ch-ap__answers + .ch-ap__quiet {
   margin-top: 6px;
 }
+.ch-ap__same > p:first-child {
+  margin: 0 0 6px;
+}
+.ch-ap__wider + .ch-ap__same {
+  margin-top: 14px;
+}
+.ch-ap__always {
+  padding: 12px;
+  border: 1px solid var(--ba-accent);
+  border-radius: var(--ba-radius);
+}
 .ch-ap__rows {
   padding: 0 16px;
   list-style: none;

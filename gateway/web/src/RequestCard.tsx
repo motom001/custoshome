@@ -7,6 +7,7 @@ import {
   HINT_TONE,
   LONG_LINES,
   LONG_TEXT,
+  OFTEN,
   ORIGIN,
   PLAN,
   RIGHTS,
@@ -20,6 +21,7 @@ import {
   type RightsTable,
   headline,
   inOneLine,
+  inSystem,
   isKey,
   kindInWords,
   rowInWords,
@@ -130,6 +132,20 @@ export function RequestCard({
     >
       {label}
     </Button>
+  );
+  const often = (request.lasting?.times ?? 0) >= OFTEN;
+  const always = request.lasting && (
+    <div className="ch-ap__same">
+      {often && (
+        <p>
+          <strong>{w.alwaysOften(request.lasting.times)}</strong>
+        </p>
+      )}
+      {answerButton("always", w.always, { "aria-describedby": `${id}-always` })}
+      <p id={`${id}-always`} className="ch-ap__quiet">
+        {w.alwaysHelp(app, inSystem(system, request.title[lang]))}
+      </p>
+    </div>
   );
   return (
     <article
@@ -245,6 +261,7 @@ export function RequestCard({
           </div>
         )}
       </div>
+      {often && <div className="ch-ap__always">{always}</div>}
       <div className="ch-ap__folds">
         {request.hint && (
           <Fold
@@ -263,7 +280,7 @@ export function RequestCard({
             <Steps steps={request.steps} lang={lang} />
           </Fold>
         )}
-        {(sameMinutes > 0 || minutes.length > 0) && (
+        {(sameMinutes > 0 || minutes.length > 0 || (always && !often)) && (
           <Fold label={w.notEvery} {...fold("release")}>
             {sameMinutes > 0 && (
               <div className="ch-ap__same">
@@ -271,7 +288,7 @@ export function RequestCard({
                 <p id={`${id}-same`} className="ch-ap__quiet">
                   {w.sameHelp(
                     app,
-                    `${system}: ${kindInWords(request.title, choices, lang)}`,
+                    inSystem(system, kindInWords(request.title, choices, lang)),
                     request.deletes,
                   )}
                   {others > 0 && ` ${w.sameOthers(others)}`}
@@ -287,6 +304,7 @@ export function RequestCard({
                 <p className="ch-ap__quiet">{w.widerHelp(system)}</p>
               </div>
             )}
+            {!often && always}
           </Fold>
         )}
         <Fold label={w.details} {...fold("details")}>

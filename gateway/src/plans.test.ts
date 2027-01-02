@@ -142,6 +142,37 @@ it("does not let a plan be allowed whose steps can no longer be shown", async ()
   await approvals.answer(session, asked!.id, { allow: false });
 });
 
+it("ends the questions for good only for an admin who signed in freshly", async () => {
+  const { rights, approvals, tools, session, call } = await setUp(20);
+  tools.add({
+    name: "demo.light",
+    title: { en: "Light", de: "Licht" },
+    description: "Made up.",
+    kind: "write",
+    rights: ["U"],
+    inputSchema: { type: "object", properties: { room: { type: "string" } } },
+    preview: async () => "Schaltet das Licht ein.",
+    run: async () => "Done.",
+  });
+  await rights.setMany(session, [
+    { column: { kind: "connection", id: "claude" }, row: "demo.light", level: "confirm" },
+  ]);
+  await call("demo.light", { room: "hall" });
+  const [asked] = await approvals.waiting(session);
+  expect(asked!.lasting).toEqual({ times: 0 });
+  const person = { ...session, account: { ...session.account!, role: "person" } } as Actor;
+  expect((await approvals.waiting(person))[0]!.lasting).toBeUndefined();
+  await expect(approvals.allowAlways(person, asked!.id)).rejects.toThrow();
+  await expect(
+    approvals.allowAlways({ ...session, fresh: false } as Actor, asked!.id),
+  ).rejects.toMatchObject({ code: "not-fresh" });
+  // Refused, so it still waits.
+  expect(await approvals.waiting(session)).toHaveLength(1);
+  await approvals.allowAlways(session, asked!.id);
+  expect(await approvals.waiting(session)).toEqual([]);
+  expect(JSON.stringify(await call("demo.light", { room: "attic" }))).toContain("Done.");
+});
+
 describe("everything of one kind (#158)", () => {
   const setUpKinds = async () => {
     const all = await setUp(2000);

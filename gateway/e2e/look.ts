@@ -16,6 +16,7 @@
  *   - an open page does not show a new approval in the app bar, the menu and the tab title (#154),
  *   - the page "Approvals" (#149) or "My calls" is missing in the work area, or the old address of the first does not lead there,
  *   - on a phone, a waiting plan does not fit the screen (#172), something on it sticks out or overlaps, or "all of this kind" does not reach the server (#158),
+ *   - "always allow without asking" is missing on a request, or does not reach the server,
  *   - a release (#164) does not list what ran through it,
  *   - on "Approvals" (#194) a filter hides what waits or lists the wrong ones, or the list jumps when one is chosen,
  *   - a request that waits for a file (#162) can be allowed without it,
@@ -604,6 +605,35 @@ async function approvalsOnPhone(from: Page) {
             hint: { why: "no-chat", allowed: 0, denied: 0, latest: [] },
             origin: undefined,
           })),
+          ...[0, 3].map((times) => ({
+            ...deletes(`always${String(times)}`, ""),
+            app: "API key DynDNS",
+            tool: "netcup.dns.change",
+            title: { en: "netcup: Change a DNS record", de: "netcup: DNS-Eintrag ändern" },
+            scope: "netcup",
+            scopeTitle: { en: "netcup", de: "netcup" },
+            preview: dark
+              ? "Setzt A home.example.org auf 192.0.2.7."
+              : "Sets A home.example.org to 192.0.2.7.",
+            input: JSON.stringify({ name: "home.example.org", value: "192.0.2.7" }, null, 2),
+            deletes: false,
+            sameKind: { id: `n${String(times)}`, choices: ["A"] },
+            lasting: { times },
+            table: [
+              {
+                system: { en: "netcup", de: "netcup" },
+                rows: [
+                  {
+                    title: { en: "Change a DNS record", de: "DNS-Eintrag ändern" },
+                    choices: ["A"],
+                    rights: ["U"],
+                  },
+                ],
+              },
+            ],
+            hint: { why: "no-chat", allowed: times, denied: 0, latest: [] },
+            origin: undefined,
+          })),
         ],
         releases: [
           {
@@ -975,6 +1005,25 @@ async function approvalsOnPhone(from: Page) {
     if ((await allow.isDisabled()) !== (id === "lost"))
       problems.push(`approvals: allowing the request "${id}" is wrongly open or closed`);
   }
+  // Ending the questions for good: in the fold at first, in sight once the same was allowed three times.
+  await page.route("**/api/approvals/*/always", (route) => {
+    asked.push(route.request().url());
+    return route.fulfill({ status: 204 });
+  });
+  for (const times of [0, 3]) {
+    const id = `always${String(times)}`;
+    await turnTo(id);
+    const always = card(id).locator('[aria-describedby$="-always"]');
+    if ((await always.isVisible()) !== times >= 3)
+      problems.push(`approvals: "always" stands in the wrong place after ${String(times)} times`);
+    if (times === 0) await card(id).locator(".ch-ap__folds .ba-disclosure").nth(1).click();
+    await check(page, `approvals-${id}`, { appBar: true });
+    await card(id).screenshot({ path: join(OUT, `approvals-${id}-card-${theme}.png`) });
+  }
+  await card("always3").locator('[aria-describedby$="-always"]').click();
+  await page.waitForSelector(".ch-ap__said", { timeout: 5000 });
+  if (!asked.some((url) => url.endsWith("/always3/always")))
+    problems.push("approvals: allowing for good did not reach the server");
   // After a no the page asks whether that is enough (#174).
   await page.route("**/api/approvals/*/lock", (route) => {
     asked.push(route.request().url());

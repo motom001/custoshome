@@ -3,7 +3,7 @@
  * and the page beside it share it, as the other areas of the Workbench do.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { maintenanceChanged } from "@basis-app/ui";
+import { confirmingFetch, maintenanceChanged } from "@basis-app/ui";
 import { type Texts, countsChangedOnChange } from "@basis-app/workbench";
 import type { Denied } from "./AfterDeny.tsx";
 import {
@@ -42,7 +42,8 @@ export const langOf = (texts: Texts): Lang => (texts.language.startsWith("de") ?
 export function useSend(texts: Texts): Send {
   return useCallback<Send>(
     (url, method = "GET", body) =>
-      fetch(url, {
+      // A change asks the person to confirm it is them where the server wants that, and then goes out again.
+      (method === "GET" ? fetch : confirmingFetch())(url, {
         method,
         credentials: "same-origin",
         headers: {
@@ -243,14 +244,16 @@ export function useApprovals({
       const at = waiting.findIndex((o) => o.id === r.id);
       const after = await act(
         key,
-        `${API}/${encodeURIComponent(how === "kind" ? `${r.id}~kind` : r.id)}`,
+        how === "always"
+          ? `${API}/${encodeURIComponent(r.id)}/always`
+          : `${API}/${encodeURIComponent(how === "kind" ? `${r.id}~kind` : r.id)}`,
         "POST",
         { allow: how !== "deny", ...(typeof how === "number" ? { releaseMinutes: how } : {}) },
         how === "deny"
           ? null
           : how === "kind"
             ? { tone: "good", text: w.sameSaid(answer?.sameMinutes ?? 0) }
-            : { tone: "good", text: w.done(what) },
+            : { tone: "good", text: how === "always" ? w.alwaysSaid(nameOf(r.app)) : w.done(what) },
       );
       if (!after) return;
       if (how === "deny") setDenied({ id: r.id, what, app: nameOf(r.app), byKey: isKey(r.app) });

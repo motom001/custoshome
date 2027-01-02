@@ -23,9 +23,12 @@ const DEVICE_MAX = 300;
 
 const PAST = "approval.past";
 
-/** Which release the yes gave, that it was allowed along with another one, or that locking the access denied it. */
+/** Which release the yes gave, that it was allowed along with another one or for good, or that locking the access denied it. */
 export type How =
-  { minutes: number; kind?: true; release: string } | { along: true } | { locked: true };
+  | { minutes: number; kind?: true; release: string }
+  | { along: true }
+  | { locked: true }
+  | { always: true };
 
 export interface PastRequest extends Pick<
   Waiting,
@@ -168,6 +171,15 @@ export class RequestHistory {
     return (await this.over(accountId)).map(
       ({ connection: _connection, action: _action, call: _call, ...rest }) => rest,
     );
+  }
+
+  /** How often the person allowed the same action of the same app, among what is kept. */
+  async timesAllowed(accountId: string, asked: ApprovalRequest, shown: Waiting): Promise<number> {
+    const connection = markOf(asked)?.connection;
+    const action = actionIn(shown);
+    return (await this.stored(accountId)).filter(
+      (p) => p.outcome === "allowed" && p.connection === connection && p.action === action,
+    ).length;
   }
 
   /** The newest request for this very call. */

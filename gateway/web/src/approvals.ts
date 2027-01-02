@@ -7,6 +7,8 @@ import {
 } from "@basis-app/workbench";
 
 export interface Request extends WaitingApproval {
+  /** An admin may end the questions for good; `times`: how often they allowed the same lately. */
+  readonly lasting?: { readonly times: number };
   readonly overview?: string;
   readonly sameKind?: { readonly id: string; readonly choices: readonly string[] };
   /** This request waits for a file the person adds (#162); `given`: the one they added. */
@@ -85,6 +87,7 @@ export interface Past extends Named {
     readonly minutes?: number;
     readonly release?: string;
     readonly along?: true;
+    readonly always?: true;
     readonly locked?: true;
   };
   readonly plan?: string;
@@ -159,7 +162,9 @@ export type Title = { readonly en: string; readonly de: string };
 export type Lang = "en" | "de";
 export type Said = { readonly tone: "good" | "bad" | "info"; readonly text: string };
 export type Send = (url: string, method?: string, body?: unknown) => Promise<Response>;
-export type Reply = "allow" | "deny" | "kind" | number;
+export type Reply = "allow" | "deny" | "kind" | "always" | number;
+/** Who allowed the same this often is offered to end the questions without looking for it. */
+export const OFTEN = 3;
 
 /** A longer text shows its start; the rest unfolds. */
 export const LONG_LINES = 8;
@@ -236,6 +241,12 @@ export const WORDS = {
         : `The ${n} others that wait are allowed too.`,
     sameSaid: (minutes: number) =>
       `Allowed. For ${minutes} minutes you are not asked about this kind of change.`,
+    always: "Always allow without asking",
+    alwaysHelp: (app: string, what: string) =>
+      `Changes the rights of ${app}: ${what} then runs without asking, for every entry and until you take it back under “Rights”.`,
+    alwaysOften: (n: number) => `You have allowed this ${n} times lately.`,
+    alwaysSaid: (app: string) => `Allowed. ${app} no longer asks you about this.`,
+    forGood: "for good",
     wider: (system: string) => `Allow more in ${system}`,
     widerButton: (minutes: number) => `Any change for ${minutes} min`,
     widerHelp: (system: string) =>
@@ -414,6 +425,12 @@ export const WORDS = {
         : `Die ${n} anderen wartenden Anfragen dieser Art werden mit zugelassen.`,
     sameSaid: (minutes: number) =>
       `Zugelassen. ${minutes} Minuten lang wirst du bei Änderungen dieser Art nicht mehr gefragt.`,
+    always: "Immer ohne Rückfrage erlauben",
+    alwaysHelp: (app: string, what: string) =>
+      `Ändert die Berechtigung von ${app}: ${what} läuft dann ohne Rückfrage, für jeden Eintrag und bis du es unter „Berechtigungen“ zurücknimmst.`,
+    alwaysOften: (n: number) => `Das hast du in letzter Zeit schon ${n}-mal zugelassen.`,
+    alwaysSaid: (app: string) => `Zugelassen. ${app} fragt dich dafür nicht mehr.`,
+    forGood: "für immer",
     wider: (system: string) => `Mehr erlauben: ${system}`,
     widerButton: (minutes: number) => `${minutes} Min. jede Änderung`,
     widerHelp: (system: string) =>
@@ -569,6 +586,12 @@ export const kindInWords = (title: Title, choices: readonly string[], lang: Lang
   choices.length
     ? `${title[lang]} (${choices.map((c) => inWords(c, lang)).join(", ")})`
     : title[lang];
+
+/** "netcup: Home: Change a DNS record": a title that begins with its package does not name it twice. */
+export const inSystem = (system: string, what: string) => {
+  const [name] = system.split(": ");
+  return `${system}: ${what.startsWith(`${name!}: `) ? what.slice(name!.length + 2) : what}`;
+};
 
 export const minutesLeft = (until: number, now: number) =>
   Math.max(1, Math.ceil((until - now) / 60_000));
