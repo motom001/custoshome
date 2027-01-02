@@ -46,8 +46,13 @@ export const MANUAL_URL = "https://motom001.github.io/custoshome-website/{lang}/
 export const cataloguePage = (id: string, language: string) =>
   `https://motom001.github.io/custoshome-registry/${language.startsWith("de") ? "" : "en/"}package/${encodeURIComponent(id)}/index.html`;
 export const WORKBENCH_BASE = "/workbench";
-/** "My account": `MyAccount` of basis-app in the same page, `/account/<group>/<item>`. */
+/** "My account": a window over the page the person was on, `/account/<group>/<item>`. */
 export const ACCOUNT_BASE = "/account";
+/** The server has pages of its own below `/account`: setting up the second factor, and passkeys without this page. */
+export const isAccountPage = (pathname: string) =>
+  /^\/account(?:\/(?:account|security|interfaces|display|notifications|about)(?:\/[^/]+)?)?$/u.test(
+    pathname,
+  );
 /**
  * "My area", the work area beside the Workbench, for everyone signed in: what waits for my yes (a notification opens
  * it), and what my AI assistants and API keys did. Each person sees only their own.

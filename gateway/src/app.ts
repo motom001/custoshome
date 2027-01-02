@@ -10,6 +10,7 @@ import {
   McpTools,
   type Handler,
   OAuthServer,
+  Passkeys,
   PasswordLinks,
   PasswordSignIn,
   Rescue,
@@ -27,6 +28,7 @@ import {
   mcpRoutes,
   oauthRoutes,
   pageRoutes,
+  passkeyRoutes,
   restCallers,
   restRoutes,
   sessionOf,
@@ -127,15 +129,19 @@ export function createGateway(options: {
   const password = new PasswordSignIn(store, log, clock);
   const sessions = new Sessions(store, log, clock);
   const secondFactor = new SecondFactor(store, log, clock, key, NAME);
-  const flow = new SignInFlow(
+  const guard = new SignInGuard(store, log, clock);
+  const flow = new SignInFlow(store, log, clock, password, secondFactor, sessions, guard);
+  // Passkeys belong to the public https address; at any other one "My account" says so.
+  const passkeys = new Passkeys({
     store,
     log,
     clock,
-    password,
+    name: NAME,
+    publicUrl: () => issuer,
     secondFactor,
+    guard,
     sessions,
-    new SignInGuard(store, log, clock),
-  );
+  }).attach(flow);
   const oauth = new OAuthServer(store, log, { issuer, resourceName: NAME, clock });
   accounts.onAccessEnded((id) => sessions.endAccount(id));
   accounts.onAccessEnded((id) => oauth.endAccount(id));
@@ -327,7 +333,7 @@ export function createGateway(options: {
     packages,
     issuer,
     requests,
-    account: { accounts, passwords: password, secondFactor, links },
+    account: { accounts, passwords: password, secondFactor, links, guard },
     approvals,
     push,
     apiKeys,
@@ -425,6 +431,7 @@ export function createGateway(options: {
           mcp,
           rest,
           keys,
+          passkeyRoutes({ passkeys, flow, sessions, site: NAME, home: "/workbench" }),
           workbench,
           pageRoutes({
             site: NAME,
@@ -433,6 +440,7 @@ export function createGateway(options: {
             oauth,
             links,
             home: "/workbench",
+            passkeys: true,
             brand: { logo: LOGO_SVG },
             account: { accounts, passwords: password, secondFactor },
             ...(rescue ? { rescue } : {}),

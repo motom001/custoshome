@@ -4,7 +4,7 @@
  * (connections in the columns, systems with their groups and tools in the rows), and the users with the system
  * accounts of the packages (#85).
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   APP_BAR_TEXTS_DE,
   APP_BAR_TEXTS_EN,
@@ -16,6 +16,9 @@ import {
   MAINTENANCE_BAR_TEXTS_DE,
   MAINTENANCE_BAR_TEXTS_EN,
   MaintenanceBar,
+  QUESTION_TEXTS_DE,
+  QUESTION_TEXTS_EN,
+  Questions,
   type Reachability,
 } from "@basis-app/ui";
 import {
@@ -36,7 +39,7 @@ import {
   ConnectionPage,
   connectionParts,
   connectionPresetOf,
-  MyAccount,
+  MyAccountDialog,
   NewUser,
   Overview,
   PHONE_UP_TO,
@@ -62,6 +65,7 @@ import {
   parseLocation,
   useFrame,
   useNarrow,
+  usePageBelow,
   useConnections,
   useOverview,
   usePackages,
@@ -83,6 +87,7 @@ import {
   SUPPORT_URL,
   WORKBENCH_BASE,
   cataloguePage,
+  isAccountPage,
 } from "../../src/areas.ts";
 import { ApprovalList } from "./ApprovalList.tsx";
 import { ApprovalPage } from "./ApprovalPage.tsx";
@@ -92,7 +97,7 @@ import { Notifications } from "./Notifications.tsx";
 import { MyCallPage, useMyCalls } from "./MyCalls.tsx";
 import { useApprovals } from "./useApprovals.ts";
 import { FoundSection, SetupWindow, type SetupQueue, useFound } from "./Found.tsx";
-import { go, useWhere } from "./router.ts";
+import { go, router, useWhere } from "./router.ts";
 import { useWaitingApprovals } from "./waiting.ts";
 
 const TEXTS = {
@@ -113,8 +118,6 @@ const TEXTS = {
     "workbench.area.packages.name": "Packages",
     "workbench.area.packages.when": "connect a system of your home: Docker, the network, the NAS …",
     "custoshome.kind.mcpUpstream": "Pass-through to an MCP server",
-    "custoshome.back": "Back to the Workbench",
-    "custoshome.back.my-area": "Back to My area",
     "workbench.area.versions.name": "Versions",
     "workbench.area.versions.when": "see which version runs and whether a newer one is out",
     "workbench.area.backup.name": "Backup",
@@ -156,8 +159,6 @@ const TEXTS = {
     "workbench.area.packages.name": "Pakete",
     "workbench.area.packages.when":
       "ein System deines Zuhauses anbinden: Docker, das Netzwerk, das NAS …",
-    "custoshome.back": "Zurück zur Werkbank",
-    "custoshome.back.my-area": "Zurück zu Mein Bereich",
     "workbench.area.versions.name": "Versionen",
     "workbench.area.versions.when": "sehen, welche Version läuft und ob es eine neuere gibt",
     "workbench.area.backup.name": "Sicherung",
@@ -200,12 +201,9 @@ const MY_CALLS_TEXTS = {
   },
 };
 
-/** What CustosHome does not serve yet: passkeys. */
-const NOT_SERVED = ["passkeys"];
-
 /** `/account/<group>/<item>` of "My account". */
 function accountAt(pathname: string): { group?: string; item?: string } | null {
-  if (pathname !== ACCOUNT_BASE && !pathname.startsWith(`${ACCOUNT_BASE}/`)) return null;
+  if (!isAccountPage(pathname)) return null;
   const [group, item] = pathname.slice(ACCOUNT_BASE.length).split("/").filter(Boolean);
   return { ...(group ? { group } : {}), ...(item ? { item } : {}) };
 }
@@ -248,17 +246,27 @@ interface Me {
   readonly admin: boolean;
   /** The Workbench has an area for them. */
   readonly manages: boolean;
+  readonly picture?: string | null;
 }
 
-/** The person signed in, for the account menu of the AppBar. */
-function useMe(): Me | null {
+/** The person signed in, for the account menu of the AppBar; "My account" tells of a new name or picture. */
+function useMe() {
   const [me, setMe] = useState<Me | null>(null);
-  useEffect(() => {
-    void fetch("/api/me", { credentials: "same-origin" })
-      .then((r) => (r.ok ? (r.json() as Promise<Me>) : null))
-      .then(setMe, () => setMe(null));
+  const change = useCallback((to: Partial<Me>) => {
+    setMe((old) => old && { ...old, ...to });
   }, []);
-  return me;
+  useEffect(() => {
+    const read = async <T,>(url: string) => {
+      const answer = await fetch(url, { credentials: "same-origin" });
+      return answer.ok ? ((await answer.json()) as T) : null;
+    };
+    void (async () => {
+      setMe(await read<Me>("/api/me"));
+      const own = await read<{ picture?: string | null }>("/api/account");
+      if (own?.picture) change({ picture: own.picture });
+    })().catch(() => undefined);
+  }, [change]);
+  return [me, change] as const;
 }
 
 /** Signs out through the server's page: a form POST, as the sign-out button there does. */
@@ -271,7 +279,10 @@ function signOut() {
 }
 
 export function App({ reachability }: { readonly reachability: Reachability }) {
-  const where = useWhere();
+  const at = useWhere();
+  // "My account" is a window: below it stays the page the person came from.
+  const below = usePageBelow(router, isAccountPage, APPROVALS_BASE);
+  const where = { ...below, hash: below.covered ? "" : at.hash };
   const language = navigator.language.toLowerCase().startsWith("de") ? "de" : "en";
   const texts = useMemo(() => createTexts(language, TEXTS), [language]);
   const t = texts.t;
@@ -320,8 +331,8 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
   }, [area, packages]);
   const narrow = useNarrow(PHONE_UP_TO);
   const href = (to: string, entry?: string) => areas.href(to, entry);
-  const me = useMe();
-  const account = accountAt(where.pathname);
+  const [me, changeMe] = useMe();
+  const account = accountAt(at.pathname);
   const mine = myAreaAt(where.pathname);
   const approvals = useApprovals({
     texts,
@@ -482,9 +493,9 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
                 onRemoved={() => go(href("users"))}
               />
             ) : (
-              // Sign-in protection for everyone (no passkeys in CustosHome yet).
+              // Sign-in protection for everyone.
               <UsersLead texts={texts} narrow={narrow}>
-                <SignInProtection texts={texts} />
+                <SignInProtection texts={texts} passkeysApi="/api/passkeys/requirement" />
               </UsersLead>
             ),
         };
@@ -636,11 +647,13 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
             ? [{ id: "workbench", label: t("workbench.name"), href: WORKBENCH_BASE }]
             : []),
         ]}
-        {...(mine ? { current: "my-area" } : account ? {} : { current: "workbench" })}
+        current={mine ? "my-area" : "workbench"}
         {...(me
           ? {
               account: {
                 name: me.name,
+                id: me.id,
+                picture: me.picture ?? null,
                 detail: me.email,
                 accountHref: ACCOUNT_BASE,
                 signOut,
@@ -734,32 +747,6 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
               )
             }
           />
-        ) : account ? (
-          <MyAccount
-            texts={texts}
-            {...(account.group ? { section: account.group } : {})}
-            {...(account.item ? { item: account.item } : {})}
-            hrefOf={accountHref}
-            onSection={(group, item) => {
-              go(accountHref(group, item));
-            }}
-            back={
-              me?.manages
-                ? { href: WORKBENCH_BASE, label: t("custoshome.back") }
-                : { href: APPROVALS_BASE, label: t("custoshome.back.my-area") }
-            }
-            hide={NOT_SERVED}
-            {...(me?.manages ? { apiDocs: `${WORKBENCH_BASE}/tools` } : {})}
-            sections={[
-              {
-                id: "notifications",
-                title: t("workbench.approvals.push"),
-                icon: "activity",
-                content: <Notifications texts={texts} />,
-              },
-            ]}
-            storagePrefix="custoshome:"
-          />
         ) : (
           <Workbench
             areas={areas}
@@ -782,6 +769,35 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
           />
         )}
       </main>
+      {account && (
+        <MyAccountDialog
+          texts={texts}
+          {...(account.group ? { section: account.group } : {})}
+          {...(account.item ? { item: account.item } : {})}
+          hrefOf={accountHref}
+          onSection={(group, item) => {
+            go(accountHref(group, item));
+          }}
+          onClose={() => {
+            go(below.path);
+          }}
+          onAccount={({ account: { name, email }, picture }) => {
+            changeMe({ name, email, picture: picture ?? null });
+          }}
+          {...(me?.manages ? { apiDocs: `${WORKBENCH_BASE}/tools` } : {})}
+          sections={[
+            {
+              id: "notifications",
+              title: t("workbench.approvals.push"),
+              icon: "activity",
+              content: <Notifications texts={texts} />,
+            },
+          ]}
+          storagePrefix="custoshome:"
+        />
+      )}
+      {/* The Workbench brings its own. */}
+      {mine && <Questions texts={language === "de" ? QUESTION_TEXTS_DE : QUESTION_TEXTS_EN} />}
     </div>
   );
 }

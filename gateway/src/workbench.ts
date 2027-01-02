@@ -48,10 +48,10 @@ import { myCalls } from "./my-calls.ts";
 import type { PlanApprovals } from "./plans.ts";
 import { SAME_MINUTES } from "./same-kind.ts";
 import {
-  ACCOUNT_BASE,
   APPROVALS_BASE,
   AREAS,
   GROUPS,
+  isAccountPage,
   MANUAL_URL,
   OVERVIEW_COUNT,
   MY_CALLS_BASE,
@@ -481,11 +481,7 @@ export function workbenchRoutes(options: {
     if (!site || (request.method !== "GET" && request.method !== "HEAD")) return null;
     const path = decodeURIComponent(new URL(request.url).pathname);
     const inside = (base: string) => path === base || path.startsWith(`${base}/`);
-    // "My account" is the same page; the setup of the second factor stays a page of the server.
-    const account =
-      options.account !== undefined &&
-      inside(ACCOUNT_BASE) &&
-      !inside(`${ACCOUNT_BASE}/second-factor`);
+    const account = options.account !== undefined && isAccountPage(path);
     const alone = account || inside(APPROVALS_BASE) || inside(MY_CALLS_BASE);
     if (!inside(WORKBENCH_BASE) && !alone) return null;
     // The built files under /workbench/assets/ hold no data; every page needs a session.
