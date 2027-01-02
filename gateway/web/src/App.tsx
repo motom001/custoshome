@@ -87,7 +87,7 @@ import { Backup } from "./Backup.tsx";
 import { EncryptionPage } from "./EncryptionPage.tsx";
 import { Notifications } from "./Notifications.tsx";
 import { useApprovals } from "./useApprovals.ts";
-import { FoundSection, SetupBar, useFound, useSetup } from "./Found.tsx";
+import { FoundSection, SetupWindow, type SetupQueue, useFound } from "./Found.tsx";
 import { go, useWhere } from "./router.ts";
 import { useWaitingApprovals } from "./waiting.ts";
 
@@ -261,12 +261,9 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
   const apiKeys = useApiKeys({ visible: area === "api-keys" });
   // Every tool, as the REST API describes it for the person signed in (basis-app ADR 0005).
   const tools = useTools({ language, visible: area === "tools" });
-  // What CustosHome found stands at the bottom of the overview (ADR 0002); while findings are being set up, it stays
-  // loaded, so the bar above the Workbench can lead to the next one from the connection form.
-  const [setupOpen, setSetupOpen] = useState(false);
-  const found = useFound(area === "overview" || setupOpen);
-  const setup = useSetup(found, language, go);
-  useEffect(() => setSetupOpen(setup.queue !== null), [setup.queue]);
+  // What CustosHome found stands at the bottom of the overview (ADR 0002); the window over it sets findings up.
+  const found = useFound(area === "overview");
+  const [setup, setSetup] = useState<SetupQueue | null>(null);
   // The package page knows only packages of a fetched catalogue, so the official catalogue is fetched once when the
   // area opens, not only by the button "Fetch catalogue". Quietly: the button spins only for who pressed it.
   const fetched = useRef(false);
@@ -338,10 +335,7 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
               <FoundSection
                 found={found}
                 language={language}
-                pending={setup.pending}
-                onSetup={setup.begin}
-                onInstall={setup.install}
-                onCancel={setup.cancel}
+                onSetup={(items) => setSetup({ items, index: 0 })}
               />
             </>
           ),
@@ -628,14 +622,16 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
           : {})}
         texts={language === "de" ? APP_BAR_TEXTS_DE : APP_BAR_TEXTS_EN}
       />
-      {setup.queue && !setup.pending && (
-        <SetupBar
+      {setup && (
+        <SetupWindow
+          queue={setup}
+          setQueue={setSetup}
+          found={found}
+          view={packages}
+          connections={connections}
+          texts={texts}
           language={language}
-          name={setup.queue.name}
-          index={setup.queue.index}
-          total={setup.queue.keys.length}
-          onNext={setup.next}
-          onEnd={setup.end}
+          onOpen={(entry) => go(href("connections", entry))}
         />
       )}
       <main className="ch-main">

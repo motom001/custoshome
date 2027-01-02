@@ -58,8 +58,7 @@ body {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
   gap: var(--ba-space-3, 12px);
 }
-.ch-found__card,
-.ch-found__install {
+.ch-found__card {
   display: flex;
   flex-direction: column;
   gap: var(--ba-space-2, 8px);
@@ -68,12 +67,8 @@ body {
   border-radius: var(--ba-radius, 12px);
   background: var(--ba-surface, #fff);
 }
-.ch-found__card > *,
-.ch-found__install > * {
+.ch-found__card > * {
   margin: 0;
-}
-.ch-found__install {
-  border-color: var(--ba-accent, #1d4e89);
 }
 .ch-found__card-head {
   display: flex;
@@ -90,12 +85,6 @@ body {
 .ch-found__package {
   color: var(--ba-muted, #4b5565);
   font-size: 0.875rem;
-}
-/* The install question inside its tile: no second frame. */
-.ch-found__card .ch-found__install {
-  padding: 0;
-  border: 0;
-  background: none;
 }
 .ch-found__quiet {
   color: var(--ba-muted, #4b5565);
@@ -124,10 +113,6 @@ body {
   margin: 0;
   padding: 0;
 }
-.ch-found__rights {
-  margin: 0;
-  padding-left: var(--ba-space-5, 20px);
-}
 .ch-found__unknown-list {
   display: flex;
   flex-direction: column;
@@ -149,19 +134,6 @@ body {
 }
 .ch-found__value {
   overflow-wrap: anywhere;
-}
-
-/* While findings are set up one after the other: which one, and the way to the next. */
-.ch-setup {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--ba-space-2, 8px) var(--ba-space-4, 16px);
-  padding: var(--ba-space-2, 8px) var(--ba-space-5, 20px);
-  background: var(--ba-accent-soft);
-  color: var(--ba-ink);
-  border-bottom: 1px solid var(--ba-line);
 }
 
 /* Encryption (#142): the emergency sheet, the key and what is sealed with it. */
