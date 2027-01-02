@@ -53,7 +53,13 @@ import { createPackages, type LocalServices } from "./packages.ts";
 import { LOGO_SVG } from "./logo.ts";
 import { toolsWithOrigin, withProgram } from "./origin.ts";
 import { inOwnWindow } from "./own-window.ts";
-import { type Log, auditToLog, logRequests } from "@basis-app/workbench/server";
+import {
+  type ErrorStore,
+  type Log,
+  type ReportStore,
+  auditToLog,
+  logRequests,
+} from "@basis-app/workbench/server";
 import { createGatewayLog } from "./log.ts";
 import { createMaintenance } from "./maintenance.ts";
 import { toolsForRest, withPlans } from "./rest-plans.ts";
@@ -124,6 +130,9 @@ export function createGateway(options: {
   technicalLog?: Log;
   /** `CUSTOSHOME_LOG_LEVEL`, until an admin chooses a level under "Logging". */
   logLevel?: string;
+  /** Errors and what people report (area "Reported errors"); default in memory. */
+  errorStore?: ErrorStore;
+  reportStore?: ReportStore;
   /** For tests: the fetch of the MCP client towards upstream servers (Home Assistant …). */
   fetch?: typeof fetch;
   clock?: () => number;
@@ -386,6 +395,16 @@ export function createGateway(options: {
     push,
     apiKeys,
     technicalLog,
+    ...(options.errorStore ? { errorStore: options.errorStore } : {}),
+    ...(options.reportStore ? { reportStore: options.reportStore } : {}),
+    ...(data
+      ? {
+          folders: [
+            { id: "data", path: data.dir },
+            { id: "backups", path: data.backups },
+          ],
+        }
+      : {}),
     ...(options.logLevel ? { logLevel: options.logLevel } : {}),
     ...(safekeeping ? { safekeeping } : {}),
     ...(options.site ? { site: options.site } : {}),

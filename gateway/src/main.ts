@@ -1,5 +1,6 @@
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import {
   Accounts,
   AuditLog,
@@ -13,7 +14,12 @@ import {
   parseTrust,
   sqliteStore,
 } from "@basis-app/server";
-import { auditToLog, startLog } from "@basis-app/workbench/server";
+import {
+  auditToLog,
+  sqliteErrorStore,
+  sqliteReportStore,
+  startLog,
+} from "@basis-app/workbench/server";
 import { NAME, VERSION, createGateway } from "./app.ts";
 import { DATABASE_FILE, PACKAGES_FOLDER } from "./backup.ts";
 import { backupFolder, checkWritable } from "./data-owner.ts";
@@ -129,6 +135,8 @@ const database = reopenableStore(() => sqliteStore({ path: join(dir, DATABASE_FI
 const { store } = database;
 // Keeps the log as an admin chose it, and writes start and stop.
 await startLog({ log, store: store.settings, logLevel, version: VERSION });
+// Reports may carry pictures, so they have a file of their own; a backup leaves it out.
+const reported = new DatabaseSync(join(dir, "errors.db"));
 const envUrl = envSetting("PUBLIC_URL");
 const savedUrl = (await store.settings.get<string>(PUBLIC_URL_KEY)) ?? undefined;
 const firstStart = (await store.accounts.list()).length === 0;
@@ -162,6 +170,8 @@ async function start(publicUrl: string | undefined) {
     },
     issuer,
     technicalLog: log,
+    errorStore: sqliteErrorStore(reported),
+    reportStore: sqliteReportStore(reported),
     ...(logLevel ? { logLevel } : {}),
     rescueFile: join(dir, "RESCUE"),
     blobs: folderBlobs(join(dir, PACKAGES_FOLDER)),

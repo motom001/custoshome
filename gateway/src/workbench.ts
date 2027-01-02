@@ -32,7 +32,13 @@ import {
   createAreaList,
   createBackupServer,
   createCallsServer,
+  createErrorsServer,
   createLogServer,
+  createReportsServer,
+  createSystemHealth,
+  type ErrorStore,
+  manualIndex,
+  type ReportStore,
   type Log,
   type CallsRequestLog,
   createPackagesServer,
@@ -54,6 +60,7 @@ import {
   GROUPS,
   isAccountPage,
   MANUAL_URL,
+  REPOSITORY,
   OVERVIEW_COUNT,
   MY_CALLS_BASE,
   SUPPORT_URL,
@@ -109,6 +116,11 @@ export function workbenchRoutes(options: {
   /** The log of what CustosHome did, and how it is kept. */
   technicalLog: Log;
   logLevel?: string;
+  /** Errors and what people report; default in memory. */
+  errorStore?: ErrorStore;
+  reportStore?: ReportStore;
+  /** Folders whose free space System health shows. */
+  folders?: readonly { readonly id: string; readonly path: string }[];
   /** Maintenance mode (#174). */
   maintenance: CustosMaintenance;
   /** Folder of the built page (`gateway/web/dist`); without it only the JSON routes answer. */
@@ -249,11 +261,33 @@ export function workbenchRoutes(options: {
     actor: async (request) => (await actorOf(request))?.account?.email ?? "unknown",
     ...(options.logLevel ? { logLevel: options.logLevel } : {}),
   });
+  const logger = options.technicalLog.module("workbench");
+  const actorName = async (request: Request) =>
+    (await actorOf(request))?.account?.email ?? "unknown";
+  const errors = createErrorsServer({
+    version: VERSION,
+    actor: actorName,
+    logger,
+    ...(options.errorStore ? { store: options.errorStore } : {}),
+  });
+  // What people send with "Report an error"; it arrives in the same area.
+  const reports = createReportsServer({
+    account: async (request) => (await actorOf(request))?.account?.id ?? null,
+    actor: actorName,
+    logger,
+    ...(options.reportStore ? { store: options.reportStore } : {}),
+  });
+  const health = createSystemHealth({
+    store: store.settings,
+    folders: options.folders ?? [],
+    logger,
+  });
   const workbench = createWorkbenchServer({
     areas,
     store: store.settings,
-    logger: options.technicalLog.module("workbench"),
+    logger,
     counters: {
+      errors: async () => (await errors.counter()) + (await reports.counter()),
       packages: () => packages.installedCounter(),
       connections: () => packages.connectionsCounter(),
       "ai-assistants": () => options.oauth.connectionCount(),
@@ -264,11 +298,34 @@ export function workbenchRoutes(options: {
       found: async () => ({ todo: options.packages.discovery?.open() ?? 0 }),
     },
     // Connections in trouble and the failed calls of the last day, each leading right there (#211).
-    overview: [packages.connectionsOverview, calls.overview, ...(keep?.overview ?? [])],
+    overview: [
+      packages.connectionsOverview,
+      calls.overview,
+      ...(keep?.overview ?? []),
+      errors.overview,
+      reports.overview,
+      health.overview,
+    ],
+    // Besides the areas and their settings the search finds people, and the manual on the website: its index is fetched
+    // when somebody searches, at most once a day.
+    search: {
+      entries: [
+        {
+          area: "users",
+          entries: async () =>
+            (await store.accounts.list()).map(({ id, name, email }) => ({
+              id,
+              title: name,
+              text: email,
+            })),
+        },
+      ],
+      manual: manualIndex({ href: MANUAL_URL }),
+    },
     app: {
       name: NAME,
       version: VERSION,
-      repository: "https://github.com/motom001/custoshome",
+      repository: `https://github.com/${REPOSITORY}`,
       manualUrl: MANUAL_URL,
       sponsorUrl: SUPPORT_URL,
       ...(latestVersion ? { latestVersion } : {}),
@@ -287,6 +344,9 @@ export function workbenchRoutes(options: {
       ...versions.rules,
       ...calls.rules,
       ...logServer.rules,
+      ...errors.rules,
+      ...reports.rules,
+      ...health.rules,
       ...(keep?.rules ?? []),
       rule("*", "/api/rights*", "rights"),
       rule("*", "/api/accounts*", "users"),
@@ -469,6 +529,12 @@ export function workbenchRoutes(options: {
         { headers: asked.headers },
       );
     }
+    // Everyone signed in may report an error and see what became of it; so does the page by itself.
+    if (path === "/api/client-errors" || /^\/api\/reports(?:\/|$)/u.test(path)) {
+      if (!(await actorOf(request))?.account)
+        return Response.json({ error: "signed-out" }, { status: 401 });
+      return (await errors.handle(request)) ?? (await reports.handle(request));
+    }
     const done = await ownCalls(request);
     if (done) return done;
     const look = path.startsWith("/api/look") ? await workbench.handle(request) : null;
@@ -481,6 +547,9 @@ export function workbenchRoutes(options: {
       (await versions.handle(request)) ??
       (await calls.handle(request)) ??
       (await logServer.handle(request)) ??
+      (await errors.handle(request)) ??
+      (await reports.handle(request)) ??
+      (await health.handle(request)) ??
       (await keep?.api(request, info)) ??
       (accountApi && !mine ? await accountApi(request) : undefined) ??
       (serviceAccountsApi ? await serviceAccountsApi(request) : undefined) ??
@@ -520,10 +589,18 @@ export function workbenchRoutes(options: {
     return site.page();
   };
 
-  return async (request, info) =>
-    (await keep?.emergency(request, info)) ??
-    (await api(request, info)) ??
-    (await page(request, info));
+  return async (request, info) => {
+    try {
+      return (
+        (await keep?.emergency(request, info)) ??
+        (await api(request, info)) ??
+        (await page(request, info))
+      );
+    } catch (error) {
+      await errors.capture(error);
+      throw error;
+    }
+  };
 }
 
 /**

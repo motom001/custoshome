@@ -148,6 +148,31 @@ describe("the Workbench of CustosHome", () => {
       expect(all).not.toContain(secret);
   });
 
+  it("takes reports from everyone signed in and shows them to those who look after it", async () => {
+    const kim = { cookie: await signIn("kim@example.org", "demo-password-person") };
+    const sam = { cookie: await signIn("sam@example.org", "demo-password-admin") };
+    const send = (headers: Record<string, string>) =>
+      fetch(`${base}/api/reports`, {
+        method: "POST",
+        headers: { ...headers, origin: base, "content-type": "application/json" },
+        body: JSON.stringify({ text: "The list stays empty." }),
+      });
+    expect((await send({})).status).toBe(401);
+    expect((await send(kim)).status).toBeLessThan(300);
+    const counts = (await (
+      await fetch(`${base}/api/workbench/counts`, { headers: sam })
+    ).json()) as object;
+    expect(JSON.stringify(counts)).toContain("errors");
+    for (const path of ["errors", "reports", "health"]) {
+      const at = `${base}/api/workbench/${path}`;
+      expect((await fetch(at)).status, path).toBe(401);
+      expect((await fetch(at, { headers: kim })).status, path).toBe(401);
+      expect((await fetch(at, { headers: sam })).status, path).toBe(200);
+    }
+    const list = await (await fetch(`${base}/api/workbench/reports`, { headers: sam })).text();
+    expect(list).toContain("The list stays empty.");
+  });
+
   it("keeps the sign-in protection with the provider to those who look after it", async () => {
     const paths = ["/api/account/sign-in-protection", "/api/oidc"];
     const kim = { cookie: await signIn("kim@example.org", "demo-password-person") };
@@ -339,6 +364,7 @@ describe("the Workbench of CustosHome", () => {
     // Nothing installed, connected or found yet; the rights have no count.
     expect(frame.counts).toEqual({
       packages: 0,
+      errors: 0,
       connections: 0,
       users: 2,
       "ai-assistants": 0,

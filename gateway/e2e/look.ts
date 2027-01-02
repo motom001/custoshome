@@ -1165,6 +1165,8 @@ try {
       ["call-log", "/workbench/calls/settings"],
       ["logging", "/workbench/logging"],
       ["log", "/workbench/log"],
+      ["errors", "/workbench/errors"],
+      ["health", "/workbench/health"],
     ] as const) {
       await p.goto(BASE + path);
       const shows = {
@@ -1173,6 +1175,8 @@ try {
         "call-log": ".ba-calls-log form",
         logging: "main form",
         log: ".ba-log-list a",
+        errors: ".ba-wb-right h1",
+        health: ".ba-wb-right h1, main h1",
       };
       await p.waitForSelector(name in shows ? shows[name as keyof typeof shows] : ".ch-ap", {
         timeout: 15_000,

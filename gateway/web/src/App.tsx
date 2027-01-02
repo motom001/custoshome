@@ -32,7 +32,12 @@ import {
   CallList,
   CallPage,
   CallsSettingsPage,
+  AboutDialog,
+  HealthPage,
   LogDetail,
+  ReportDialog,
+  errorsArea,
+  useWorkbenchSearch,
   LogList,
   LoggingPage,
   useLog,
@@ -96,6 +101,8 @@ import {
   isAccountPage,
 } from "../../src/areas.ts";
 import { LOG_TEXTS_DE, LOG_TEXTS_EN } from "../../src/log-texts.ts";
+import { REPOSITORY } from "../../src/areas.ts";
+import { VERSION, aboutApp, reportDetails, trail } from "./about.ts";
 import { ApprovalList } from "./ApprovalList.tsx";
 import { ApprovalPage } from "./ApprovalPage.tsx";
 import { Backup } from "./Backup.tsx";
@@ -368,6 +375,10 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
   // The log knows accounts by their id.
   const nameOf = (id: string) => users.list?.find((u) => u.id === id)?.name ?? id;
   const mayManage = (path: string) => frame.managed === null || !!frame.managed?.includes(path);
+  const search = useWorkbenchSearch({ areas, texts, managed: frame.managed ?? null });
+  // The two windows of the menu under the name.
+  const [opened, setOpened] = useState<"report" | "about" | null>(null);
+  useEffect(() => trail.visit(where.pathname), [where.pathname]);
   const myRow = users.list?.find((u) => u.id === me?.id);
 
   const mineName =
@@ -635,6 +646,18 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
             />
           ),
         };
+      case "errors":
+        return errorsArea({
+          texts,
+          entry,
+          narrow,
+          app: { name: t("custoshome.name"), version: VERSION, repository: REPOSITORY },
+          hrefOf: (id) => href("errors", id),
+          onRemoved: () => go(href("errors")),
+          nameOf,
+        });
+      case "health":
+        return { page: <HealthPage texts={texts} narrow={narrow} /> };
       case "maintenance-mode":
         return { page: <MaintenancePage texts={texts} narrow={narrow} /> };
       case "backup":
@@ -699,6 +722,7 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
             : []),
         ]}
         current={mine ? "my-area" : "workbench"}
+        {...(mine || !me?.manages ? {} : { search })}
         {...(me
           ? {
               account: {
@@ -707,6 +731,9 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
                 picture: me.picture ?? null,
                 detail: me.email,
                 accountHref: ACCOUNT_BASE,
+                // Reports arrive in the area "Reported errors".
+                report: { onSelect: () => setOpened("report") },
+                about: { onSelect: () => setOpened("about") },
                 signOut,
               },
             }
@@ -723,6 +750,17 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
           texts={texts}
           language={language}
           onOpen={(entry) => go(href("connections", entry))}
+        />
+      )}
+      {opened === "report" && (
+        <ReportDialog texts={texts} details={reportDetails} onClose={() => setOpened(null)} />
+      )}
+      {opened === "about" && (
+        <AboutDialog
+          texts={texts}
+          app={aboutApp(language)}
+          logo={logoMark}
+          onClose={() => setOpened(null)}
         />
       )}
       {/* Signing in again, also on the pages outside the Workbench: My account and the approvals. */}
@@ -846,6 +884,7 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
               content: <Notifications texts={texts} />,
             },
           ]}
+          about={aboutApp(language)}
           storagePrefix="custoshome:"
         />
       )}
