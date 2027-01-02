@@ -79,7 +79,7 @@ Ein anderes Image oder andere Einstellungen kann niemand mitgeben: CustosHome ni
 
 **Passkeys.** Unter **Mein Konto → Sicherheit → Passkeys** legt jeder seine eigenen an und meldet sich dann mit Fingerabdruck, Gesicht oder Geräte-PIN an. Ein Passkey gehört zur öffentlichen https-Adresse von CustosHome (`CUSTOSHOME_PUBLIC_URL`) und gilt nur dort.
 
-**Anmeldeschutz.** In der Werkbank unter **Anmeldeschutz** legst du fest, nach wie vielen Fehlversuchen eine Anmeldung wie lange gesperrt ist, welche Adressen nie gesperrt werden und wer einen zweiten Faktor oder einen Passkey braucht. Dort stehen auch die gesperrten Anmeldungen, mit **Entsperren**. Die Anmeldung über einen eigenen Anbieter (OpenID Connect, zum Beispiel Authentik oder Keycloak) richtest du ebenfalls dort ein; die Seite nennt die Adresse, die beim Anbieter einzutragen ist. Bis dahin ist sie aus.
+**Anmeldeschutz.** In der Werkbank unter **Anmeldeschutz** legst du fest, nach wie vielen Fehlversuchen eine Anmeldung wie lange gesperrt ist, welche Adressen nie gesperrt werden und wer einen zweiten Faktor oder einen Passkey braucht. Dort stehen auch die gesperrten Anmeldungen, mit **Freigeben**. Die Anmeldung über einen eigenen Anbieter (OpenID Connect, zum Beispiel Authentik oder Keycloak) richtest du ebenfalls dort ein; die Seite nennt die Adresse, die beim Anbieter einzutragen ist. Bis dahin ist sie aus.
 
 ## Rückfragen und Mitteilungen
 
