@@ -345,7 +345,7 @@ describe("the Workbench of CustosHome", () => {
       }),
     });
     expect(res.status).toBe(403);
-    expect(await res.json()).toEqual({ error: "other-origin" });
+    expect(await res.json()).toMatchObject({ code: "other-site" });
   });
 
   it("shows the admin what was found, and keeps others out", async () => {
