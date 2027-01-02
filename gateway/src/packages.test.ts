@@ -244,7 +244,7 @@ describe("the lock of a package's tool for AI assistants (#134)", () => {
     });
     const actor = { account, via: "session", viaId: "s", fresh: true } as const;
     await gateway.moveRights();
-    const columns = [{ kind: "connection-default" }, { kind: "connection", id: "claude" }] as const;
+    const columns = [{ kind: "connection", id: "claude" }] as const;
     const all = ["C", "R", "U", "D", "X"] as const;
     const allow = (row: string, rights: readonly (typeof all)[number][]) =>
       Promise.all(
@@ -261,10 +261,11 @@ describe("the lock of a package's tool for AI assistants (#134)", () => {
     await allow("docker", all);
     expect(await decide("docker.images.old", "claude")).not.toBe("deny");
 
-    // The update brings the locked tool: what the package allows holds for it too, for a new app as well.
+    // The update brings the locked tool: what the package allows holds for it too. A new app may do nothing yet.
     gateway.tools.add(tool("docker.images.remove", { assistant: "none" }));
     expect(await decide("docker.images.remove", "claude")).not.toBe("deny");
-    expect(await decide("docker.images.remove", "new-app")).not.toBe("deny");
+    expect(await decide("docker.images.old", "new-app")).toBe("deny");
+    expect(await decide("docker.images.remove", "new-app")).toBe("deny");
     // Closed in its own row, it stays closed until the package is allowed again.
     await gateway.rights.setGrant(actor, {
       column: { kind: "connection", id: "claude" },

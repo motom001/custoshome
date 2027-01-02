@@ -53,6 +53,7 @@ import {
   AiAssistantPage,
   useAiAssistants,
   useApiKeys,
+  useRights,
   MaintenancePage,
   BrandMark,
   ConnectionList,
@@ -230,15 +231,15 @@ const MY_CALLS_TEXTS = {
     ...TEXTS.en,
     "workbench.calls.title": "My calls",
     "workbench.calls.lead":
-      "What your AI assistants and API keys did in your name, newest first, and what you called yourself. Choose a call to see how it ended. Only you see this list.",
-    "workbench.calls.none": "Nothing was called in your name yet.",
+      "What your AI assistants did in your name, newest first, what you called yourself, and what the API keys did that you answer for. Choose a call to see how it ended.",
+    "workbench.calls.none": "Nothing was called yet.",
   },
   de: {
     ...TEXTS.de,
     "workbench.calls.title": "Meine Aufrufe",
     "workbench.calls.lead":
-      "Was deine KI-Assistenten und API-Schlüssel in deinem Namen getan haben, das Neueste zuerst, und was du selbst aufgerufen hast. Wähle einen Aufruf, um zu sehen, wie er ausging. Diese Liste siehst nur du.",
-    "workbench.calls.none": "In deinem Namen wurde noch nichts aufgerufen.",
+      "Was deine KI-Assistenten in deinem Namen getan haben, das Neueste zuerst, was du selbst aufgerufen hast und was die API-Schlüssel getan haben, für die du zuständig bist. Wähle einen Aufruf, um zu sehen, wie er ausging.",
+    "workbench.calls.none": "Es wurde noch nichts aufgerufen.",
   },
 };
 
@@ -388,8 +389,12 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
   const log = useLog({ visible: area === "log" });
   // The outcome a link to Calls asks for, from the card "Failed calls" of the overview.
   const callsResult = new URLSearchParams(where.search).get("result");
-  // Every API key of every account, for admins (basis-app #319).
-  const apiKeys = useApiKeys({ visible: area === "api-keys" });
+  // The API keys of CustosHome, for admins; a user's page names those the person is responsible for.
+  const apiKeys = useApiKeys({
+    visible: area === "api-keys" || area === "users" || area === "log",
+  });
+  // What each AI assistant and API key may do, from the one table of rights.
+  const rights = useRights({ enabled: area === "ai-assistants" || area === "api-keys" });
   // Every tool, as the REST API describes it for the person signed in (basis-app ADR 0005).
   const tools = useTools({ language, visible: area === "tools" });
   // "Test" on the page of a connection, always as oneself: "View as" belongs to the area Tools.
@@ -422,7 +427,10 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
   const usersClient = useMemo(() => usersApi(), []);
   const users = useUsers(usersClient);
   // The log knows accounts by their id.
-  const nameOf = (id: string) => users.list?.find((u) => u.id === id)?.name ?? id;
+  const nameOf = (id: string) =>
+    users.list?.find((u) => u.id === id)?.name ??
+    apiKeys.keys?.find((k) => `key:${k.id}` === id)?.name ??
+    id;
   const mayManage = (path: string) => frame.managed === null || !!frame.managed?.includes(path);
   const search = useWorkbenchSearch({ areas, texts, managed: frame.managed ?? null });
   // The two windows of the menu under the name.
@@ -575,7 +583,7 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
               texts={texts}
               {...(entry === undefined ? {} : { entry })}
               narrow={narrow}
-              keysHref={accountHref("interfaces", "keys")}
+              {...(mayManage("api-keys") ? { keysHref: href("api-keys") } : {})}
             />
           ),
         };
@@ -611,6 +619,7 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
                 viewerManagesAll={myRow ? managesAll(myRow) : false}
                 narrow={narrow}
                 onRemoved={() => go(href("users"))}
+                apiKeys={{ keys: apiKeys.keys, hrefOf: (id) => href("api-keys", id) }}
               />
             ) : (
               <UsersLead texts={texts} narrow={narrow} />
@@ -632,6 +641,7 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
           list: (
             <AiAssistantList
               view={assistants}
+              rights={rights}
               texts={texts}
               {...cur}
               hrefOf={(e) => href("ai-assistants", e)}
@@ -645,7 +655,7 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
               {...(entry === undefined ? {} : { entry })}
               narrow={narrow}
               rightsHref={href("rights")}
-              rightsApi="/api/rights"
+              rights={rights}
               callsHref={(a) => callsOfHref(href("calls"), "assistant", a.id)}
               hrefOf={(e) => href("ai-assistants", e)}
               go={(to) => go(to)}
@@ -655,7 +665,13 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
       case "api-keys":
         return {
           list: (
-            <ApiKeyList view={apiKeys} texts={texts} {...cur} hrefOf={(e) => href("api-keys", e)} />
+            <ApiKeyList
+              view={apiKeys}
+              texts={texts}
+              rights={rights}
+              {...cur}
+              hrefOf={(e) => href("api-keys", e)}
+            />
           ),
           page: (
             <ApiKeyPage
@@ -663,8 +679,12 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
               texts={texts}
               {...(entry === undefined ? {} : { entry })}
               narrow={narrow}
-              accountHref={accountHref("interfaces", "keys")}
               here={href("api-keys", entry)}
+              rights={rights}
+              rightsHref={href("rights")}
+              callsHref={(k) => callsOfHref(href("calls"), "key", k.id)}
+              hrefOf={(e) => href("api-keys", e)}
+              go={(to) => go(to)}
             />
           ),
         };

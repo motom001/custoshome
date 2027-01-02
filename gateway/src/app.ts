@@ -77,8 +77,8 @@ import { workbenchRoutes } from "./workbench.ts";
  * confirmation of writes and the audit log. This file only puts them together and adds the tools.
  *
  * Tools are named `<system>.<group>.<tool>`; the assistant sees them with `_` instead of `.`.
- * A new connection starts read-only (`connectionDefault: "read"`): writes need the admin to allow them in the
- * rights matrix, and then still a confirmation per call.
+ * A new AI assistant or API key may do nothing until an admin allows it in the table of rights, and a package added
+ * later is closed for all of them. What is set to "ask" waits for a person under "Approvals".
  */
 
 export { NAME, VERSION };
@@ -173,11 +173,13 @@ export function createGateway(options: {
   const oauth = new OAuthServer(store, log, { issuer, resourceName: NAME, clock });
   accounts.onAccessEnded((id) => sessions.endAccount(id));
   accounts.onAccessEnded((id) => oauth.endAccount(id));
-  // API keys for scripts and other programs (basis-app #45): read or write, never more than their person.
-  // Making, extending and revoking a key happens in the browser; the log line names the key.
+  // API keys for scripts and other programs. They belong to CustosHome, not to a person: only their own column of the
+  // rights counts, one person is responsible, and the people named there answer their questions. Admins manage them in
+  // the browser; the log line names the key.
   const apiKeys = new ApiKeys({
     store,
     clock,
+    standalone: true,
     log: {
       record: async (e) => {
         const { via, viaId, key, ...details } = e.details ?? {};
@@ -193,8 +195,8 @@ export function createGateway(options: {
       },
     },
   });
-  accounts.onAccessEnded(async (id) => {
-    await apiKeys.endAccount(id);
+  accounts.onAccessEnded(async (id, by) => {
+    await apiKeys.endAccount(id, by);
   });
   // Sign-in through a provider (OpenID Connect): off until an admin sets it up under Sign-in protection.
   const provider = new Oidc({
@@ -250,6 +252,9 @@ export function createGateway(options: {
     // assistants and for API keys.
     lockKeys: true,
     groupsOpenLocked: true,
+    // A new AI assistant or API key may do nothing until an admin allows it. These two reach nothing by themselves: a
+    // plan is what the person allows, and an address takes files only for tools it may use.
+    startRows: { "custoshome.plan": "read", "custoshome.upload": "read" },
     groups: [
       { name: "custoshome", title: { en: "CustosHome", de: "CustosHome" } },
       { name: "custoshome.gateway", title: { en: "Gateway", de: "Gateway" } },
@@ -275,12 +280,16 @@ export function createGateway(options: {
   // An assistant or a program may hand in all its steps first; the person allows them once (#156).
   const plans = new Plans(store, log, clock);
   const approvals = new PlanApprovals(
-    { store, log, clock, push, url: `${new URL(issuer).origin}${APPROVALS_BASE}` },
+    { store, log, clock, push, url: `${new URL(issuer).origin}${APPROVALS_BASE}`, keys: apiKeys },
     plans,
     uploads,
     edits,
   );
   accounts.onAccessEnded((id) => approvals.endAccount(id));
+  apiKeys.onEnded(async (callerId, _key, why) => {
+    uploads.endAccount(callerId);
+    await (why === "paused" ? approvals.pause(callerId) : approvals.endAccount(callerId));
+  });
   accounts.onAccessEnded((id) => push.endAccount(id));
   const confirmations = new PlanConfirmations({
     store,
@@ -454,7 +463,7 @@ export function createGateway(options: {
       authenticate: callers,
     }),
   );
-  // "My account" → API keys, for every person signed in.
+  // Workbench → API keys for the admins; "My account" shows the ones a person is responsible for.
   const keysApi = apiKeyRoutes({
     keys: apiKeys,
     authenticate: async (request) => {
@@ -552,13 +561,18 @@ export function createGateway(options: {
     log,
     apiKeys,
     /**
-     * Read rules and levels of before become the one table of rights, once; nothing an app may do changes (basis-app
-     * ADR 0006). Run it when the packages are loaded, so that every tool is compared before and after.
+     * Read rules and levels of before become the one table of rights, new AI assistants and API keys start with nothing,
+     * and keys of a person become keys of CustosHome, each once; nobody may do more than before (basis-app ADR 0006). Run
+     * it when the packages are loaded, so that every tool is compared before and after.
      */
     async moveRights() {
       const connections = (await store.oauth.listGrants()).map((g) => g.id);
       const keys = (await store.apiKeys.list()).map((k) => k.id);
-      return rights.moveToTable({ connections, keys });
+      const moved = await rights.moveToTable({ connections, keys });
+      const installed = (await packages.manager.installed()).map((p) => p.id);
+      await rights.startWithNothing({ connections, keys, installed });
+      await approvals.keepLocksOfKeys(() => apiKeys.standAlone(rights));
+      return moved;
     },
     rescue,
     packages,

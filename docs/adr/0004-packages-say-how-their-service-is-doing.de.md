@@ -98,7 +98,7 @@ Ein Paket rät nie: Was es nicht sagen kann, ist `unknown` oder null. Eine Ergä
 
 `service.items.list`, `service.sensors.list` und `service.help.list`, über MCP und die REST-API wie jedes Werkzeug. Die ersten beiden fragen alle Verbindungen, die der Aufrufer lesen darf, auf einmal, genau wie `home.*`: Jeder Eintrag trägt seine `source`, was nicht antwortet, steht unter `failed`, und es entscheiden die Rechte des Werkzeugs im jeweiligen Paket. Eine Quelle hat 20 statt 5 Sekunden, weil eine FRITZ!Box ein Dutzend Fragen nacheinander beantwortet. Der Code zum Fragen ist derselbe wie bei `home` (`ask-every.ts`).
 
-Ein API-Schlüssel hat unter Berechtigungen seine eigene Spalte, ein Programm braucht also kein eigenes Konto. Ein neuer Schlüssel darf alles lesen, was sein Mensch darf; dort wird er auf die Werkzeuge `service` begrenzt.
+Ein API-Schlüssel hat unter Berechtigungen seine eigene Spalte, ein Programm braucht also kein eigenes Konto. Ein neuer Schlüssel darf nichts; dort werden ihm nur die Werkzeuge `service` erlaubt.
 
 ### 4. CustosHome sieht nichts im Internet nach
 

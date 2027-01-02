@@ -53,7 +53,7 @@ The groups are the rows of the matrix between the system and the single tool.
 
 ### 5. The rights matrix
 
-_Since December 2026 this is one table with create, read, update, delete and execute per tool ([basis-app ADR 0006](https://github.com/motom001/basis-app/blob/main/docs/adr/0006-one-table-of-rights.md)). The four levels below are history; columns, rows, the start read-only and "never more than its person" still hold._
+_Since December 2026 this is one table with create, read, update, delete and execute per tool ([basis-app ADR 0006](https://github.com/motom001/basis-app/blob/main/docs/adr/0006-one-table-of-rights.md)). The four levels below are history; columns and rows still hold. An AI assistant never gets more than its person; an API key belongs to CustosHome, and only its own column counts._
 
 The rights page is a matrix (basis-app #197 for the model, #198 for the page):
 
@@ -61,7 +61,7 @@ The rights page is a matrix (basis-app #197 for the model, #198 for the page):
 - **Rows:** systems → groups → tools, as a tree that opens and closes, with sticky headers.
 - **Cells:** `none`, `read`, `write after confirmation`, `write`. A level set on a system holds for all its groups and tools, a group's for its tools, unless a deeper row sets its own; inherited cells look different from set ones. A whole row or column can be set at once.
 - **Effective level** = the lowest of the person's level, the app's level and the scopes the person agreed to. An app never gets more than its person, and never admin rights.
-- **New apps start read-only:** read tools `read`, write tools `none`, until the owner opens them.
+- **New apps start with nothing:** an AI assistant or API key may do nothing until an admin opens it, and a package added later is closed for all of them. Only handing in a plan and getting an address for files are open from the start: they reach nothing by themselves.
 
 The matrix is generic and lives in basis-app; CustosHome fills it with the tools of its packages.
 
@@ -71,7 +71,7 @@ The first version of every package brings read tools only. Write tools come late
 
 Pass-through tools take their kind from the upstream annotations: `readOnlyHint: true` counts as read, everything else as write. For a write tool of an upstream server the preview is CustosHome's own sentence ("Calls home-assistant.lights.turn_on with …", in the language of the person), because upstream servers have no preview.
 
-**Since #149** CustosHome asks the person itself: a call of an AI assistant gets no token but waits until the person allows it in the browser, told by a push notification (`Approvals` of `@basis-app/server`). The token stays for the Workbench. Since the REST API may change things too, a call with an API key waits for the person in the same way: "ask" means the same over every interface.
+**Since #149** CustosHome asks the person itself: a call of an AI assistant gets no token but waits until the person allows it in the browser, told by a push notification (`Approvals` of `@basis-app/server`). The token stays for the Workbench. Since the REST API may change things too, a call with an API key waits in the same way, for the people named in the key; the first answer decides: "ask" means the same over every interface.
 
 **Since #156** the assistant can hand in a plan first (`custoshome.plan.propose`): every step in order, with its exact input. The person allows it once, steps that delete included, and exactly these steps run. Any other call meanwhile, reading too, waits for the person, and a no ends the plan. That shows when a text the assistant read (a letter, a log) leads it astray. A text read before the plan may already have shaped it, so every plan that changes something is asked. `gateway/src/plans.ts` puts this between the MCP routes and `Approvals`.
 

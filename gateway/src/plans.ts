@@ -13,6 +13,7 @@ import {
   type McpToolContext,
   type McpTools,
   Refused,
+  apiKeyApp,
   type Release,
   type RequestLog,
   type Right,
@@ -72,7 +73,7 @@ import { type Title, systemOfTool } from "./tool-names.ts";
 import { type PlanState, overRest, planOfHeader, sayOverRest } from "./rest-plans.ts";
 import { type Covering, type PlannedCall, ReleaseRuns } from "./release-runs.ts";
 import { type AccessLock, AccessLocks, stands } from "./access-locks.ts";
-import { type How, type PastRequest, RequestHistory } from "./request-history.ts";
+import { type Hint, type How, type PastRequest, RequestHistory } from "./request-history.ts";
 import type { LineChange, TextEdits } from "./text-edits.ts";
 import { ADDRESS_TOOL, FILE_INPUT, type HeldFile, type Uploads } from "./uploads.ts";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/validators/ajv";
@@ -314,8 +315,8 @@ export class Plans {
     return out;
   }
 
-  /** Oldest first. */
-  async ofPerson(accountId: string): Promise<{ key: string; plan: OpenPlan }[]> {
+  /** The plans of a person's assistants, or of one API key (`key:<id>`); oldest first. */
+  async ofCaller(accountId: string): Promise<{ key: string; plan: OpenPlan }[]> {
     return (await this.list(`${accountId}:`)).sort((a, b) => a.plan.since - b.plan.since);
   }
 
@@ -362,7 +363,7 @@ export class Plans {
   }
 
   async endAccount(accountId: string): Promise<void> {
-    for (const { plan } of await this.ofPerson(accountId))
+    for (const { plan } of await this.ofCaller(accountId))
       await this.store.short.claim(ENDED, plan.id, PLAN_LONGEST_MS);
     for (const kind of [PLAN, SHOWN, WAITING])
       await this.store.short.delete(kind, `${accountId}:`, { prefix: true });
@@ -405,8 +406,9 @@ export class Plans {
     );
   }
 
-  async shown(actor: Actor, code: string): Promise<Shown | null> {
-    const entry = await this.store.short.get(SHOWN, `${actor.account!.id}:${code}`);
+  /** `callerId`: whose plan it is, a person or an API key (`key:<id>`). */
+  async shown(callerId: string, code: string): Promise<Shown | null> {
+    const entry = await this.store.short.get(SHOWN, `${callerId}:${code}`);
     return entry ? (entry.value as Shown) : null;
   }
 }
@@ -424,6 +426,12 @@ interface Shown {
   purpose?: string;
   replaces?: true;
   exact?: true;
+}
+
+/** A waiting request and whose it is: a person, for their AI assistants, or an API key (`key:<id>`). */
+interface Asked {
+  asked: ApprovalRequest;
+  caller: string;
 }
 
 /** The first line of the short text of a waiting plan: leads to its whole text. */
@@ -548,19 +556,29 @@ export class PlanApprovals extends Approvals {
   private async systemRelease(actor: Actor, tool: string): Promise<Covering | null> {
     const [system, instance] = tool.split(".");
     const scope = instance?.startsWith("@") ? `${system}.${instance}` : system;
-    return this.releaseOn(actor, actor.viaId ?? "", scope!);
+    return this.releaseOn(actor.account!.id, actor.viaId ?? "", scope!);
   }
 
   private async releaseOn(
-    actor: Actor,
+    caller: string,
     connection: string,
     scope: string,
   ): Promise<Covering | null> {
-    const entry = await this.state.get(
-      SYSTEM_RELEASE,
-      `${actor.account!.id}:${connection}:${scope}`,
-    );
+    const entry = await this.state.get(SYSTEM_RELEASE, `${caller}:${connection}:${scope}`);
     return entry && { id: (entry.value as Release).id, until: entry.until ?? 0 };
+  }
+
+  /** What waits for this person, each with its caller: themselves, or an API key (`key:<id>`) they answer for. */
+  private async asked(actor: Actor): Promise<Asked[]> {
+    const waiting = await super.waiting(actor); // Only the person themselves.
+    const callers = new Map<string, string>();
+    for (const caller of await this.callersOf(actor.account!.id))
+      for (const e of await this.state.list(REQUEST, `${caller}:`))
+        callers.set((e.value as ApprovalRequest).id, caller);
+    return waiting.flatMap((asked) => {
+      const caller = callers.get(asked.id);
+      return caller === undefined ? [] : [{ asked, caller }];
+    });
   }
 
   /** Holds the call; what is not answered by then may run out, and is noted for the list of what is done. */
@@ -576,7 +594,11 @@ export class PlanApprovals extends Approvals {
       for (const e of await this.state.list(REQUEST, `${accountId}:`)) {
         const asked = { ...(e.value as ApprovalRequest), until: e.until ?? 0 };
         if (markOf(asked)?.call === call)
-          await this.past.asked(accountId, asked, await this.shownOf(actor, asked));
+          await this.past.asked(
+            accountId,
+            asked,
+            await this.shownOf(actor, { asked, caller: accountId }),
+          );
       }
     }
     if (held.outcome === "allowed" && !this.planned.has(given.args as object)) {
@@ -674,29 +696,34 @@ export class PlanApprovals extends Approvals {
 
   /** The marks come with it: what happened in the same chat before (#173). */
   override async waiting(actor: Actor): Promise<Waiting[]> {
-    const all: { asked: ApprovalRequest; shown: Waiting }[] = [];
-    for (const asked of await super.waiting(actor))
-      all.push({ asked, shown: await this.shownOf(actor, asked) });
-    const hints = await this.past.hints(actor.account!.id, all);
+    const all: (Asked & { shown: Waiting })[] = [];
+    for (const one of await this.asked(actor))
+      all.push({ ...one, shown: await this.shownOf(actor, one) });
+    const hints = new Map<string, Hint>();
+    for (const caller of new Set(all.map((a) => a.caller)))
+      for (const [id, hint] of await this.past.hints(
+        caller,
+        all.filter((a) => a.caller === caller),
+      ))
+        hints.set(id, hint);
     const out = all.map(({ asked, shown }) => ({ ...shown, hint: hints.get(asked.id)! }));
     // The table of rights belongs to the admins.
     if (actor.account!.role !== "admin") return out;
-    const accountId = actor.account!.id;
     return Promise.all(
       out.map(async (shown, i): Promise<Waiting> => {
-        const { asked } = all[i]!;
+        const { asked, caller } = all[i]!;
         if (!lastingOf(asked)) return shown;
-        const times = await this.past.timesAllowed(accountId, asked, shown);
+        const times = await this.past.timesAllowed(caller, asked, shown);
         return { ...shown, lasting: { times } };
       }),
     );
   }
 
   /** The request as its person sees it; a waiting plan with every step, however long. */
-  private async shownOf(actor: Actor, asked: ApprovalRequest): Promise<Waiting> {
+  private async shownOf(actor: Actor, { asked, caller }: Asked): Promise<Waiting> {
     if (asked.tool === PROPOSE) {
       const code = CODE.exec(asked.preview)?.[1];
-      const shown = code ? await this.plans.shown(actor, code) : null;
+      const shown = code ? await this.plans.shown(caller, code) : null;
       // Nobody should allow what they cannot read.
       const lost = germanFor(actor)
         ? "Die Schritte dieses Plans lassen sich nicht mehr zeigen. Bitte lehne ihn ab."
@@ -721,19 +748,29 @@ export class PlanApprovals extends Approvals {
   /** What was answered or has run out, newest first, with what ran through it. */
   async done(actor: Actor): Promise<PastRequest[]> {
     const going = new Set((await this.releases(actor)).map((r) => r.id)); // Only the person themselves.
-    const accountId = actor.account!.id;
-    const ran = await this.runs.all(accountId);
-    return (await this.past.list(accountId)).map((p) => {
-      if (p.outcome !== "allowed") return p;
-      const id = p.plan ?? (p.how && "release" in p.how ? p.how.release : undefined);
-      const own = p.plan ? undefined : ran(p.id).latest[0];
-      return {
-        ...p,
-        ...(own ? { own } : {}),
-        ...(id ? { runs: ran(id) } : {}),
-        ...(id && going.has(id) ? { open: true as const } : {}),
-      };
-    });
+    const out: PastRequest[] = [];
+    const me = actor.account!.id;
+    for (const caller of await this.callersOf(me)) {
+      const ran = await this.runs.all(caller);
+      for (const { answeredBy, ...p } of await this.past.list(caller)) {
+        // Several people may answer for an API key: who did stands with it.
+        const other = answeredBy && answeredBy !== me && (await this.kept.accounts.get(answeredBy));
+        const id = p.plan ?? (p.how && "release" in p.how ? p.how.release : undefined);
+        const own = p.plan ? undefined : ran(p.id).latest[0];
+        out.push({
+          ...p,
+          ...(other ? { by: other.name } : {}),
+          ...(p.outcome === "allowed"
+            ? {
+                ...(own ? { own } : {}),
+                ...(id ? { runs: ran(id) } : {}),
+                ...(id && going.has(id) ? { open: true as const } : {}),
+              }
+            : {}),
+        });
+      }
+    }
+    return out.sort((a, b) => (b.at ?? b.until) - (a.at ?? a.until));
   }
 
   /** Whether the person stopped the assistant or the API key that calls. */
@@ -741,29 +778,40 @@ export class PlanApprovals extends Approvals {
     return this.locks.locked(actor.account!.id, actor.viaId ?? "");
   }
 
-  async lockedAccess(actor: Actor): Promise<AccessLock[]> {
+  private async allLocks(actor: Actor) {
     await super.releases(actor); // Only the person themselves.
-    return (await this.locks.list(actor.account!.id)).map((l) => l.lock);
+    const out = [];
+    for (const caller of await this.callersOf(actor.account!.id))
+      for (const lock of await this.locks.list(caller)) out.push({ caller, ...lock });
+    return out;
+  }
+
+  async lockedAccess(actor: Actor): Promise<AccessLock[]> {
+    return (await this.allLocks(actor)).map((l) => l.lock);
   }
 
   /** Stops the assistant an answered request came from: every chat, plan, release and waiting request of it. */
   async lockAccess(actor: Actor, requestId: string): Promise<void> {
     await super.releases(actor); // Only the person themselves.
-    const accountId = actor.account!.id;
-    const from = await this.past.connectionOf(accountId, requestId);
+    let from: { caller: string; connection: string; app: string | null } | undefined;
+    for (const caller of await this.callersOf(actor.account!.id)) {
+      const found = await this.past.connectionOf(caller, requestId);
+      if (found) from = { caller, ...found };
+    }
     if (!from || !(await stands(this.kept, from.connection))) throw new Refused("not-found");
-    const { connection, app } = from;
+    const { caller, connection, app } = from;
     // First the lock: nothing new gets in while the rest ends.
-    await this.locks.lock(accountId, connection, app);
-    const own = `${accountId}:${connection}:`;
-    for (const { key, plan } of await this.plans.ofPerson(accountId))
+    await this.locks.lock(caller, connection, app);
+    const own = `${caller}:${connection}:`;
+    for (const { key, plan } of await this.plans.ofCaller(caller))
       if (key.startsWith(own)) await this.plans.remove(actor, key, plan, "locked");
-    for (const { key } of await this.byKind.list(accountId))
+    for (const { key } of await this.byKind.list(caller))
       if (key.startsWith(own)) await this.byKind.end(key);
     await this.state.delete(SYSTEM_RELEASE, own, { prefix: true });
-    for (const asked of await super.waiting(actor)) {
-      if (markOf(asked)?.connection !== connection) continue;
-      const shown = await this.shownOf(actor, asked);
+    for (const one of await this.asked(actor)) {
+      const { asked } = one;
+      if (one.caller !== caller || markOf(asked)?.connection !== connection) continue;
+      const shown = await this.shownOf(actor, one);
       try {
         await super.answer(actor, asked.id, { allow: false });
       } catch (error) {
@@ -773,17 +821,15 @@ export class PlanApprovals extends Approvals {
       }
       const wants = wantedFileOf(asked);
       if (wants) this.uploads?.remove(wants.call);
-      await this.keep(actor, asked, shown, false, { locked: true });
+      await this.keep(actor, one, shown, false, { locked: true });
     }
     await this.noteLock(actor, "access.lock", connection, app);
   }
 
   async unlockAccess(actor: Actor, id: string): Promise<void> {
-    await super.releases(actor); // Only the person themselves.
-    const accountId = actor.account!.id;
-    const found = (await this.locks.list(accountId)).find((l) => l.lock.id === id);
+    const found = (await this.allLocks(actor)).find((l) => l.lock.id === id);
     if (!found) throw new Refused("not-found");
-    await this.locks.unlock(accountId, found.connection);
+    await this.locks.unlock(found.caller, found.connection);
     await this.noteLock(actor, "access.unlock", found.connection, found.lock.app);
   }
 
@@ -802,7 +848,7 @@ export class PlanApprovals extends Approvals {
   /** Notes an answer for the list of what is done; the answer counts also when that fails. */
   private async keep(
     actor: Actor,
-    asked: ApprovalRequest,
+    { asked, caller }: Asked,
     shown: Waiting,
     allow: boolean,
     how?: How,
@@ -811,8 +857,9 @@ export class PlanApprovals extends Approvals {
       const device = actor.viaId
         ? (await this.kept.sessions.get(actor.viaId))?.userAgent
         : undefined;
-      await this.past.answered(actor.account!.id, asked, shown, {
+      await this.past.answered(caller, asked, shown, {
         allow,
+        by: actor.account!.id,
         device: device ?? undefined,
         how,
       });
@@ -821,13 +868,21 @@ export class PlanApprovals extends Approvals {
     }
   }
 
+  /** The running plans of this person's assistants and of the API keys they answer for. */
+  private async plansFor(actor: Actor) {
+    const out = [];
+    for (const caller of await this.callersOf(actor.account!.id))
+      for (const plan of await this.plans.ofCaller(caller)) out.push({ caller, ...plan });
+    return out.sort((a, b) => a.plan.since - b.plan.since);
+  }
+
   /**
    * Whether this person answers one by one now: a plan waits or runs, or a file waits. A release for minutes would open
    * more than the plan, and would let a waiting file of the same system through with it, so there is none meanwhile.
    */
   async single(actor: Actor): Promise<boolean> {
     return (
-      (await this.plans.ofPerson(actor.account!.id)).length > 0 ||
+      (await this.plansFor(actor)).length > 0 ||
       (await this.waiting(actor)).some((w) => w.tool === PROPOSE || w.always)
     );
   }
@@ -842,7 +897,9 @@ export class PlanApprovals extends Approvals {
       if (!input.allow || input.releaseMinutes !== undefined) throw new Refused("invalid");
       return this.allowKind(actor, id.slice(0, -KIND_SUFFIX.length));
     }
-    const wanted = (await super.waiting(actor)).find((w) => w.id === id);
+    const open = await this.asked(actor); // Only the person themselves.
+    const one = open.find((w) => w.asked.id === id);
+    const wanted = one?.asked;
     const wants = wanted && wantedFileOf(wanted);
     if (input.allow && wants !== undefined) {
       // Each file is asked on its own, and one that is not there cannot be passed on.
@@ -855,15 +912,15 @@ export class PlanApprovals extends Approvals {
       if (asked && this.edits?.takes(asked.tool) && !this.edits.changesOf(markOf(asked)?.call))
         throw new Refused("invalid");
       const code = asked?.tool === PROPOSE ? CODE.exec(asked.preview)?.[1] : undefined;
-      if (asked?.tool === PROPOSE && !(code && (await this.plans.shown(actor, code))))
+      if (asked?.tool === PROPOSE && !(code && (await this.plans.shown(one!.caller, code))))
         throw new Refused("invalid");
     }
-    // `single` also checks that the person themselves answers.
     if (input.allow && input.releaseMinutes !== undefined && (await this.single(actor)))
       throw new Refused("invalid");
-    const along: ApprovalRequest[] = [];
+    const along: Asked[] = [];
     if (input.allow && input.releaseMinutes !== undefined && wanted)
-      for (const other of await super.waiting(actor))
+      for (const held of open) {
+        const other = held.asked;
         if (
           other.id !== id &&
           !other.deletes &&
@@ -871,22 +928,23 @@ export class PlanApprovals extends Approvals {
           other.scope === wanted.scope &&
           markOf(other)?.connection === markOf(wanted)?.connection
         ) {
-          await this.along(actor, other);
-          along.push(other);
+          await this.along(held);
+          along.push(held);
         }
+      }
     // Read before the answer: a held call acts on it at once.
-    const shown = wanted && (await this.shownOf(actor, wanted));
+    const shown = one && (await this.shownOf(actor, one));
     const others = [];
     for (const other of along) others.push(await this.shownOf(actor, other));
     await super.answer(actor, id, input);
-    if (wanted && shown) {
+    if (one && wanted && shown) {
       const release =
         input.releaseMinutes === undefined
           ? null
-          : await this.releaseOn(actor, markOf(wanted)?.connection ?? "", wanted.scope);
+          : await this.releaseOn(one.caller, markOf(wanted)?.connection ?? "", wanted.scope);
       await this.keep(
         actor,
-        wanted,
+        one,
         shown,
         input.allow,
         release ? { minutes: input.releaseMinutes!, release: release.id } : undefined,
@@ -898,9 +956,9 @@ export class PlanApprovals extends Approvals {
   }
 
   /** Marked before the answer: a held call acts on it at once. */
-  private async along(actor: Actor, request: ApprovalRequest): Promise<void> {
-    const mark = markOf(request);
-    if (mark) await this.runs.allowAlong(actor.account!.id, mark.call);
+  private async along({ asked, caller }: Asked): Promise<void> {
+    const mark = markOf(asked);
+    if (mark) await this.runs.allowAlong(caller, mark.call);
   }
 
   /** The person drops the file into a request that waits for one. */
@@ -913,15 +971,16 @@ export class PlanApprovals extends Approvals {
   }
 
   private async allowKind(actor: Actor, id: string): Promise<void> {
-    const open = await super.waiting(actor); // Only the person themselves.
-    const asked = open.find((w) => w.id === id);
-    if (!asked) throw new Refused("not-found");
+    const open = await this.asked(actor); // Only the person themselves.
+    const one = open.find((w) => w.asked.id === id);
+    if (!one) throw new Refused("not-found");
+    const { asked } = one;
     const kind = kindIdOf(asked);
     if (!kind || (await this.single(actor))) throw new Refused("invalid");
-    const shown = await this.shownOf(actor, asked);
+    const shown = await this.shownOf(actor, one);
     await super.answer(actor, id, { allow: true });
-    const release = await this.byKind.start(actor.account!.id, asked);
-    await this.keep(actor, asked, shown, true, { minutes: SAME_MINUTES, kind: true, release });
+    const release = await this.byKind.start(one.caller, asked);
+    await this.keep(actor, one, shown, true, { minutes: SAME_MINUTES, kind: true, release });
     await this.audit.record({
       actor: actor.account!.id,
       via: actor.via,
@@ -936,11 +995,11 @@ export class PlanApprovals extends Approvals {
       },
     });
     for (const other of open)
-      if (other !== asked && kindIdOf(other) === kind) {
-        await this.along(actor, other);
+      if (other !== one && kindIdOf(other.asked) === kind) {
+        await this.along(other);
         const seen = await this.shownOf(actor, other);
         try {
-          await super.answer(actor, other.id, { allow: true });
+          await super.answer(actor, other.asked.id, { allow: true });
         } catch (error) {
           // Answered elsewhere or over in the meantime.
           if (!(error instanceof Refused)) throw error;
@@ -955,32 +1014,33 @@ export class PlanApprovals extends Approvals {
    * "without asking". Needs a fresh sign-in, as every change there that allows more.
    */
   async allowAlways(actor: Actor, id: string): Promise<void> {
-    const open = await super.waiting(actor); // Only the person themselves.
-    const asked = open.find((w) => w.id === id);
-    if (!asked) throw new Refused("not-found");
+    const open = await this.asked(actor); // Only the person themselves.
+    const one = open.find((w) => w.asked.id === id);
+    if (!one) throw new Refused("not-found");
+    const { asked } = one;
     const lasting = lastingOf(asked);
     if (!lasting || !this.rights) throw new Refused("invalid");
     const { column, rights } = lasting;
     const row = asked.tool;
     // First the rights: when they refuse, nothing was allowed.
     await this.rights.setGrant(actor, { column, row, rights, grant: "yes" });
-    const shown = await this.shownOf(actor, asked);
+    const shown = await this.shownOf(actor, one);
     await super.answer(actor, id, { allow: true });
-    await this.keep(actor, asked, shown, true, { always: true });
+    await this.keep(actor, one, shown, true, { always: true });
     // What waits for the same would not be asked any more either.
     for (const other of open) {
-      const same = lastingOf(other);
+      const same = lastingOf(other.asked);
       if (
-        other === asked ||
+        other === one ||
         !same ||
-        other.tool !== row ||
+        other.asked.tool !== row ||
         columnKey(same.column) !== columnKey(column) ||
         !same.rights.every((r) => rights.includes(r))
       )
         continue;
       const seen = await this.shownOf(actor, other);
       try {
-        await super.answer(actor, other.id, { allow: true });
+        await super.answer(actor, other.asked.id, { allow: true });
       } catch (error) {
         // Answered elsewhere or over in the meantime.
         if (!(error instanceof Refused)) throw error;
@@ -995,12 +1055,14 @@ export class PlanApprovals extends Approvals {
     const releases: KindRelease[] = [
       ...(await super.releases(actor)), // Only the person themselves.
     ];
-    releases.unshift(...(await this.byKind.list(actor.account!.id)).map((k) => k.release));
-    for (const release of releases)
-      release.runs = await this.runs.of(actor.account!.id, release.id);
-    const plans = await this.plans.ofPerson(actor.account!.id);
-    const ran = new Map<string, KindRelease["runs"]>();
-    for (const { plan } of plans) ran.set(plan.id, await this.runs.of(actor.account!.id, plan.id));
+    const callers = await this.callersOf(actor.account!.id);
+    for (const caller of callers)
+      releases.unshift(...(await this.byKind.list(caller)).map((k) => k.release));
+    const all = await Promise.all(callers.map((caller) => this.runs.all(caller)));
+    // The id of a release is given once, so at most one of them knows it.
+    const runsOf = (id: string) => all.map((of) => of(id)).find((r) => r.count > 0) ?? all[0]!(id);
+    for (const release of releases) release.runs = runsOf(release.id);
+    const plans = await this.plansFor(actor);
     return [
       ...plans
         .filter(({ plan }) => plan.actions.length > 0)
@@ -1017,7 +1079,7 @@ export class PlanApprovals extends Approvals {
             scopeTitle: { en: names("en"), de: names("de") },
             since: plan.since,
             until: plan.until,
-            runs: ran.get(plan.id)!,
+            runs: runsOf(plan.id),
             ...(plan.chat ? { chat: plan.chat } : {}),
           };
         }),
@@ -1027,9 +1089,12 @@ export class PlanApprovals extends Approvals {
 
   override async endRelease(actor: Actor, id: string): Promise<void> {
     await super.releases(actor); // Only the person themselves.
-    const found = (await this.plans.ofPerson(actor.account!.id)).find((p) => p.plan.id === id);
+    const found = (await this.plansFor(actor)).find((p) => p.plan.id === id);
     if (found) return this.plans.remove(actor, found.key, found.plan, "person");
-    const kind = (await this.byKind.list(actor.account!.id)).find((k) => k.release.id === id);
+    const kinds = [];
+    for (const caller of await this.callersOf(actor.account!.id))
+      kinds.push(...(await this.byKind.list(caller)));
+    const kind = kinds.find((k) => k.release.id === id);
     if (kind) {
       await this.byKind.end(kind.key);
       await this.audit.record({
@@ -1047,13 +1112,33 @@ export class PlanApprovals extends Approvals {
   }
 
   override async endAccount(accountId: string): Promise<void> {
-    await this.plans.endAccount(accountId);
-    await this.byKind.endAccount(accountId);
-    await this.together?.endAccount(accountId);
+    await this.pause(accountId);
     await this.runs.endAccount(accountId);
     await this.past.endAccount(accountId);
     await this.locks.endAccount(accountId);
-    await super.endAccount(accountId);
+  }
+
+  /** Ends what waits, runs or is released of an API key that is paused; what was answered stays to be read. */
+  async pause(callerId: string): Promise<void> {
+    await this.plans.endAccount(callerId);
+    await this.byKind.endAccount(callerId);
+    await this.together?.endAccount(callerId);
+    await super.endAccount(callerId);
+  }
+
+  /**
+   * Carries the locks of API keys over that belonged to their person before, so that a stopped one stays stopped. `work`
+   * makes them keys of CustosHome in between.
+   */
+  async keepLocksOfKeys<T>(work: () => Promise<T>): Promise<T> {
+    const old = [];
+    for (const key of await this.kept.apiKeys.list())
+      for (const { connection, lock } of await this.locks.list(key.accountId))
+        if (connection === key.id) old.push({ key, lock });
+    for (const { key, lock } of old) await this.locks.lock(apiKeyApp(key.id), key.id, lock.app);
+    const done = await work();
+    for (const { key } of old) await this.locks.unlock(key.accountId, key.id);
+    return done;
   }
 }
 

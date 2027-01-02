@@ -104,6 +104,7 @@ function how(past: Past, lang: Lang): (string | undefined)[] {
   });
   return [
     when.format(at),
+    past.by ? w.by(past.by) : undefined,
     past.outcome === "expired" ? w.nobody : undefined,
     // While it runs, the time it ends stands beside it.
     past.how?.minutes && !past.open ? w.forMinutes(past.how.minutes) : undefined,

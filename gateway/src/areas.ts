@@ -17,8 +17,8 @@
  *   in the rows, AI assistants and API keys in the columns, each with create, read, update, delete and execute.
  * - `ai-assistants`: in three columns like `users` (basis-app #324): the help to connect Claude or another AI
  *   assistant and every approved one in the middle, each opening like a user with its rights and "Disconnect" (#74).
- * - `api-keys`: every API key of every account, for admins (basis-app #319): whose it is, what it may, when it was
- *   last used and when it ends, and "Revoke". People make their own keys in "My account".
+ * - `api-keys`: the API keys of CustosHome, for admins only: what each is for and may do, who is responsible and who is
+ *   asked, renew, pause and revoke. "My account" shows a person the ones they are responsible for.
  *
  * Users, AI assistants, API keys and rights stand together under "Accounts and security" (#89): who may do what.
  * - `backup`: back up now, schedule, trial restore, restore and the copy off site (#142). For admins only: whoever
@@ -109,7 +109,7 @@ export const AREAS = [
     counter: "ai-assistants",
     help: "ai-assistants/",
   },
-  { path: "api-keys", group: "accounts", middle: true, sensitive: true },
+  { path: "api-keys", group: "accounts", middle: true, sensitive: true, help: "api-keys/" },
   { path: "rights", group: "accounts", onTheGo: 1, help: "rights/" },
   { path: "backup", group: "data", sensitive: true, help: "backup/" },
   { path: "encryption", group: "data", sensitive: true, help: "backup/#emergency-sheet" },

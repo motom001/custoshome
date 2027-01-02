@@ -16,10 +16,10 @@
     "look": "node e2e/look.ts"
   },
   "dependencies": {
-    "@basis-app/packages": "0.17.0",
-    "@basis-app/server": "2.2.1-next.202701021446",
+    "@basis-app/packages": "0.17.1-next.202701021754",
+    "@basis-app/server": "2.2.1-next.202701021823",
     "@basis-app/ui": "0.15.1-next.202701021754",
-    "@basis-app/workbench": "0.15.1-next.202701021446",
+    "@basis-app/workbench": "0.15.1-next.202701021823",
     "@modelcontextprotocol/client": "^2.6.0",
     "basic-ftp": "^6.2.8",
     "fast-xml-parser": "^5.12.2",
