@@ -12,6 +12,7 @@
  *   - a package just installed is missing under "New connection" until the page is reloaded (#132),
  *   - the emergency sheet (#142) does not download, or the first backup does not follow it by itself,
  *   - a restore in the Workbench does not bring the data back after CustosHome started again,
+ *   - signing in again leaves the table of rights, loses the change that asked for it, or happens outside a window,
  *   - an open page does not show a new approval in the app bar, the menu and the tab title (#154),
  *   - the page "Approvals" (#149) or "My calls" is missing in the work area, or the old address of the first does not lead there,
  *   - on a phone, a waiting plan does not fit the screen (#172), something on it sticks out or overlaps, or "all of this kind" does not reach the server (#158),
@@ -31,7 +32,9 @@ import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { writeZip } from "@basis-app/packages";
+import { DATABASE_FILE } from "../src/backup.ts";
 import { chromium, type Browser, type Page } from "playwright";
 
 const PORT = 39_000 + Math.floor(Math.random() * 1000);
@@ -160,6 +163,51 @@ function watch(page: Page) {
     const type = r.resourceType();
     if (type === "stylesheet" || type === "font") problems.push(`${r.url()}: ${type} failed`);
   });
+}
+
+/** A step that needs a fresh sign-in and a sign-in that has run out both ask over the page, and the change goes through. */
+async function signInAgain(page: Page) {
+  await page.goto(`${BASE}/workbench/rights`);
+  await page.locator(".ba-rights__tools button").first().click();
+  const tool = page.locator(".ba-rights__row--tool .ba-rights__press").first();
+  const press = async (allowed: boolean) => {
+    await tool.click();
+    if (allowed) await page.click("dialog[open] button[data-button=primary]");
+  };
+  const shows = async (state: "on" | "off", when: string) => {
+    await tool
+      .locator(`.ba-rights__mark--${state}`)
+      .waitFor({ timeout: 10_000 })
+      .catch(() => problems.push(`sign in again: the change is lost ${when}`));
+    if (!(await page.evaluate(() => "stays" in window)))
+      problems.push(`sign in again: the page was left ${when}`);
+  };
+  await page.evaluate(() => Object.assign(window, { stays: true }));
+  await press(false);
+  await shows("off", "before anything was asked");
+
+  const database = new DatabaseSync(join(data, DATABASE_FILE));
+  database.exec("UPDATE sessions SET fresh_until = 1");
+  database.close();
+  await press(true);
+  await page.waitForSelector(".ba-identity input[type=password]", { timeout: 10_000 });
+  await check(page, "confirm-identity", { appBar: true });
+  await page.fill(".ba-identity input[type=password]", PASSWORD);
+  await page.press(".ba-identity input[type=password]", "Enter");
+  await shows("on", "after confirming");
+
+  await page.context().clearCookies();
+  await press(false);
+  await page.waitForSelector(".ba-identity", { timeout: 10_000 });
+  await check(page, "signed-out", { appBar: true });
+  const [small] = await Promise.all([
+    page.waitForEvent("popup", { timeout: 10_000 }),
+    page.click(".ba-identity button[data-button=primary]"),
+  ]);
+  await small.fill("input[name=email]", EMAIL);
+  await small.fill("input[name=password]", PASSWORD);
+  await small.press("input[name=password]", "Enter");
+  await shows("off", "after signing in");
 }
 
 /** An open page shows a new approval by itself, in the menu and in the title of the tab (#154). */
@@ -1127,6 +1175,8 @@ try {
     await p.waitForSelector("dialog[open] .ba-acc__right button", { timeout: 15_000 });
     await check(p, "account-passkeys", { appBar: true });
   }
+
+  await signInAgain(light);
 
   // Backup (#142). The emergency sheet first: it switches the nightly backup on and makes the first one.
   await light.goto(`${BASE}/workbench/encryption`);

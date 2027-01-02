@@ -24,7 +24,7 @@ import "@basis-app/workbench/maintenance.css";
 import "./custoshome.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { browserReachability, watchedFetch, watchPage } from "@basis-app/ui";
+import { browserReachability, confirmingFetch, watchedFetch, watchPage } from "@basis-app/ui";
 import { App } from "./App.tsx";
 import { startRouter } from "./router.ts";
 
@@ -34,7 +34,9 @@ const version = document.querySelector<HTMLMetaElement>('meta[name="custoshome-v
 const reachability = browserReachability({
   clientVersion: version ? decodeURIComponent(version) : null,
 });
-window.fetch = watchedFetch(reachability, window.fetch.bind(window));
+// Where the server wants the person to confirm or to sign in again, the window of the Workbench asks, and the request
+// goes out once more: everything set and typed on the page stays.
+window.fetch = confirmingFetch(watchedFetch(reachability, window.fetch.bind(window)));
 watchPage(reachability, { assetsPath: "/workbench/assets/" });
 // Also for a person who stays on the page and does nothing: look once a minute while it is visible.
 setInterval(() => {
