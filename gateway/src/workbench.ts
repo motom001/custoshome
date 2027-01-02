@@ -33,6 +33,8 @@ import {
   createAreaList,
   createBackupServer,
   createCallsServer,
+  createLogServer,
+  type Log,
   type CallsRequestLog,
   createPackagesServer,
   createVersionsServer,
@@ -104,6 +106,9 @@ export function workbenchRoutes(options: {
   apiKeys?: ApiKeys;
   /** Backup, restore, the key and the emergency code (#142). */
   safekeeping?: Safekeeping;
+  /** The log of what CustosHome did, and how it is kept. */
+  technicalLog: Log;
+  logLevel?: string;
   /** Maintenance mode (#174). */
   maintenance: CustosMaintenance;
   /** Folder of the built page (`gateway/web/dist`); without it only the JSON routes answer. */
@@ -238,9 +243,16 @@ export function workbenchRoutes(options: {
     nameOf: (kind, id) => (kind === "person" ? person(id) : kind === "key" ? keyName(id) : null),
   });
   const keep = options.safekeeping ? safekeepingRoutes(options.safekeeping, actorOf) : null;
+  const logServer = createLogServer({
+    log: options.technicalLog,
+    store: store.settings,
+    actor: async (request) => (await actorOf(request))?.account?.email ?? "unknown",
+    ...(options.logLevel ? { logLevel: options.logLevel } : {}),
+  });
   const workbench = createWorkbenchServer({
     areas,
     store: store.settings,
+    logger: options.technicalLog.module("workbench"),
     counters: {
       packages: () => packages.installedCounter(),
       connections: () => packages.connectionsCounter(),
@@ -274,6 +286,7 @@ export function workbenchRoutes(options: {
       ...packages.rules,
       ...versions.rules,
       ...calls.rules,
+      ...logServer.rules,
       ...(keep?.rules ?? []),
       rule("*", "/api/rights*", "rights"),
       rule("*", "/api/accounts*", "users"),
@@ -466,6 +479,7 @@ export function workbenchRoutes(options: {
       (await packages.handle(request)) ??
       (await versions.handle(request)) ??
       (await calls.handle(request)) ??
+      (await logServer.handle(request)) ??
       (await keep?.api(request, info)) ??
       (accountApi && !mine ? await accountApi(request) : undefined) ??
       (serviceAccountsApi ? await serviceAccountsApi(request) : undefined) ??

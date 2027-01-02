@@ -28,6 +28,8 @@
  *   connection, how it ended, how long it took, and the package's requests to the device, summed per host and status.
  * - `call-log`: what is kept of each call beside its line, where and how long, and the debug mode that keeps everything
  *   for a while. For admins only: raw requests hold data of the devices.
+ * - `logging`: how much the log of CustosHome tells, where and how long it is kept, and whether it goes to a log server.
+ * - `log`: what CustosHome itself did: start and stop, requests, sign-ins, changes, tool calls and troubles.
  * - `maintenance-mode`: stops every AI assistant and API key and signs everyone else out (#174); only for admins.
  * - `versions`: the running version, whether a newer one is on its channel, basis-app, libraries and packages.
  *
@@ -103,7 +105,9 @@ export const AREAS = [
   { path: "backup", group: "data", sensitive: true, help: "backup/" },
   { path: "encryption", group: "data", sensitive: true, help: "backup/#emergency-sheet" },
   { path: "call-log", group: "settings", sensitive: true },
+  { path: "logging", group: "settings", sensitive: true, help: "log/" },
   { path: "calls", group: "maintenance", middle: true },
+  { path: "log", group: "maintenance", middle: true, sensitive: true, help: "log/" },
   { path: "maintenance-mode", group: "maintenance", sensitive: true },
   { path: "versions", group: "maintenance", counter: "versions", help: "versions/" },
 ] as const;

@@ -16,10 +16,11 @@ export const ENV_NAMES = [
   "DOCKER_BRIDGE_PORT",
   "HOST",
   "BACKUP_DIR",
+  "LOG_LEVEL",
 ] as const;
 export type EnvName = (typeof ENV_NAMES)[number];
 /** New names without an old one: a plain `HOST` is set by many systems and means something else. */
-const NO_OLD_NAME: ReadonlySet<EnvName> = new Set(["HOST", "BACKUP_DIR"]);
+const NO_OLD_NAME: ReadonlySet<EnvName> = new Set(["HOST", "BACKUP_DIR", "LOG_LEVEL"]);
 
 /** Reads `CUSTOSHOME_<name>`, else the old `<name>` with a warning; empty counts as not set. */
 export function envSetting(
