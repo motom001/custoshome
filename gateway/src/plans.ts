@@ -19,6 +19,8 @@ import {
   type Rights,
   type Store,
   type Through,
+  columnKey,
+  columnOfApp,
   instancePath,
   maskSecrets,
   newId,
@@ -29,6 +31,7 @@ import {
   DECIDES,
   PROPOSE_TOOL,
   type Kind,
+  type Lasting,
   type PlanAllows,
   type RightsTable,
   type ShownStep,
@@ -43,11 +46,13 @@ import {
   forPage,
   kindIdOf,
   kindOf,
+  lastingOf,
   markOf,
   titleOfDeparture,
   titleWithAct,
   titleWithFile,
   titleWithKind,
+  titleWithLasting,
   titleWithMark,
   titleWithOrigin,
   wantedFileOf,
@@ -447,6 +452,9 @@ export class PlanApprovals extends Approvals {
   /** The lines a call would change in a text file, by the object of its input (#192). */
   private readonly lines = new WeakMap<object, LineChange[]>();
 
+  /** Calls whose questions an admin can end for good, by the object of their input. */
+  private readonly lasting = new WeakMap<object, Lasting>();
+
   private readonly uploads: Uploads | undefined;
   private readonly edits: TextEdits | undefined;
   private readonly plans: Plans;
@@ -460,6 +468,7 @@ export class PlanApprovals extends Approvals {
   private readonly locks: AccessLocks;
   private readonly audit: AuditLog;
   together: Together | undefined;
+  rights: Rights | undefined;
 
   constructor(options: ApprovalsOptions, plans: Plans, uploads?: Uploads, edits?: TextEdits) {
     super(options);
@@ -496,6 +505,11 @@ export class PlanApprovals extends Approvals {
 
   actsOn(args: object, act: Omit<TableRow, "title">): void {
     this.acts.set(args, act);
+  }
+
+  /** An admin can end the questions for this call with this change of the table of rights. */
+  canLast(args: object, lasting: Lasting): void {
+    this.lasting.set(args, lasting);
   }
 
   covered(args: object): void {
@@ -578,6 +592,7 @@ export class PlanApprovals extends Approvals {
     const origin = this.origins.get(args);
     const wants = this.files.get(args);
     const act = this.acts.get(args);
+    const lasting = this.lasting.get(args);
     const input =
       origin || act || wants !== undefined
         ? {
@@ -587,6 +602,7 @@ export class PlanApprovals extends Approvals {
               let { title } = shown;
               if (origin) title = titleWithOrigin(title, origin);
               if (act) title = titleWithAct(title, act);
+              if (lasting) title = titleWithLasting(title, lasting);
               if (wants !== undefined) title = titleWithFile(title, wants);
               return { ...shown, title };
             },
@@ -658,11 +674,22 @@ export class PlanApprovals extends Approvals {
 
   /** The marks come with it: what happened in the same chat before (#173). */
   override async waiting(actor: Actor): Promise<Waiting[]> {
-    const all = [];
+    const all: { asked: ApprovalRequest; shown: Waiting }[] = [];
     for (const asked of await super.waiting(actor))
       all.push({ asked, shown: await this.shownOf(actor, asked) });
     const hints = await this.past.hints(actor.account!.id, all);
-    return all.map(({ asked, shown }) => ({ ...shown, hint: hints.get(asked.id)! }));
+    const out = all.map(({ asked, shown }) => ({ ...shown, hint: hints.get(asked.id)! }));
+    // The table of rights belongs to the admins.
+    if (actor.account!.role !== "admin") return out;
+    const accountId = actor.account!.id;
+    return Promise.all(
+      out.map(async (shown, i): Promise<Waiting> => {
+        const { asked } = all[i]!;
+        if (!lastingOf(asked)) return shown;
+        const times = await this.past.timesAllowed(accountId, asked, shown);
+        return { ...shown, lasting: { times } };
+      }),
+    );
   }
 
   /** The request as its person sees it; a waiting plan with every step, however long. */
@@ -923,6 +950,46 @@ export class PlanApprovals extends Approvals {
       }
   }
 
+  /**
+   * Allows this request and ends the questions for its tool: the column of its app in the table of rights then says
+   * "without asking". Needs a fresh sign-in, as every change there that allows more.
+   */
+  async allowAlways(actor: Actor, id: string): Promise<void> {
+    const open = await super.waiting(actor); // Only the person themselves.
+    const asked = open.find((w) => w.id === id);
+    if (!asked) throw new Refused("not-found");
+    const lasting = lastingOf(asked);
+    if (!lasting || !this.rights) throw new Refused("invalid");
+    const { column, rights } = lasting;
+    const row = asked.tool;
+    // First the rights: when they refuse, nothing was allowed.
+    await this.rights.setGrant(actor, { column, row, rights, grant: "yes" });
+    const shown = await this.shownOf(actor, asked);
+    await super.answer(actor, id, { allow: true });
+    await this.keep(actor, asked, shown, true, { always: true });
+    // What waits for the same would not be asked any more either.
+    for (const other of open) {
+      const same = lastingOf(other);
+      if (
+        other === asked ||
+        !same ||
+        other.tool !== row ||
+        columnKey(same.column) !== columnKey(column) ||
+        !same.rights.every((r) => rights.includes(r))
+      )
+        continue;
+      const seen = await this.shownOf(actor, other);
+      try {
+        await super.answer(actor, other.id, { allow: true });
+      } catch (error) {
+        // Answered elsewhere or over in the meantime.
+        if (!(error instanceof Refused)) throw error;
+        continue;
+      }
+      await this.keep(actor, other, seen, true, { along: true });
+    }
+  }
+
   /** A running plan stands beside the releases, where the person can end it. */
   override async releases(actor: Actor): Promise<KindRelease[]> {
     const releases: KindRelease[] = [
@@ -1024,6 +1091,7 @@ export class PlanConfirmations extends Confirmations {
     this.may = rights;
     this.together = new Together(store, clock);
     approvals.together = this.together;
+    approvals.rights = rights;
   }
 
   override async run<P, R>(all: Run<P, R>): Promise<GuardedResult<P, R>> {
@@ -1144,6 +1212,10 @@ export class PlanConfirmations extends Confirmations {
           : null) || null;
       const guarded = (c: Run<P, R>) => watched(kind, c, (w) => super.run(w));
       if (decision !== "confirm" || takes || edits) return guarded(call);
+      // Deleting is never offered on a card, only in the table of rights itself.
+      const column = columnOfApp(through);
+      const rights = await this.may.neededUnasked({ account: actor.account, tool, through, args });
+      if (column && rights && !rights.includes("D")) this.asks.canLast(args, { column, rights });
       const planned = !byKey && (await this.plans.ofConnection(actor)).some((p) => covers(p, seen));
       if (
         !byKey &&

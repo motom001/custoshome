@@ -21,6 +21,7 @@ function Result({ past, lang }: { readonly past: Past; readonly lang: Lang }) {
   const device = past.device ? deviceInWords(past.device) : "";
   const more = [
     ...(past.how?.minutes ? [w.forMinutes(past.how.minutes)] : []),
+    ...(past.how?.always ? [w.forGood] : []),
     ...(past.how?.along ? [w.along] : []),
     ...(past.how?.locked ? [w.withLock] : []),
     ...(device ? [w.onDevice(device)] : []),

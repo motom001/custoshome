@@ -464,6 +464,92 @@ describe("connecting Claude to CustosHome", () => {
     expect(ran).toHaveLength(3);
   });
 
+  it("ends the questions for an API key and one tool for good, when an admin says so", async () => {
+    // Signs Sam in at the browser.
+    await (await connect()).close();
+    let ran = 0;
+    for (const [name, right] of [
+      ["demo.dns.change", "U"],
+      ["demo.dns.remove", "D"],
+    ] as const)
+      gateway.tools.add({
+        name,
+        title: { en: name, de: name },
+        description: "Made-up tool for this test.",
+        kind: "write",
+        rights: [right],
+        inputSchema: { type: "object", properties: { value: { type: "string" } } },
+        preview: async () => "Would change.",
+        run: async () => {
+          ran++;
+          return "Done.";
+        },
+      });
+    const session = { account: sam, via: "session", viaId: "s", fresh: true } as const;
+    const keyFor = async (name: string) =>
+      (await gateway.apiKeys.create(session, { name, level: "write" })).token;
+    const [dyndns, other] = [await keyFor("DynDNS"), await keyFor("Other")];
+    const browser = (path: string, body?: unknown) =>
+      fetch(`${base}${path}`, {
+        ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }),
+        headers: { cookie, origin: base, "content-type": "application/json" },
+      });
+    const waiting = async () =>
+      (
+        (await (await browser("/api/approvals")).json()) as {
+          waiting: { id: string; lasting?: { times: number } }[];
+        }
+      ).waiting;
+    const change = (token: string, value: string, tool = "change") =>
+      fetch(`${base}/rest/v1/demo/dns/${tool}`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ value }),
+      });
+
+    const first = change(dyndns, "192.0.2.1");
+    await expect.poll(waiting).toMatchObject([{ lasting: { times: 0 } }]);
+    await browser(`/api/approvals/${(await waiting())[0]!.id}`, { allow: true });
+    expect((await first).status).toBe(200);
+
+    const second = change(dyndns, "192.0.2.2");
+    await expect.poll(waiting).toMatchObject([{ lasting: { times: 1 } }]);
+    const { id } = (await waiting())[0]!;
+    expect((await browser(`/api/approvals/${id}/always`, {})).status).toBe(204);
+    expect((await second).status).toBe(200);
+    expect(await waiting()).toEqual([]);
+
+    // From now on every value runs without a question.
+    for (const value of ["192.0.2.3", "192.0.2.4"])
+      expect((await change(dyndns, value)).status).toBe(200);
+    expect(ran).toBe(4);
+    const { done } = (await (await browser("/api/approvals/done")).json()) as { done: unknown[] };
+    expect(done[0]).toMatchObject({ outcome: "allowed", how: { always: true } });
+
+    // Another key is asked as before, and so is deleting, which the card does not offer for good.
+    const others = change(other, "192.0.2.5");
+    await expect.poll(waiting).toHaveLength(1);
+    await browser(`/api/approvals/${(await waiting())[0]!.id}`, { allow: false });
+    expect((await others).status).toBe(403);
+    const removes = change(dyndns, "192.0.2.6", "remove");
+    await expect.poll(waiting).toHaveLength(1);
+    const [deleting] = await waiting();
+    expect(deleting!.lasting).toBeUndefined();
+    expect((await browser(`/api/approvals/${deleting!.id}/always`, {})).status).toBe(400);
+    await browser(`/api/approvals/${deleting!.id}`, { allow: false });
+    await removes;
+    expect(ran).toBe(4);
+
+    // The table of rights shows it, and takes it back.
+    const [made] = await gateway.rights.changes(session);
+    expect(made).toMatchObject({ row: "demo.dns.change", rights: ["U"], grant: "yes" });
+    await gateway.rights.undo(session, made!.id);
+    const again = change(dyndns, "192.0.2.7");
+    await expect.poll(waiting).toHaveLength(1);
+    await browser(`/api/approvals/${(await waiting())[0]!.id}`, { allow: false });
+    expect((await again).status).toBe(403);
+  });
+
   it("lets a program update a container with one yes, also when the old one comes back (#224)", async () => {
     // Signs Sam in at the browser.
     await (await connect()).close();

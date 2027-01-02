@@ -497,6 +497,22 @@ export function workbenchRoutes(options: {
         return Response.json({ code: error.code }, { status });
       }
     }
+    // Allows a request and ends the questions for its tool in the table of rights.
+    const [, always] = /^\/api\/approvals\/([^/]+)\/always$/u.exec(path) ?? [];
+    if (always && request.method === "POST") {
+      const actor = await actorOf(request);
+      if (!actor?.account || actor.via !== "session")
+        return Response.json({ error: "signed-out" }, { status: 401 });
+      try {
+        await options.approvals.allowAlways(actor, always);
+        return new Response(null, { status: 204 });
+      } catch (error) {
+        if (!(error instanceof Refused)) throw error;
+        const status =
+          { forbidden: 403, "not-fresh": 403, "not-found": 404 }[error.code as string] ?? 400;
+        return Response.json({ code: error.code }, { status });
+      }
+    }
     // What was answered or has run out (#173); who may not ask gets the refusal of the approvals below.
     if (path === "/api/approvals/done" && request.method === "GET") {
       const actor = await actorOf(request);
