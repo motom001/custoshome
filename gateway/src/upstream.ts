@@ -11,6 +11,8 @@ import { type McpTool, type McpTools, type ToolStep, mcpNameOf } from "@basis-ap
 import type { ConnectionCalls } from "./connection-calls.ts";
 import { oneLine } from "./origin.ts";
 import { ADDRESS_TOOL, FILE_INPUT, type Uploads, sizeOf } from "./uploads.ts";
+import { AddressBlocked } from "@basis-app/packages/addresses";
+import { checkTarget } from "./target-address.ts";
 import { NAME, VERSION } from "./version.ts";
 
 /**
@@ -370,6 +372,7 @@ export class Upstreams {
         : signIn.url;
     if (!endpoint || !token) return null;
     const url = new URL(endpoint);
+    await checkTarget(url.hostname);
     const client = new Client({ name: "custoshome", version: VERSION });
     const plain = this.o.fetch ?? fetch;
     // Each request of a call goes into the call's steps (#118): host, method, status and sizes, never paths or bodies.
@@ -752,6 +755,8 @@ const answered = (error: unknown) => error instanceof ProtocolError;
  */
 function problemOf(error: unknown): string {
   if (!(error instanceof Error)) return "not reachable";
+  if (error instanceof AddressBlocked)
+    return "this address cannot be a server of the home: it is reserved for other uses";
   const text = `${error.name} ${error.message}`;
   if (/unauthori[sz]ed|\b401\b/iu.test(text)) return "the key was not accepted (401)";
   if (/forbidden|\b403\b/iu.test(text)) return "the key may not do this (403)";

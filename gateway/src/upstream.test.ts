@@ -258,6 +258,15 @@ describe("passing an MCP server through (Home Assistant)", () => {
     });
     await gateway.packages.manager.saveSettings(
       "home_assistant",
+      { url: "http://169.254.169.254", token: TOKEN },
+      admin,
+    );
+    expect(await gateway.packages.upstreams.check("home_assistant")).toMatchObject({
+      ok: false,
+      error: "this address cannot be a server of the home: it is reserved for other uses",
+    });
+    await gateway.packages.manager.saveSettings(
+      "home_assistant",
       { url: "http://127.0.0.1:1", token: TOKEN },
       admin,
     );
