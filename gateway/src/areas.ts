@@ -115,9 +115,9 @@ export const AREAS = [
   { path: "encryption", group: "data", sensitive: true, help: "backup/#emergency-sheet" },
   { path: "call-log", group: "settings", sensitive: true },
   // Few people need these three: the search finds them, and an admin shows them under "Customise Workbench".
-  { path: "region", group: "settings", from: "all" },
-  { path: "languages", group: "settings", from: "all" },
-  { path: "designs", group: "settings", middle: true, from: "all" },
+  { path: "region", group: "settings", from: "all", help: "look/#region" },
+  { path: "languages", group: "settings", from: "all", help: "look/#languages" },
+  { path: "designs", group: "settings", middle: true, from: "all", help: "look/#designs" },
   { path: "logging", group: "settings", sensitive: true, help: "log/" },
   { path: "calls", group: "maintenance", middle: true },
   { path: "log", group: "maintenance", middle: true, sensitive: true, help: "log/" },
