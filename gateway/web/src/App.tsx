@@ -4,7 +4,7 @@
  * (connections in the columns, systems with their groups and tools in the rows), and the users with the system
  * accounts of the packages (#85).
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   APP_BAR_TEXTS_DE,
   APP_BAR_TEXTS_EN,
@@ -13,6 +13,7 @@ import {
   CONNECTION_BAR_TEXTS_DE,
   CONNECTION_BAR_TEXTS_EN,
   ConnectionBar,
+  SideNav,
   MAINTENANCE_BAR_TEXTS_DE,
   MAINTENANCE_BAR_TEXTS_EN,
   MaintenanceBar,
@@ -80,7 +81,9 @@ import {
   APPROVALS_BASE,
   AREAS,
   GROUPS,
+  MY_CALLS_BASE,
   OVERVIEW_COUNT,
+  SUPPORT_URL,
   WORKBENCH_BASE,
   cataloguePage,
 } from "../../src/areas.ts";
@@ -89,6 +92,7 @@ import { ApprovalPage } from "./ApprovalPage.tsx";
 import { Backup } from "./Backup.tsx";
 import { EncryptionPage } from "./EncryptionPage.tsx";
 import { Notifications } from "./Notifications.tsx";
+import { MyCallPage, useMyCalls } from "./MyCalls.tsx";
 import { useApprovals } from "./useApprovals.ts";
 import { FoundSection, SetupWindow, type SetupQueue, useFound } from "./Found.tsx";
 import { go, useWhere } from "./router.ts";
@@ -97,8 +101,14 @@ import { useWaitingApprovals } from "./waiting.ts";
 const TEXTS = {
   en: {
     "custoshome.name": "CustosHome",
-    // No title: Approvals stands right below the overview.
-    "workbench.group.first": "",
+    "custoshome.my-area": "My area",
+    "custoshome.my-calls.system": "System",
+    "custoshome.my-calls.details": "Technical details",
+    "custoshome.my-calls.tool": "Tool",
+    "custoshome.my-calls.refused":
+      "This was not allowed. Who manages CustosHome can allow it under Rights.",
+    "custoshome.my-calls.by-admin": "By",
+    "custoshome.my-calls.by-admin.yes": "an admin who was signed in as you",
     "custoshome.kind.discovery": "How CustosHome recognises it",
     "custoshome.kind.fileStorage": "Files on servers",
     "custoshome.kind.home": "Answers in the shared language of smart homes",
@@ -107,6 +117,7 @@ const TEXTS = {
     "workbench.area.packages.when": "connect a system of your home: Docker, the network, the NAS …",
     "custoshome.kind.mcpUpstream": "Pass-through to an MCP server",
     "custoshome.back": "Back to the Workbench",
+    "custoshome.back.my-area": "Back to My area",
     "workbench.area.versions.name": "Versions",
     "workbench.area.versions.when": "see which version runs and whether a newer one is out",
     "workbench.area.backup.name": "Backup",
@@ -132,7 +143,14 @@ const TEXTS = {
   },
   de: {
     "custoshome.name": "CustosHome",
-    "workbench.group.first": "",
+    "custoshome.my-area": "Mein Bereich",
+    "custoshome.my-calls.system": "System",
+    "custoshome.my-calls.details": "Technische Einzelheiten",
+    "custoshome.my-calls.tool": "Werkzeug",
+    "custoshome.my-calls.refused":
+      "Das war nicht erlaubt. Wer CustosHome verwaltet, kann es unter Berechtigungen erlauben.",
+    "custoshome.my-calls.by-admin": "Durch",
+    "custoshome.my-calls.by-admin.yes": "einen Administrator, der als du angemeldet war",
     "custoshome.kind.discovery": "Woran CustosHome es erkennt",
     "custoshome.kind.fileStorage": "Dateien auf Servern",
     "custoshome.kind.home": "Antwortet in der gemeinsamen Sprache der Smart Homes",
@@ -142,6 +160,7 @@ const TEXTS = {
     "workbench.area.packages.when":
       "ein System deines Zuhauses anbinden: Docker, das Netzwerk, das NAS …",
     "custoshome.back": "Zurück zur Werkbank",
+    "custoshome.back.my-area": "Zurück zu Mein Bereich",
     "workbench.area.versions.name": "Versionen",
     "workbench.area.versions.when": "sehen, welche Version läuft und ob es eine neuere gibt",
     "workbench.area.backup.name": "Sicherung",
@@ -166,6 +185,24 @@ const TEXTS = {
   },
 };
 
+/** What the list of Calls says when it shows only the person's own. */
+const MY_CALLS_TEXTS = {
+  en: {
+    ...TEXTS.en,
+    "workbench.calls.title": "My calls",
+    "workbench.calls.lead":
+      "What your AI assistants and API keys did in your name, newest first, and what you called yourself. Choose a call to see how it ended. Only you see this list.",
+    "workbench.calls.none": "Nothing was called in your name yet.",
+  },
+  de: {
+    ...TEXTS.de,
+    "workbench.calls.title": "Meine Aufrufe",
+    "workbench.calls.lead":
+      "Was deine KI-Assistenten und API-Schlüssel in deinem Namen getan haben, das Neueste zuerst, und was du selbst aufgerufen hast. Wähle einen Aufruf, um zu sehen, wie er ausging. Diese Liste siehst nur du.",
+    "workbench.calls.none": "In deinem Namen wurde noch nichts aufgerufen.",
+  },
+};
+
 /** What CustosHome does not serve yet: passkeys. */
 const NOT_SERVED = ["passkeys"];
 
@@ -178,12 +215,24 @@ function accountAt(pathname: string): { group?: string; item?: string } | null {
 const accountHref = (group: string, item?: string) =>
   `${ACCOUNT_BASE}/${group}${item ? `/${item}` : ""}`;
 
-/** `/approvals/<id>`: the page for people without the Workbench, and the one notifications lead to. */
-function approvalAt(pathname: string): { entry?: string } | null {
-  if (pathname !== APPROVALS_BASE && !pathname.startsWith(`${APPROVALS_BASE}/`)) return null;
-  const entry = pathname.slice(APPROVALS_BASE.length + 1);
-  return entry ? { entry: decodeURIComponent(entry) } : {};
+/** The work area: `/approvals/<id>`, where notifications lead too, and `/my-calls/<number>`. */
+function myAreaAt(pathname: string): { view: "approvals" | "calls"; entry?: string } | null {
+  for (const [view, base] of [
+    ["approvals", APPROVALS_BASE],
+    ["calls", MY_CALLS_BASE],
+  ] as const) {
+    if (pathname !== base && !pathname.startsWith(`${base}/`)) continue;
+    const entry = pathname.slice(base.length + 1);
+    return entry ? { view, entry: decodeURIComponent(entry) } : { view };
+  }
+  return null;
 }
+const approvalHref = (entry?: string) =>
+  `${APPROVALS_BASE}${entry ? `/${encodeURIComponent(entry)}` : ""}`;
+const myCallHref = (entry?: string) => `${MY_CALLS_BASE}${entry ? `/${entry}` : ""}`;
+const openApproval = (id: string) => {
+  go(approvalHref(id), true);
+};
 
 /** Rows of the rights that are CustosHome itself, not a package to open. */
 const OWN_ROWS: ReadonlySet<string> = new Set(["custoshome", "home"]);
@@ -200,6 +249,8 @@ interface Me {
   name: string;
   email: string;
   readonly admin: boolean;
+  /** The Workbench has an area for them. */
+  readonly manages: boolean;
 }
 
 /** The person signed in, for the account menu of the AppBar. */
@@ -227,16 +278,9 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
   const language = navigator.language.toLowerCase().startsWith("de") ? "de" : "en";
   const texts = useMemo(() => createTexts(language, TEXTS), [language]);
   const t = texts.t;
-  const loaded = useFrame(fetchFrame());
-  // The count beside "Approvals" follows by itself; the others load when the page comes back or something changes.
+  const frame = useFrame(fetchFrame());
+  // What waits for a yes follows by itself, on every page.
   const waiting = useWaitingApprovals();
-  const frame =
-    waiting === null
-      ? loaded
-      : {
-          ...loaded,
-          counts: { ...loaded.counts, approvals: waiting > 0 ? { todo: waiting } : null },
-        };
   const overview = useOverview(overviewApi(), true, { reachability });
   const location = parseLocation(areas, where.pathname, where.search);
   const { area } = location;
@@ -281,33 +325,25 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
   const href = (to: string, entry?: string) => areas.href(to, entry);
   const me = useMe();
   const account = accountAt(where.pathname);
-  const alone = approvalAt(where.pathname);
-  const inWorkbench = alone === null;
-  const approvalHref = useCallback(
-    (entry?: string) =>
-      inWorkbench
-        ? areas.href("approvals", entry)
-        : `${APPROVALS_BASE}${entry ? `/${encodeURIComponent(entry)}` : ""}`,
-    [inWorkbench],
-  );
-  const openApproval = useCallback(
-    (id: string) => {
-      go(approvalHref(id), true);
-    },
-    [approvalHref],
-  );
-  const onApprovals = alone !== null || (account === null && area === "approvals");
+  const mine = myAreaAt(where.pathname);
   const approvals = useApprovals({
     texts,
-    visible: onApprovals,
+    visible: mine?.view === "approvals",
     narrow,
-    entry: alone ? alone.entry : onApprovals ? location.id : undefined,
+    entry: mine?.view === "approvals" ? mine.entry : undefined,
     hash: where.hash.slice(1),
     open: openApproval,
   });
+  const myCallsTexts = useMemo(() => createTexts(language, MY_CALLS_TEXTS), [language]);
+  const myCalls = useMyCalls(myCallsTexts, mine?.view === "calls");
   const usersClient = useMemo(() => usersApi(), []);
   const users = useUsers(usersClient);
   const myRow = users.list?.find((u) => u.id === me?.id);
+
+  const mineName =
+    mine?.view === "calls"
+      ? myCallsTexts.t("workbench.calls.title")
+      : t("workbench.area.approvals.name");
 
   // The settings of the call log were a page of "Calls"; old links lead to their own area.
   const redirect =
@@ -319,14 +355,14 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
     document.documentElement.lang = language;
     const name = account
       ? t("workbench.account.title")
-      : alone
-        ? t("workbench.area.approvals.name")
+      : mine
+        ? mineName
         : areas.get(area)
           ? t(`workbench.area.${area}.name`)
           : t("workbench.name");
     // Like a mail program: what waits for a yes stands first, so that it shows in a narrow tab too.
     document.title = `${waiting ? `(${waiting}) ` : ""}${name} · ${t("custoshome.name")}`;
-  }, [account, alone, area, language, t, waiting, where.pathname]);
+  }, [account, mine, mineName, area, language, t, waiting, where.pathname]);
 
   const content = (current: string, entry: string | undefined): AreaContent | null => {
     const cur = entry === undefined ? {} : { current: entry };
@@ -491,28 +527,6 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
             />
           ),
         };
-      case "approvals":
-        // Like Calls (#194): what waits, runs and is done in the middle, one request beside it.
-        return {
-          list: (
-            <ApprovalList
-              view={approvals}
-              texts={texts}
-              {...cur}
-              hrefOf={approvalHref}
-              notificationsHref={accountHref("notifications")}
-            />
-          ),
-          page: (
-            <ApprovalPage
-              view={approvals}
-              texts={texts}
-              {...(entry === undefined ? {} : { entry })}
-              narrow={narrow}
-              open={openApproval}
-            />
-          ),
-        };
       case "api-keys":
         return {
           list: (
@@ -612,10 +626,20 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
             symbol={<img src={logoMark} alt="" width={28} height={28} />}
           />
         }
-        home={WORKBENCH_BASE}
+        home={me?.manages ? WORKBENCH_BASE : APPROVALS_BASE}
         appName={t("custoshome.name")}
-        areas={[{ id: "workbench", label: t("workbench.name"), href: WORKBENCH_BASE }]}
-        current="workbench"
+        areas={[
+          {
+            id: "my-area",
+            // What waits shows in the Workbench too, where the list itself is out of sight.
+            label: `${t("custoshome.my-area")}${waiting && !mine ? ` (${waiting})` : ""}`,
+            href: APPROVALS_BASE,
+          },
+          ...(me?.manages
+            ? [{ id: "workbench", label: t("workbench.name"), href: WORKBENCH_BASE }]
+            : []),
+        ]}
+        {...(mine ? { current: "my-area" } : account ? {} : { current: "workbench" })}
         {...(me
           ? {
               account: {
@@ -643,32 +667,76 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
       {/* Signing in again, also on the pages outside the Workbench: My account and the approvals. */}
       <ConfirmIdentity texts={language === "de" ? IDENTITY_TEXTS_DE : IDENTITY_TEXTS_EN} />
       <main className="ch-main">
-        {alone ? (
+        {mine ? (
           <WorkArea
-            name={t("workbench.area.approvals.name")}
+            name={mineName}
             texts={texts}
-            home={APPROVALS_BASE}
-            open={alone.entry}
-            place="approvals"
+            home={mine.view === "calls" ? MY_CALLS_BASE : APPROVALS_BASE}
+            open={mine.entry}
+            place="my-area"
             storagePrefix="custoshome:"
-            list={
-              <ApprovalList
-                view={approvals}
-                texts={texts}
-                {...(alone.entry === undefined ? {} : { current: alone.entry })}
-                hrefOf={approvalHref}
-                notificationsHref={accountHref("notifications")}
+            support={SUPPORT_URL}
+            views={
+              <SideNav
+                // Two entries need no search: the style sheet hides its field.
+                texts={{ label: t("custoshome.my-area"), search: "", nothing: "" }}
+                current={mine.view}
+                groups={[
+                  {
+                    items: [
+                      {
+                        id: "approvals",
+                        label: t("workbench.area.approvals.name"),
+                        href: APPROVALS_BASE,
+                        ...(waiting ? { count: waiting, countKind: "waiting" } : {}),
+                      },
+                      {
+                        id: "calls",
+                        label: myCallsTexts.t("workbench.calls.title"),
+                        href: MY_CALLS_BASE,
+                      },
+                    ],
+                  },
+                ]}
               />
             }
+            list={
+              mine.view === "calls" ? (
+                <CallList
+                  view={myCalls.list}
+                  texts={myCallsTexts}
+                  {...(mine.entry === undefined ? {} : { current: mine.entry })}
+                  hrefOf={myCallHref}
+                />
+              ) : (
+                <ApprovalList
+                  view={approvals}
+                  texts={texts}
+                  {...(mine.entry === undefined ? {} : { current: mine.entry })}
+                  hrefOf={approvalHref}
+                  notificationsHref={accountHref("notifications")}
+                />
+              )
+            }
             page={
-              <ApprovalPage
-                view={approvals}
-                texts={texts}
-                {...alone}
-                narrow={narrow}
-                over={t("custoshome.name")}
-                open={openApproval}
-              />
+              mine.view === "calls" ? (
+                <MyCallPage
+                  key={mine.entry}
+                  view={myCalls}
+                  texts={myCallsTexts}
+                  {...(mine.entry === undefined ? {} : { entry: mine.entry })}
+                  narrow={narrow}
+                />
+              ) : (
+                <ApprovalPage
+                  view={approvals}
+                  texts={texts}
+                  {...(mine.entry === undefined ? {} : { entry: mine.entry })}
+                  narrow={narrow}
+                  over={t("custoshome.my-area")}
+                  open={openApproval}
+                />
+              )
             }
           />
         ) : account ? (
@@ -680,9 +748,13 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
             onSection={(group, item) => {
               go(accountHref(group, item));
             }}
-            back={{ href: WORKBENCH_BASE, label: t("custoshome.back") }}
+            back={
+              me?.manages
+                ? { href: WORKBENCH_BASE, label: t("custoshome.back") }
+                : { href: APPROVALS_BASE, label: t("custoshome.back.my-area") }
+            }
             hide={NOT_SERVED}
-            apiDocs={`${WORKBENCH_BASE}/tools`}
+            {...(me?.manages ? { apiDocs: `${WORKBENCH_BASE}/tools` } : {})}
             sections={[
               {
                 id: "notifications",

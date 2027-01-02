@@ -817,3 +817,26 @@ body {
     min-height: 44px;
   }
 }
+
+/* "My area": two entries need no search, and on a phone they stand side by side above the list. */
+.ba-work__views .ba-sidenav__search {
+  display: none;
+}
+.ch-my__said {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+@media (max-width: 767px) {
+  .ba-work__views .ba-sidenav ul {
+    display: flex;
+    flex-direction: row;
+    gap: 8px;
+  }
+  .ba-work__views .ba-sidenav li {
+    flex: 1;
+    min-width: 0;
+  }
+  .ba-work__views .ba-sidenav__item {
+    min-height: 44px;
+  }
+}
