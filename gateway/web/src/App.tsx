@@ -261,6 +261,8 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
   const apiKeys = useApiKeys({ visible: area === "api-keys" });
   // Every tool, as the REST API describes it for the person signed in (basis-app ADR 0005).
   const tools = useTools({ language, visible: area === "tools" });
+  // "Test" on the page of a connection, always as oneself: "View as" belongs to the area Tools.
+  const ownTools = useTools({ language, visible: area === "connections" });
   // What CustosHome found stands at the bottom of the overview (ADR 0002); the window over it sets findings up.
   const found = useFound(area === "overview");
   const [setup, setSetup] = useState<SetupQueue | null>(null);
@@ -383,6 +385,7 @@ export function App({ reachability }: { readonly reachability: Reachability }) {
               narrow={narrow}
               hrefOf={(e) => href("connections", e)}
               packageHref={(p) => href("packages", p)}
+              tools={ownTools}
               go={(to) => go(to)}
               preset={connectionPresetOf(where.search)}
             />
