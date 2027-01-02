@@ -53,6 +53,7 @@ describe("the first start", () => {
     });
     const get = (path: string) =>
       handler(new Request(BASE + path, { headers: { accept: "text/html" } }), info);
+    const plain = (path: string) => handler(new Request(BASE + path), info);
     const post = (body: object, headers: Record<string, string> = { origin: BASE }) =>
       handler(
         new Request(`${BASE}/api/setup`, {
@@ -62,16 +63,20 @@ describe("the first start", () => {
         }),
         info,
       );
-    return { store, did, get, post };
+    return { store, did, get, plain, post };
   }
 
   it("leads every page to the assistant and serves its files", async () => {
-    const { get } = make();
+    const { get, plain } = make();
     for (const path of ["/", "/workbench", "/signin"]) {
       const answer = (await get(path))!;
       expect(answer.status, path).toBe(303);
       expect(answer.headers.get("location"), path).toBe("/setup");
     }
+    // The health check of the container asks for no page by name, and finds a CustosHome that is well.
+    const check = (await plain("/signin"))!;
+    expect([check.status, check.headers.get("location")]).toEqual([303, "/setup"]);
+    expect((await plain("/api/me"))!.status).toBe(503);
     const page = (await get("/setup"))!;
     expect(page.status).toBe(200);
     expect(await page.text()).toContain("<title>CustosHome");

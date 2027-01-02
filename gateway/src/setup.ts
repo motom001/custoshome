@@ -107,6 +107,9 @@ export function setupHandler(o: SetupOptions): Handler {
       (await routes(request, info));
     if (found) return found;
     if (reading && pathname === SETUP_PAGE && o.site) return o.site.page();
+    // Also for who does not ask for a page by name: the health check of the container and monitors call /signin.
+    if (reading && !/^\/(?:api|rest|mcp)(?:\/|$)/u.test(pathname) && pathname !== SETUP_PAGE)
+      return new Response(null, { status: 303, headers: { Location: SETUP_PAGE } });
     return new Response("CustosHome waits for its setup.", { status: 503 });
   });
 }
