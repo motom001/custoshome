@@ -170,6 +170,12 @@ If that folder belongs to root, the start hands the folder itself to CustosHome'
 
 CustosHome writes down what it does: start and stop, sign-ins, changes, tool calls and troubles. Each line goes to the output of the container (`docker compose logs custoshome`) and into the Workbench under **Log**, where you filter and search it, and switch on the debug mode for 24 hours while you look for an error. Under **Logging** you choose how much is written, whether it lies in memory (as it is at first) or on the disk in the data folder, for how long, and whether it also goes to a log server. It names who did what and how it ended, never a password, a key or what a system answered. What exactly an AI assistant called stands under **Calls**.
 
+**Reported errors.** Everyone can send **Report an error** from the menu under their name; they see beforehand what goes along. It arrives in the Workbench under **Reported errors**, next to errors that the page and the server noticed themselves. Nothing of it leaves CustosHome. It lies in `errors.db` in the data folder; a backup leaves it out.
+
+**System health** shows the load of the container, its processes, and how full the data and backup folders are.
+
+**The search** in the app bar of the Workbench finds areas, settings, people and pages of the manual. For the manual CustosHome fetches the search index of its website when somebody searches, at most once a day; what you search for stays with you.
+
 ## Settings
 
 None is required. Each one only overrides; all start with `CUSTOSHOME_`. The old names without prefix still work for a while, with a warning in the log.

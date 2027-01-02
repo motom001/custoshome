@@ -30,6 +30,8 @@
  *   for a while. For admins only: raw requests hold data of the devices.
  * - `logging`: how much the log of CustosHome tells, where and how long it is kept, and whether it goes to a log server.
  * - `log`: what CustosHome itself did: start and stop, requests, sign-ins, changes, tool calls and troubles.
+ * - `errors`: what people sent with "Report an error", and the errors of the page and the server.
+ * - `health`: CPU, memory and network of the container, the processes, and how full the folders are.
  * - `maintenance-mode`: stops every AI assistant and API key and signs everyone else out (#174); only for admins.
  * - `versions`: the running version, whether a newer one is on its channel, basis-app, libraries and packages.
  *
@@ -66,6 +68,8 @@ export const MY_CALLS_BASE = "/my-calls";
 /** The setup assistant of the first start, and its routes. */
 export const SETUP_PAGE = "/setup";
 export const SETUP_API = "/api/setup";
+/** The source code, for "About CustosHome". */
+export const REPOSITORY = "motom001/custoshome";
 /** Where the quiet link "Support the project" leads. */
 export const SUPPORT_URL = "https://github.com/sponsors/motom001";
 export const GROUPS = ["build", "accounts", "data", "settings", "maintenance"] as const;
@@ -111,6 +115,8 @@ export const AREAS = [
   { path: "logging", group: "settings", sensitive: true, help: "log/" },
   { path: "calls", group: "maintenance", middle: true },
   { path: "log", group: "maintenance", middle: true, sensitive: true, help: "log/" },
+  { path: "errors", group: "maintenance", middle: true, counter: "errors", help: "log/#errors" },
+  { path: "health", group: "maintenance", sensitive: true, help: "health/" },
   { path: "maintenance-mode", group: "maintenance", sensitive: true },
   { path: "versions", group: "maintenance", counter: "versions", help: "versions/" },
 ] as const;

@@ -170,6 +170,12 @@ Gehört dieser Ordner root, übergibt der Start den Ordner selbst an den Benutze
 
 CustosHome schreibt auf, was es tut: Start und Ende, Anmeldungen, Änderungen, Aufrufe von Werkzeugen und Störungen. Jede Zeile geht in die Ausgabe des Containers (`docker compose logs custoshome`) und in die Werkbank unter **Protokoll**. Dort filterst und durchsuchst du sie und schaltest für 24 Stunden den Debug-Modus ein, während du einen Fehler suchst. Unter **Protokollierung** wählst du, wie viel geschrieben wird, ob es im Arbeitsspeicher liegt (so ist es am Anfang) oder auf dem Datenträger im Datenordner, wie lange es bleibt und ob es auch an einen Log-Server geht. Es nennt, wer was getan hat und wie es ausging, nie ein Passwort, einen Schlüssel oder die Antwort eines Systems. Was genau ein KI-Assistent aufgerufen hat, steht unter **Aufrufe**.
 
+**Gemeldete Fehler.** Jeder kann im Menü unter dem eigenen Namen **Fehler melden** wählen und sieht vorher, was mitgeht. Die Meldung kommt in der Werkbank unter **Gemeldete Fehler** an, neben Fehlern, die die Seite und der Server selbst bemerkt haben. Nichts davon verlässt CustosHome. Es liegt in `errors.db` im Datenordner; eine Sicherung lässt es aus.
+
+**Systemzustand** zeigt, wie ausgelastet der Container ist, welche Prozesse laufen und wie voll die Ordner für Daten und Sicherungen sind.
+
+**Die Suche** in der Kopfleiste der Werkbank findet Bereiche, Einstellungen, Personen und Seiten des Handbuchs. Für das Handbuch holt CustosHome den Suchindex seiner Webseite, wenn jemand sucht, höchstens einmal am Tag; wonach du suchst, bleibt bei dir.
+
 ## Einstellungen
 
 Keine ist Pflicht. Jede überschreibt nur; alle beginnen mit `CUSTOSHOME_`. Die alten Namen ohne Präfix gehen übergangsweise noch, mit einer Warnung im Protokoll.
