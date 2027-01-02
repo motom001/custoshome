@@ -4,12 +4,14 @@ import { suggestionsTool } from "./suggestions.ts";
 import {
   type Actor,
   Accounts,
+  AdminAreas,
   ApiKeys,
   AuditLog,
   type RequestLog,
   McpTools,
   type Handler,
   OAuthServer,
+  Oidc,
   Passkeys,
   PasswordLinks,
   PasswordSignIn,
@@ -27,10 +29,12 @@ import {
   chain,
   mcpRoutes,
   oauthRoutes,
+  oidcRoutes,
   pageRoutes,
   passkeyRoutes,
   restCallers,
   restRoutes,
+  serverKeySecrets,
   sessionOf,
   webAppRoutes,
 } from "@basis-app/server";
@@ -38,6 +42,8 @@ import { type Blobs, type Logger, memoryBlobs } from "@basis-app/packages";
 import {
   type DataFolders,
   PACKAGE_SECRETS,
+  PROVIDER_SECRET,
+  openedOrNull,
   type Safekeeping,
   createEncryption,
   createSafekeeping,
@@ -168,6 +174,32 @@ export function createGateway(options: {
   accounts.onAccessEnded(async (id) => {
     await apiKeys.endAccount(id);
   });
+  // Sign-in through a provider (OpenID Connect): off until an admin sets it up under Sign-in protection.
+  const provider = new Oidc({
+    settings: store.settings,
+    short: store.short,
+    secrets: encryption ? openedOrNull(encryption.secrets(PROVIDER_SECRET)) : serverKeySecrets(key),
+    accounts,
+    findAccount: (email) => store.accounts.findByEmail(email),
+    sessions,
+    log,
+    clock,
+    app: NAME,
+    ...(options.fetch ? { fetch: options.fetch } : {}),
+  });
+  const sessionsOf = new WeakMap<Request, ReturnType<typeof sessionOf>>();
+  const providerRoutes = oidcRoutes(provider, {
+    site: NAME,
+    baseUrl: issuer,
+    adminAreas: new AdminAreas(store, log, clock),
+    authenticate: async (request) => (await sessionsOf.get(request))?.actor ?? null,
+    session: async (request) => (await sessionsOf.get(request))?.session ?? null,
+    signOut: (ended) => sessions.signOut(ended),
+  });
+  const providerPages: Handler = async (request, info) => {
+    sessionsOf.set(request, sessionOf(sessions, request, info));
+    return (await providerRoutes(request, info)) ?? null;
+  };
   const rescue = options.rescueFile
     ? new Rescue({
         store,
@@ -181,7 +213,14 @@ export function createGateway(options: {
       })
     : undefined;
   // No mail yet: the admin passes invitation and password links on by hand.
-  const links = new PasswordLinks({ store, log, clock, passwords: password, publicUrl: issuer });
+  const links = new PasswordLinks({
+    store,
+    log,
+    clock,
+    passwords: password,
+    publicUrl: issuer,
+    passwordAllowed: (account) => provider.passwordAllowed(account),
+  });
 
   const rights = new Rights(store, log, clock, {
     connectionDefault: "read",
@@ -432,6 +471,7 @@ export function createGateway(options: {
           rest,
           keys,
           passkeyRoutes({ passkeys, flow, sessions, site: NAME, home: "/workbench" }),
+          providerPages,
           workbench,
           pageRoutes({
             site: NAME,
@@ -441,6 +481,7 @@ export function createGateway(options: {
             links,
             home: "/workbench",
             passkeys: true,
+            provider,
             brand: { logo: LOGO_SVG },
             account: { accounts, passwords: password, secondFactor },
             ...(rescue ? { rescue } : {}),

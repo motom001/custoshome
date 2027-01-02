@@ -11,6 +11,8 @@
  * - `users`: user accounts (invite, rights to manage areas, password link, second factor, passkeys, devices, lock)
  *   and the system accounts the installed packages run under (#85, basis-app #174). No absence: CustosHome has no
  *   tasks to hand on.
+ * - `sign-in-protection`: how many failed tries are allowed, what is never locked, whom a second factor or a passkey is
+ *   required of, sign-in through a provider, and the locked sign-ins. The Workbench brings the page by itself.
  * - `rights`: one table of who may do what (#6, basis-app ADR 0006): packages with their connections, groups and tools
  *   in the rows, AI assistants and API keys in the columns, each with create, read, update, delete and execute.
  * - `ai-assistants`: in three columns like `users` (basis-app #324): the help to connect Claude or another AI
@@ -82,6 +84,13 @@ export const AREAS = [
   },
   { path: "tools", group: "build", middle: true },
   { path: "users", group: "accounts", middle: true, sensitive: true, counter: "users" },
+  {
+    path: "sign-in-protection",
+    group: "accounts",
+    alsoWith: ["users"],
+    sensitive: true,
+    help: "sign-in-protection/",
+  },
   {
     path: "ai-assistants",
     group: "accounts",

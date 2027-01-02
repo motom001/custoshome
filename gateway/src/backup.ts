@@ -65,6 +65,20 @@ export const PACKAGES_FOLDER = "packages";
 /** What package settings are sealed for; the same as before #142, so stored secrets stay readable. */
 export const PACKAGE_SECRETS = "package-setting";
 const OFFSITE_SECRET = "backup.offsite";
+/** The secret of the sign-in provider (OpenID Connect). */
+export const PROVIDER_SECRET = "oidc";
+
+/** For a part that asks for the value again when the key no longer opens it, instead of failing. */
+export const openedOrNull = (secrets: ReturnType<Encryption["secrets"]>) => ({
+  seal: secrets.seal,
+  unseal: (sealed: string) => {
+    try {
+      return secrets.unseal(sealed);
+    } catch {
+      return null;
+    }
+  },
+});
 
 /** The log lines of the backup and encryption parts, as lines of the call log. */
 export function eventLog(log: AuditLog) {
@@ -259,6 +273,18 @@ export function createSafekeeping(options: {
       settings,
       key: "backup.offsite.target",
       field: "password",
+    }),
+  );
+
+  encryption.register(
+    settingsFieldKind({
+      id: "oidc",
+      label: { en: "Secret of the sign-in provider", de: "Geheimnis des Anmeldeanbieters" },
+      where: { en: "Workbench → Sign-in protection", de: "Werkbank → Anmeldeschutz" },
+      purpose: PROVIDER_SECRET,
+      settings,
+      key: "oidc",
+      field: "clientSecret",
     }),
   );
 
