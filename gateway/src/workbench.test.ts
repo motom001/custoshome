@@ -119,6 +119,36 @@ describe("the Workbench of CustosHome", () => {
     expect(await titleOf("/account/second-factor")).not.toBe("Workbench");
   });
 
+  it("keeps the sign-in protection with the provider to those who look after it", async () => {
+    const paths = ["/api/account/sign-in-protection", "/api/oidc"];
+    const kim = { cookie: await signIn("kim@example.org", "demo-password-person") };
+    const sam = { cookie: await signIn("sam@example.org", "demo-password-admin") };
+    for (const path of paths) {
+      expect((await fetch(base + path)).status, path).toBe(401);
+      expect((await fetch(base + path, { headers: kim })).status, path).toBe(403);
+      expect((await fetch(base + path, { headers: sam })).status, path).toBe(200);
+    }
+    // Failed tries show there, and the lock can be lifted.
+    for (let i = 0; i < 12; i++) await signIn("kim@example.org", "wrong").catch(() => null);
+    const read = async () =>
+      (
+        (await (await fetch(base + paths[0]!, { headers: sam })).json()) as {
+          blocks: { kind: string; email: string | null; address: string | null }[];
+        }
+      ).blocks;
+    const [block] = await read();
+    expect(block?.email).toBe("kim@example.org");
+    const lifted = await fetch(`${base}${paths[0]!}/unlock`, {
+      method: "POST",
+      headers: { ...sam, origin: base, "content-type": "application/json" },
+      body: JSON.stringify(block),
+    });
+    expect(lifted.status).toBe(200);
+    expect(await read()).toEqual([]);
+    // Off until it is set up: the sign-in page offers no provider.
+    expect(await (await fetch(`${base}/signin`)).text()).not.toContain("/signin/provider");
+  });
+
   it("shows everyone only their own calls, an admin too, in words and without the steps", async () => {
     const accounts = await gateway.accounts.list({ account: null, via: "system", viaId: null });
     const idOf = (email: string) => accounts.find((a) => a.email === email)!.id;

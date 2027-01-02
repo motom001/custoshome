@@ -278,7 +278,7 @@ export function workbenchRoutes(options: {
       rule("*", "/api/rights*", "rights"),
       rule("*", "/api/accounts*", "users"),
       rule("*", "/api/service-accounts*", "users"),
-      rule("*", "/api/account/second-factor/requirement", "users"),
+      rule("*", "/api/account/second-factor/requirement", "sign-in-protection", "users"),
       rule("*", "/api/assistants*", "ai-assistants"),
       rule("*", "/api/discovery*", "packages"),
     ],
@@ -379,7 +379,7 @@ export function workbenchRoutes(options: {
     }
     // My own account (`/api/account`): every person signed in, not only admins of an area. Everyone's accounts
     // (`/api/accounts`) go through the guard below: only who manages the users area.
-    // The sign-in protection for everyone (`/api/account/second-factor/requirement`) belongs to the users area.
+    // The sign-in protection for everyone (`/api/account/second-factor/requirement`) belongs to its own area.
     const mine =
       (path === "/api/account" || path.startsWith("/api/account/")) &&
       path !== "/api/account/second-factor/requirement";
