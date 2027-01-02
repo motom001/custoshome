@@ -73,6 +73,81 @@ describe("the Workbench of CustosHome", () => {
     }
   });
 
+  it("brings who manages nothing to their own area, and old links to the approvals along", async () => {
+    const [admin, person] = [
+      await signIn("sam@example.org", "demo-password-admin"),
+      await signIn("kim@example.org", "demo-password-person"),
+    ];
+    const to = async (path: string, cookie: string) => {
+      const page = await fetch(`${base}${path}`, { headers: { cookie }, redirect: "manual" });
+      return page.status === 200 ? "stays" : page.headers.get("location");
+    };
+    for (const path of ["/workbench", "/workbench/packages/demo"]) {
+      expect(await to(path, person), path).toBe("/approvals");
+      expect(await to(path, admin), path).toBe("stays");
+    }
+    for (const path of ["/approvals", "/my-calls", "/my-calls/7", "/account"])
+      expect(await to(path, person), path).toBe("stays");
+    expect(await to("/workbench/approvals", admin)).toBe("/approvals");
+    expect(await to("/workbench/approvals/a1", admin)).toBe("/approvals/a1");
+    const manages = async (cookie: string) =>
+      (
+        (await (await fetch(`${base}/api/me`, { headers: { cookie } })).json()) as object as {
+          manages: boolean;
+        }
+      ).manages;
+    expect([await manages(admin), await manages(person)]).toEqual([true, false]);
+  });
+
+  it("shows everyone only their own calls, an admin too, in words and without the steps", async () => {
+    const accounts = await gateway.accounts.list({ account: null, via: "system", viaId: null });
+    const idOf = (email: string) => accounts.find((a) => a.email === email)!.id;
+    for (const [email, target] of [
+      ["sam@example.org", "custoshome.gateway.status"],
+      ["kim@example.org", "shelf.things.get"],
+    ] as const)
+      await gateway.requests.record({
+        kind: "read",
+        line: {
+          actor: idOf(email),
+          via: "connection",
+          viaId: "a1",
+          action: "tool.call",
+          target,
+          result: "ok",
+          details: { app: "Claude", api: "mcp", room: "Hall" },
+        },
+        steps: [{ kind: "run", ms: 3, ok: true }],
+      });
+    const mine = async (cookie: string, query = "") =>
+      (
+        (await (await fetch(`${base}/api/my/calls${query}`, { headers: { cookie } })).json()) as {
+          calls: { tool: string; who: { name: string }; input: object; steps: unknown[] }[];
+        }
+      ).calls;
+    const sam = await signIn("sam@example.org", "demo-password-admin");
+    const kim = await signIn("kim@example.org", "demo-password-person");
+    expect(await mine(sam)).toMatchObject([
+      {
+        tool: "custoshome.gateway.status",
+        who: { name: "Claude" },
+        input: {
+          room: "Hall",
+          "custoshome:words": { tool: { en: "Gateway status", de: "Zustand des Gateways" } },
+        },
+        steps: [],
+      },
+    ]);
+    expect((await mine(kim)).map((c) => c.tool)).toEqual(["shelf.things.get"]);
+    // The search finds what the list shows.
+    expect(await mine(sam, "?search=zustand%20des")).toHaveLength(1);
+    expect(await mine(kim, "?search=zustand%20des")).toHaveLength(0);
+    expect((await fetch(`${base}/api/my/calls`)).status).toBe(401);
+    expect(
+      (await fetch(`${base}/api/my/calls/settings`, { headers: { cookie: sam } })).status,
+    ).toBe(404);
+  });
+
   it("finds a call by a word of its kept answer, beyond the newest ones, but never a masked value", async () => {
     const cookie = await signIn("sam@example.org", "demo-password-admin");
     const account = (
@@ -184,7 +259,6 @@ describe("the Workbench of CustosHome", () => {
     expect(frame.managed).toBeNull();
     // Nothing installed, connected or found yet; the rights have no count.
     expect(frame.counts).toEqual({
-      approvals: null,
       packages: 0,
       connections: 0,
       users: 2,

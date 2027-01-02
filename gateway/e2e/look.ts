@@ -12,8 +12,8 @@
  *   - a package just installed is missing under "New connection" until the page is reloaded (#132),
  *   - the emergency sheet (#142) does not download, or the first backup does not follow it by itself,
  *   - a restore in the Workbench does not bring the data back after CustosHome started again,
- *   - an open page does not show a new approval in the menu and the tab title (#154),
- *   - the page "Approvals" (#149) is missing in the Workbench or on its own,
+ *   - an open page does not show a new approval in the app bar, the menu and the tab title (#154),
+ *   - the page "Approvals" (#149) or "My calls" is missing in the work area, or the old address of the first does not lead there,
  *   - on a phone, a waiting plan does not fit the screen (#172), something on it sticks out or overlaps, or "all of this kind" does not reach the server (#158),
  *   - a release (#164) does not list what ran through it,
  *   - on "Approvals" (#194) a filter hides what waits or lists the wrong ones, or the list jumps when one is chosen,
@@ -175,20 +175,27 @@ async function approvalsFollow(page: Page) {
     }),
   );
   await page.goto(`${BASE}/workbench`);
-  const item = page.locator('nav a[href="/workbench/approvals"]').first();
-  await item.waitFor({ timeout: 15_000 });
+  const area = page.locator('.ba-appbar__areas a[href="/approvals"]');
+  await area.waitFor({ timeout: 15_000 });
   const quiet = await page.title();
   if (quiet.startsWith("(")) problems.push(`approvals: nothing waits, but the title is "${quiet}"`);
-  // What waits stands right below the overview (#194).
-  const second = page.locator("nav a[data-anchor^='workbench.area:']").nth(1);
-  if ((await second.getAttribute("href")) !== "/workbench/approvals")
-    problems.push("approvals: they do not stand right below the overview");
   waiting = 2;
   await page
     .waitForFunction(() => document.title.startsWith("(2) "), undefined, { timeout: 10_000 })
     .catch(() => problems.push("approvals: the title of an open page does not show what waits"));
+  if (!/\(2\)/u.test((await area.textContent()) ?? ""))
+    problems.push("approvals: the app bar of the Workbench does not show what waits");
+  // The list itself wants more of each request than this count.
+  waiting = 0;
+  await page.goto(`${BASE}/my-calls`);
+  const item = page.locator('.ba-sidenav a[href="/approvals"]');
+  await item.waitFor({ timeout: 15_000 });
+  waiting = 2;
+  await page
+    .waitForFunction(() => document.title.startsWith("(2) "), undefined, { timeout: 10_000 })
+    .catch(() => problems.push("approvals: the title of My calls does not show what waits"));
   if (!/2/u.test((await item.textContent()) ?? ""))
-    problems.push("approvals: the menu of an open page does not show what waits");
+    problems.push("approvals: the menu of My area does not show what waits");
   await page.unroute("**/api/approvals");
 }
 
@@ -838,7 +845,7 @@ async function approvalsOnPhone(from: Page) {
   await look("a", "one");
   await look("departs", "departs");
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto(`${BASE}/workbench/approvals`);
+  await page.goto(`${BASE}/approvals`);
   await page.waitForSelector(".ch-ap__card", { timeout: 15_000 });
   await check(page, "approvals-waiting", { appBar: true });
   await page.setViewportSize({ width: 1500, height: 900 });
@@ -851,7 +858,7 @@ async function approvalsOnPhone(from: Page) {
       for (let up = el.parentElement; up; up = up.parentElement) scrolled += up.scrollTop;
       return [left, top + scrolled, width].map(Math.round);
     });
-  await onlyOpen("in the Workbench");
+  await onlyOpen("on a computer");
   await chip("all").click();
   const before = await placeOfList();
   await page.locator('.ch-ap-list a[href$="/approvals/d1"]').click();
@@ -867,9 +874,9 @@ async function approvalsOnPhone(from: Page) {
     problems.push("approvals: a release does not list what ran through it (#164)");
   await page.screenshot({ path: join(OUT, `approvals-runs-${theme}.png`) });
   // Another area and back: it starts with what is open again.
-  await page.locator('a[href$="/workbench/calls"]').first().click();
+  await page.locator('.ba-sidenav a[href="/my-calls"]').click();
   await page.waitForSelector(".ch-ap-list", { state: "detached", timeout: 5000 });
-  await page.locator('a[href$="/workbench/approvals"]').first().click();
+  await page.locator('.ba-sidenav a[href="/approvals"]').click();
   await page.waitForSelector(".ch-ap-list__open a", { timeout: 5000 });
   await onlyOpen("after another area");
   // The devices that are told stand in "My account" (#194).
@@ -883,7 +890,7 @@ async function approvalsOnPhone(from: Page) {
     await check(page, name, { appBar: true });
   }
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto(`${BASE}/workbench/approvals`);
+  await page.goto(`${BASE}/approvals`);
   await page.waitForSelector(".ch-ap__card", { timeout: 15_000 });
   // A file dropped anywhere on the card goes to the server.
   const sent: string[] = [];
@@ -948,7 +955,7 @@ async function approvalsOnPhone(from: Page) {
   if (!asked.some((url) => url.endsWith("/a/lock")))
     problems.push("approvals: locking the access did not reach the server");
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto(`${BASE}/workbench/approvals`);
+  await page.goto(`${BASE}/approvals`);
   await page.waitForSelector(".ch-ap__card", { timeout: 15_000 });
   await turnTo("a");
   await card("a").locator(".ch-ap__folds .ba-disclosure").nth(1).click();
@@ -1074,7 +1081,7 @@ try {
     await check(p, "new-connection", { appBar: true });
     for (const [name, path] of [
       ["approvals", "/workbench/approvals"],
-      ["approvals-alone", "/approvals"],
+      ["my-calls", "/my-calls"],
       ["maintenance", "/workbench/maintenance-mode"],
       // The address the settings of the call log had in "Calls" leads to their area.
       ["call-log", "/workbench/calls/settings"],
@@ -1084,6 +1091,8 @@ try {
       await p.waitForSelector(name in shows ? shows[name as keyof typeof shows] : ".ch-ap", {
         timeout: 15_000,
       });
+      if (name === "approvals" && !p.url().endsWith(`${BASE}/approvals`))
+        problems.push(`approvals: the old address stays at ${p.url()}`);
       if (name === "call-log" && !p.url().endsWith("/workbench/call-log"))
         problems.push(`call-log: the old address stays at ${p.url()}`);
       await check(p, name, { appBar: true });

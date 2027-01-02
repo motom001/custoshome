@@ -44,6 +44,7 @@ import {
   rule,
 } from "@basis-app/workbench/server";
 import type { CustosMaintenance } from "./maintenance.ts";
+import { myCalls } from "./my-calls.ts";
 import type { PlanApprovals } from "./plans.ts";
 import { SAME_MINUTES } from "./same-kind.ts";
 import {
@@ -53,6 +54,8 @@ import {
   GROUPS,
   MANUAL_URL,
   OVERVIEW_COUNT,
+  MY_CALLS_BASE,
+  SUPPORT_URL,
   WORKBENCH_BASE,
 } from "./areas.ts";
 import type { Safekeeping } from "./backup.ts";
@@ -126,6 +129,13 @@ export function workbenchRoutes(options: {
     return info ? ((await sessionOf(sessions, request, info))?.actor ?? null) : null;
   };
 
+  /** Whether the Workbench has an area for this person; without one they only have the work area. */
+  const manages = async (actor: Actor | null): Promise<boolean> => {
+    if (!actor?.account) return false;
+    const managed = await adminAreas.managedAreas(actor);
+    return managed === null || (managed !== false && managed.some((area) => areas.get(area)));
+  };
+
   const runner = options.packages.runner;
   const { upstreams, fileStorages } = options.packages;
   const packages = createPackagesServer({
@@ -191,6 +201,8 @@ export function workbenchRoutes(options: {
     ),
     ...(latestVersion ? { latestVersion } : {}),
   });
+  const person = async (accountId: string) => (await store.accounts.get(accountId))?.name ?? null;
+  const keyName = async (id: string) => (await store.apiKeys.get(id))?.name ?? null;
   // Calls of tools like the network panel of a browser (basis-app #322), read from the log for the asking admin.
   const calls = createCallsServer({
     read: async (request, q) => {
@@ -207,10 +219,8 @@ export function workbenchRoutes(options: {
     },
     ...(options.requests && { requests: requestLogPort(options.requests, actorOf) }),
     nameOf: async (kind, id, line) => {
-      const person = async (accountId: string) =>
-        (await store.accounts.get(accountId))?.name ?? null;
       if (kind === "person") return person(id);
-      if (kind === "key") return (await store.apiKeys.get(id))?.name ?? null;
+      if (kind === "key") return keyName(id);
       if (kind === "assistant") {
         const grant = await store.oauth.getGrant(id);
         const app = typeof line.details?.app === "string" ? line.details.app : null;
@@ -219,6 +229,13 @@ export function workbenchRoutes(options: {
       }
       return null;
     },
+  });
+  // What came in the name of the person signed in. The assistant goes by its own name: whose it is, they know.
+  const ownCalls = myCalls({
+    store,
+    rights: options.rights,
+    actorOf,
+    nameOf: (kind, id) => (kind === "person" ? person(id) : kind === "key" ? keyName(id) : null),
   });
   const keep = options.safekeeping ? safekeepingRoutes(options.safekeeping, actorOf) : null;
   const workbench = createWorkbenchServer({
@@ -231,11 +248,6 @@ export function workbenchRoutes(options: {
       // User accounts that may sign in; locked ones are hidden in the list until "Show locked".
       users: async () => (await store.accounts.list()).filter((a) => !a.locked).length,
       ...(latestVersion ? { versions: newerVersionCounter(VERSION, latestVersion) } : {}),
-      // Only what waits for the person who looks.
-      approvals: async (request) => {
-        const actor = request ? await actorOf(request) : null;
-        return { todo: actor ? (await options.approvals.waiting(actor)).length : 0 };
-      },
       // Only from the last search: the navigation never starts one (the overview does).
       found: async () => ({ todo: options.packages.discovery?.open() ?? 0 }),
     },
@@ -246,6 +258,7 @@ export function workbenchRoutes(options: {
       version: VERSION,
       repository: "https://github.com/motom001/custoshome",
       manualUrl: MANUAL_URL,
+      sponsorUrl: SUPPORT_URL,
       ...(latestVersion ? { latestVersion } : {}),
     },
     rights: {
@@ -352,13 +365,15 @@ export function workbenchRoutes(options: {
       );
     // The person signed in, for the account menu of the AppBar.
     if (path === "/api/me" && request.method === "GET") {
-      const account = (await actorOf(request))?.account;
+      const actor = await actorOf(request);
+      const account = actor?.account;
       return account
         ? Response.json({
             id: account.id,
             name: account.name,
             email: account.email,
             admin: options.maintenance.maintenance.isAdmin(account),
+            manages: await manages(actor),
           })
         : Response.json({ error: "signed-out" }, { status: 401 });
     }
@@ -440,6 +455,8 @@ export function workbenchRoutes(options: {
         { headers: asked.headers },
       );
     }
+    const done = await ownCalls(request);
+    if (done) return done;
     const look = path.startsWith("/api/look") ? await workbench.handle(request) : null;
     if (look) return look;
     const refused = await workbench.guard(request);
@@ -469,12 +486,28 @@ export function workbenchRoutes(options: {
       options.account !== undefined &&
       inside(ACCOUNT_BASE) &&
       !inside(`${ACCOUNT_BASE}/second-factor`);
-    const alone = account || inside(APPROVALS_BASE);
+    const alone = account || inside(APPROVALS_BASE) || inside(MY_CALLS_BASE);
     if (!inside(WORKBENCH_BASE) && !alone) return null;
     // The built files under /workbench/assets/ hold no data; every page needs a session.
     const rest = alone ? "" : path.slice(WORKBENCH_BASE.length);
     const asset = rest.startsWith("/assets/");
-    if (!asset && !(await sessionOf(sessions, request, info))) return signInRedirect(request);
+    if (!asset) {
+      const session = await sessionOf(sessions, request, info);
+      if (!session) return signInRedirect(request);
+      // A notification or a link may still lead to the approvals in the Workbench.
+      const approval = /^\/approvals(?:\/[^/]+)?$/u.exec(rest)?.[0];
+      // Who manages nothing has no Workbench: after the sign-in they land in the work area.
+      const elsewhere =
+        approval ?? (alone || (await manages(session.actor)) ? null : APPROVALS_BASE);
+      if (elsewhere)
+        return new Response(null, {
+          status: 303,
+          headers: {
+            location: elsewhere.split("/").map(encodeURIComponent).join("/"),
+            "cache-control": "no-store",
+          },
+        });
+    }
     const file = normalize(join(site, rest));
     const found =
       asset && file.startsWith(`${site}/`) && statSync(file, { throwIfNoEntry: false })?.isFile();
