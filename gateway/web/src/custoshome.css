@@ -273,7 +273,7 @@ body {
   margin-top: 12px;
 }
 .ch-ap__body h3 {
-  margin-top: 4px;
+  margin: 4px 0 0;
   overflow-wrap: anywhere;
   font-size: var(--ba-text);
   line-height: 1.3;
@@ -656,47 +656,104 @@ body {
   margin: 8px 0 0;
   list-style: none;
 }
-.ch-ap__ran li {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-  padding: 8px 0;
+.ch-ap__ran > li {
+  position: relative;
   border-top: 1px solid var(--ba-line);
+}
+.ch-ap__ran > li > .ba-disclosure.ba-disclosure.ba-disclosure {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 12px;
+  align-items: baseline;
+  padding: 10px 0;
+  text-align: start;
+}
+.ch-ap__ran .ba-disclosure__arrow {
+  align-self: flex-start;
+  margin: 3px 0 0;
+  color: var(--ba-accent);
+}
+.ch-ap__ran .ba-disclosure__title {
+  display: flex;
+  flex: 1;
+  gap: 12px;
+  align-items: baseline;
+  min-width: 0;
 }
 .ch-ap__ran time {
   flex: none;
   color: var(--ba-muted);
   font-variant-numeric: tabular-nums;
 }
-.ch-ap__ran p {
-  margin: 0;
-}
-.ch-ap__ran li > div {
-  flex: 1;
+.ch-ap__line-text {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-/* The line itself unfolds, in the size and place of the text around it. */
-.ch-ap__ran .ba-disclosure.ba-disclosure {
-  flex-wrap: nowrap;
-  padding: 0;
-  text-align: start;
+.ch-ap__line-text > *,
+.ch-ap__line-about > * {
+  display: block;
 }
-.ch-ap__run-details > * + * {
+.ch-ap__count {
+  color: var(--ba-muted);
+}
+.ch-ap__line-about,
+.ch-ap__line-more {
+  color: var(--ba-muted);
+  font-size: var(--ba-text-small);
+}
+.ch-ap__line-more {
+  padding: 0 0 12px 28px;
+  overflow-wrap: anywhere;
+}
+.ch-ap__line-more p {
+  margin: 0;
+}
+.ch-ap__line-more > * + * {
   margin-top: 8px;
 }
-.ch-ap__running {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  align-items: center;
-  justify-content: space-between;
+.ch-ap__line-more .ch-ap__tables {
+  color: var(--ba-ink);
+  font-size: var(--ba-text);
 }
-.ch-ap__running > p {
+/* Where a plan is now: the sign takes the place of the arrow. */
+.ch-ap__line--now > .ch-ap__state-sign {
+  position: absolute;
+  top: 14px;
+  left: 0;
+  width: 16px;
+  height: 16px;
+  pointer-events: none;
+}
+.ch-ap__line--now .ba-disclosure__arrow {
+  visibility: hidden;
+}
+/* What was answered and what became of it, side by side; the button that ends it at the far end. */
+.ch-ap__states {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 10px;
-  align-items: center;
+  gap: 12px 32px;
+  align-items: flex-start;
+}
+.ch-ap__state {
+  display: flex;
+  gap: 10px;
+}
+.ch-ap__state p {
+  margin: 0;
+}
+.ch-ap__state-sign {
+  flex: none;
+  width: 22px;
+  height: 22px;
+}
+.ch-ap__tone--runs {
+  color: var(--ba-accent);
+}
+.ch-ap__end {
+  margin-inline-start: auto;
+}
+.ch-ap__card--done :is(.ch-ap__body > * + *, .ch-ap__did) {
+  margin-top: 24px;
 }
 /* What unfolds stands beside the request where there is room. */
 @container approvals (width >= 52rem) {
@@ -774,15 +831,8 @@ body {
 .ch-ap__result p {
   margin: 0;
 }
-.ch-ap__result--done {
-  flex-wrap: wrap;
-  align-items: center;
-}
-.ch-ap__result--done > .ch-ap__running {
-  flex: 1 0 100%;
-}
 .ch-ap__did > h4 {
-  margin: 0;
+  margin: 8px 0 0;
 }
 .ch-ap__latest {
   padding: 0;

@@ -3,20 +3,12 @@
  * of the one of `@basis-app/workbench`, because only CustosHome knows kinds of changes and plans; it talks to the same
  * routes.
  */
-import type { ReactNode } from "react";
 import { Button, Notice } from "@basis-app/ui";
 import { PageHead, type Texts } from "@basis-app/workbench";
 import { AfterDeny } from "./AfterDeny.tsx";
-import { DoneCard, RunList, Running } from "./Done.tsx";
+import { DoneCard, ReleaseCard } from "./Done.tsx";
 import { RequestCard } from "./RequestCard.tsx";
-import {
-  WORDS,
-  type Lang,
-  type Release,
-  minutesLeft,
-  releaseIdOf,
-  releaseInWords,
-} from "./approvals.ts";
+import { WORDS, type Lang, minutesLeft, releaseIdOf } from "./approvals.ts";
 import { type ApprovalsView, langOf } from "./useApprovals.ts";
 
 export function ApprovalPage({
@@ -64,7 +56,6 @@ export function ApprovalPage({
     release && t("workbench.approvals.left", { minutes: minutesLeft(release.until, view.now) });
   const end = release && (
     <Button
-      kind="primary"
       busy={busy === release.id}
       disabled={busy !== null}
       onClick={() => void view.endRelease(release)}
@@ -154,48 +145,6 @@ export function ApprovalPage({
       )}
       {show()}
     </div>
-  );
-}
-
-/** A release whose request is no longer kept. */
-function ReleaseCard({
-  release,
-  lang,
-  app,
-  left,
-  children,
-}: {
-  readonly release: Release;
-  readonly lang: Lang;
-  readonly app: string;
-  readonly left: string | undefined;
-  readonly children: ReactNode;
-}) {
-  const w = WORDS[lang];
-  return (
-    <article className="ch-ap__card">
-      <div className="ch-ap__body">
-        <Running until={release.until} left={left} lang={lang}>
-          {children}
-        </Running>
-        <div>
-          <p className="ch-ap__who">
-            <strong>{app}</strong>
-            {release.chat && (
-              <>
-                {" "}
-                <bdi>{w.inChat(release.chat)}</bdi>
-              </>
-            )}
-          </p>
-          <h3>
-            <bdi>{releaseInWords(release, lang)}</bdi>
-          </h3>
-          <p className="ch-ap__quiet">{release.scopeTitle[lang]}</p>
-        </div>
-        {release.runs && <RunList runs={release.runs.latest} lang={lang} named />}
-      </div>
-    </article>
   );
 }
 

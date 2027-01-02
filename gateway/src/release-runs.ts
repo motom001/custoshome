@@ -36,6 +36,10 @@ export interface ReleaseRun {
   /** What the tool answered; empty when it broke off. */
   answer: string;
   failed: boolean;
+  /** What it was about, by name: a repository, a domain, an area. Only for showing. */
+  target?: string;
+  /** The tool says that there was nothing to change. Only for showing. */
+  unchanged?: true;
 }
 
 export interface RunsOfRelease {
@@ -69,6 +73,35 @@ const inputText = (args: Record<string, unknown>, kind: Kind | null) =>
       .join(" · "),
     TEXT_MAX,
   ) ?? "";
+
+/** Inputs that name what a call is about, the most telling first. */
+const NAMES = ["repo", "repository", "domain", "hostname", "host", "container", "entity_id"];
+const MORE_NAMES = ["device", "entity", "area", "site", "name", "title", "id"];
+const TARGET_MAX = 80;
+
+/** What a call is about, by name. */
+function targetOf(args: Record<string, unknown>): string | undefined {
+  const masked = maskSecrets(args) as Record<string, unknown>;
+  for (const key of [...NAMES, ...MORE_NAMES]) {
+    const value = masked[key];
+    if (typeof value === "string" && value)
+      // "owner/name": the name is enough to tell them apart.
+      return short(key.startsWith("repo") ? value.split("/").at(-1) : value, TARGET_MAX);
+  }
+  // Several at once: `items: [{ name: … }]`.
+  for (const value of Object.values(masked)) {
+    if (!Array.isArray(value)) continue;
+    const names = value.flatMap((v: unknown) => {
+      const name = (v as { name?: unknown } | null)?.name;
+      return typeof name === "string" ? [name] : [];
+    });
+    if (names.length > 0) return short(names.join(", "), TARGET_MAX);
+  }
+  return undefined;
+}
+
+/** Packages have no field for it, but say it in these words. */
+const UNCHANGED = /\bnothing to change\b/iu;
 
 const summed = (all: ReleaseRun[]): RunsOfRelease => ({
   count: all.length,
@@ -123,6 +156,7 @@ export class ReleaseRuns {
     if (!by) return run();
     const note = async (answer: string, failed: boolean) => {
       const at = this.clock();
+      const target = targetOf(of.args);
       const value: ReleaseRun = {
         id: newId(),
         at,
@@ -133,6 +167,8 @@ export class ReleaseRuns {
         input: inputText(of.args, of.kind),
         answer: short(answer, TEXT_MAX) ?? "",
         failed,
+        ...(target ? { target } : {}),
+        ...(!failed && UNCHANGED.test(answer) ? { unchanged: true as const } : {}),
       };
       // The change has happened: a note that cannot be kept must not make it look failed.
       await this.store.short

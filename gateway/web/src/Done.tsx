@@ -1,27 +1,34 @@
 /**
- * A request that is done: answered on which device, or run out, and what the assistant did with it (#173). It keeps to
- * the "Calm pages" of basis-app: the state once and as in the list, a plan from its first step on, a log newest first.
+ * A request that is done: what was answered and what became of it, side by side, then what the assistant did with it
+ * (#173). It keeps to the "Calm pages" of basis-app: a plan goes from its first step on, a release shows the newest
+ * first, the same several times is one line, and what an expert looks for unfolds.
  */
 import { type ReactNode, type RefObject, useId, useState } from "react";
 import { Disclosure, FollowButton, Tag, useFollow } from "@basis-app/ui";
-import { Asked } from "./Asked.tsx";
-import { Chips, RightsExcerpt } from "./RequestCard.tsx";
+import { Asked, Who } from "./Asked.tsx";
+import { RightsExcerpt } from "./RequestCard.tsx";
 import {
   RESULT_TONE,
+  RIGHTS,
   WORDS,
   type Lang,
   type Past,
+  type Release,
   type Result,
+  type RightsTable,
   type Run,
+  type Runs,
   deviceInWords,
-  headline,
   inRows,
+  inWords,
+  isKey,
   kindInWords,
-  resultOf,
+  releaseInWords,
   whenOf,
+  withoutSystem,
 } from "./approvals.ts";
 
-/** The state, in the list and on the page beside it. */
+/** The state in the list. */
 export function ResultTag({
   result,
   words,
@@ -36,48 +43,125 @@ export function ResultTag({
   );
 }
 
-/** What runs: until when, and the button that ends it beside it. */
-export function Running({
-  until,
-  left,
-  lang,
-  children,
-}: {
-  readonly until: number | undefined;
-  readonly left: string | undefined;
-  readonly lang: Lang;
-  readonly children?: ReactNode;
-}) {
-  const w = WORDS[lang];
-  const time = new Intl.DateTimeFormat(lang, { hour: "2-digit", minute: "2-digit" });
+const SIGNS = {
+  good: "M8 12.5l2.7 2.7L16 9.5",
+  bad: "M9 9l6 6M15 9l-6 6",
+  warn: "M12 7.5v5.5M12 16.3v.2",
+} as const;
+type Sign = keyof typeof SIGNS | "runs";
+
+function StateSign({ sign }: { readonly sign: Sign }) {
   return (
-    <div className="ch-ap__running">
-      <p>
-        <ResultTag result="runs" words={w.filter} />
-        {until !== undefined && (
-          <span>
-            {w.until(time.format(until))}
-            {left && `, ${left}`}
-          </span>
-        )}
-      </p>
-      {children}
+    <svg
+      className={`ch-ap__state-sign ch-ap__tone--${sign}`}
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <circle cx="12" cy="12" r="10" {...(sign === "runs" && { strokeDasharray: "4 3.85" })} />
+      {sign === "runs" ? (
+        <circle cx="12" cy="12" r="2.5" fill="currentColor" stroke="none" />
+      ) : (
+        <path d={SIGNS[sign]} />
+      )}
+    </svg>
+  );
+}
+
+function State({
+  sign,
+  title,
+  about,
+}: {
+  readonly sign: Sign;
+  readonly title: ReactNode;
+  readonly about: readonly (string | false | undefined)[];
+}) {
+  const said = about.filter(Boolean).join(" · ");
+  return (
+    <div className="ch-ap__state">
+      <StateSign sign={sign} />
+      <div>
+        <p>{sign === "runs" ? title : <strong>{title}</strong>}</p>
+        {said && <p className="ch-ap__quiet">{said}</p>}
+      </div>
     </div>
   );
 }
 
-/** "for 15 min on iPhone, Safari". */
-function how(past: Past, lang: Lang): string {
+/** What was answered: when, for how long, and on which device. */
+function how(past: Past, lang: Lang): (string | undefined)[] {
   const w = WORDS[lang];
-  if (past.outcome === "expired") return w.nobody;
-  const device = past.device ? deviceInWords(past.device) : "";
+  const at = whenOf(past);
+  const today = new Date(at).toDateString() === new Date().toDateString();
+  const when = new Intl.DateTimeFormat(lang, {
+    ...(today ? {} : { dateStyle: "medium" }),
+    timeStyle: "short",
+  });
   return [
-    ...(past.how?.minutes ? [w.forMinutes(past.how.minutes)] : []),
-    ...(past.how?.always ? [w.forGood] : []),
-    ...(past.how?.along ? [w.along] : []),
-    ...(past.how?.locked ? [w.withLock] : []),
-    ...(device ? [w.onDevice(device)] : []),
-  ].join(" ");
+    when.format(at),
+    past.outcome === "expired" ? w.nobody : undefined,
+    // While it runs, the time it ends stands beside it.
+    past.how?.minutes && !past.open ? w.forMinutes(past.how.minutes) : undefined,
+    past.how?.always ? w.forGood : undefined,
+    past.how?.along ? w.along : undefined,
+    past.how?.locked ? w.withLock : undefined,
+    past.device ? deviceInWords(past.device) : undefined,
+  ];
+}
+
+const ANSWER_SIGN = { allowed: "good", denied: "bad", expired: "warn" } as const;
+
+/** What became of a yes: it runs until then, it is over, or its one call went this way. */
+function Became({
+  past,
+  until,
+  left,
+  lang,
+}: {
+  readonly past: Pick<Past, "plan" | "open" | "runs" | "own" | "how">;
+  readonly until: number | undefined;
+  readonly left: string | undefined;
+  readonly lang: Lang;
+}) {
+  const w = WORDS[lang];
+  const time = new Intl.DateTimeFormat(lang, { hour: "2-digit", minute: "2-digit" });
+  const { runs, own } = past;
+  const count = runs?.count ?? 0;
+  if (past.open)
+    return (
+      <State
+        sign="runs"
+        title={<ResultTag result="runs" words={w.filter} />}
+        about={
+          past.plan === undefined
+            ? [until !== undefined && w.until(time.format(until)), left]
+            : [w.soFar(count, runs?.failed ?? 0)]
+        }
+      />
+    );
+  if (runs) {
+    const last = runs.latest[0];
+    return (
+      <State
+        sign={runs.failed ? "bad" : "good"}
+        title={past.plan === undefined ? w.releaseOver : w.planOver}
+        about={[last && w.until(time.format(last.at)), w.wentWell(count, runs.failed)]}
+      />
+    );
+  }
+  if (!own) return null;
+  return (
+    <State
+      sign={own.failed ? "bad" : "good"}
+      title={own.failed ? w.failed : own.unchanged ? w.nothingToChange : w.carriedOut}
+      about={[time.format(own.at)]}
+    />
+  );
 }
 
 export function DoneCard({
@@ -98,186 +182,351 @@ export function DoneCard({
   readonly children?: ReactNode;
 }) {
   const w = WORDS[lang];
-  const when = new Intl.DateTimeFormat(lang, { dateStyle: "medium", timeStyle: "short" });
   const { runs, own } = past;
   const isPlan = past.plan !== undefined;
-  // A plan goes from its first step to its last; what a release was used for keeps coming, the newest first.
-  const shown = isPlan ? runs?.latest.toReversed() : runs?.latest;
-  const follow = useFollow<HTMLLIElement>(isPlan && past.open ? shown?.at(-1)?.id : undefined);
-  const more = how(past, lang);
-  const answered = [
-    // Where the tag says that it runs or failed, the yes stands here.
-    past.open || resultOf(past) !== past.outcome
-      ? `${w.outcome[past.outcome]}${more && ` ${more}`}`
-      : more,
-    when.format(whenOf(past)),
-    ...(isPlan && past.outcome === "allowed" && !past.open ? [w.planOver] : []),
-  ].filter(Boolean);
-  const newestOnly = runs && runs.count > runs.latest.length && (
-    <p className="ch-ap__quiet">{w.ranNewest(runs.latest.length)}</p>
-  );
+  const released = !isPlan && runs !== undefined;
+  const all = released && own ? [...runs.latest, own] : (runs?.latest ?? (own ? [own] : []));
   return (
     <article className="ch-ap__card ch-ap__card--done">
       <div className="ch-ap__body">
-        <div className="ch-ap__result ch-ap__result--done">
-          {past.open ? (
-            <Running until={until} left={left} lang={lang}>
-              {children}
-            </Running>
-          ) : (
-            <ResultTag result={resultOf(past)} words={w.filter} />
-          )}
-          <p className="ch-ap__quiet">{answered.join(" · ")}</p>
+        <div className="ch-ap__states">
+          <State
+            sign={ANSWER_SIGN[past.outcome]}
+            title={w.outcome[past.outcome]}
+            about={how(past, lang)}
+          />
+          <Became past={past} until={until} left={left} lang={lang} />
+          {children && <div className="ch-ap__end">{children}</div>}
         </div>
         {past.departs && (
           <p className="ch-ap__alarm">
             <strong>{w.departs}</strong>
           </p>
         )}
-        <Asked request={past} chat={past.chat} app={app} lang={lang} />
-        {!isPlan && headline(past, lang) !== past.title[lang] && (
-          <p className="ch-ap__quiet">{past.title[lang]}</p>
+        {released ? (
+          <Released
+            what={
+              past.how?.kind
+                ? kindInWords(past.title, past.table?.[0]?.rows[0]?.choices ?? [], lang)
+                : w.anyChange
+            }
+            app={app}
+            byKey={isKey(past.app)}
+            chat={past.chat}
+            system={past.scopeTitle[lang]}
+            lang={lang}
+          />
+        ) : (
+          <Asked request={past} chat={past.chat} app={app} byKey={isKey(past.app)} lang={lang} />
         )}
-        {past.table && <RightsExcerpt tables={past.table} departs={past.departs} lang={lang} />}
       </div>
-      {own && (
-        <section className="ch-ap__did">
-          <h4>{w.did(app)}</h4>
-          <RunList runs={[own]} lang={lang} named={false} />
-        </section>
-      )}
-      {runs && shown && (
-        <section className="ch-ap__did">
-          <h4>{own ? w.didAfter(app) : w.did(app)}</h4>
-          {runs.count === 0 ? (
-            <p className="ch-ap__quiet">{w.didNothing(app)}</p>
-          ) : (
-            <>
-              <p className="ch-ap__quiet">
-                {isPlan
-                  ? w.calls(runs.count, runs.failed)
-                  : // What failed changed nothing.
-                    w.ran(runs.count - runs.failed, runs.failed)}
-              </p>
-              {isPlan && newestOnly}
-              <RunList runs={shown} lang={lang} named last={follow.ref} />
-              {!isPlan && newestOnly}
-              <FollowButton follow={follow}>{w.newest}</FollowButton>
-            </>
-          )}
-        </section>
-      )}
+      <Did
+        title={released ? w.ranUnasked : isPlan && past.open ? w.doesNow(app) : w.did(app)}
+        runs={all}
+        of={runs}
+        steps={isPlan}
+        now={isPlan && past.open === true}
+        nothing={past.outcome === "allowed" ? w.didNothing(app) : undefined}
+        systems={past.table?.map((t) => t.system[lang]) ?? [past.scopeTitle[lang]]}
+        lang={lang}
+      >
+        {past.table && (
+          <Allowed
+            table={past.table}
+            title={
+              past.outcome !== "allowed" ? w.askedFor : past.open ? w.allowedNow : w.allowedThen
+            }
+            departs={past.departs}
+            lang={lang}
+          />
+        )}
+      </Did>
     </article>
   );
 }
 
-/** What ran without asking, in the order given. The same several times in a row is one line. */
-export function RunList({
-  runs,
+/** A release whose request is no longer kept. */
+export function ReleaseCard({
+  release,
   lang,
-  named,
-  last,
+  app,
+  left,
+  children,
 }: {
-  readonly runs: readonly Run[];
+  readonly release: Release;
   readonly lang: Lang;
-  /** Not where the name of the release says already what each run is. */
-  readonly named: boolean;
-  /** Belongs to the last line. */
-  readonly last?: RefObject<HTMLLIElement | null>;
+  readonly app: string;
+  readonly left: string | undefined;
+  readonly children: ReactNode;
 }) {
-  const rows = inRows(runs);
+  const w = WORDS[lang];
   return (
-    <ul className="ch-ap__ran">
-      {rows.map((row, i) => (
-        // By its place: a line that grows keeps what is unfolded, whichever end the new run comes to.
-        <RunRow
-          key={last ? i : i - rows.length}
-          row={row}
+    <article className="ch-ap__card">
+      <div className="ch-ap__body">
+        <div className="ch-ap__states">
+          <Became past={{ open: true }} until={release.until} left={left} lang={lang} />
+          <div className="ch-ap__end">{children}</div>
+        </div>
+        <Released
+          what={releaseInWords(release, lang)}
+          app={app}
+          byKey={isKey(release.app)}
+          chat={release.chat}
+          system={release.scopeTitle[lang]}
           lang={lang}
-          named={named}
-          place={i === rows.length - 1 ? last : undefined}
         />
-      ))}
-    </ul>
+      </div>
+      <Did
+        title={w.ranUnasked}
+        runs={release.runs?.latest ?? []}
+        of={release.runs}
+        steps={false}
+        now={false}
+        nothing={w.didNothing(app)}
+        systems={[release.scopeTitle[lang]]}
+        lang={lang}
+      />
+    </article>
   );
 }
 
+/** What a release lets through, and for whom. */
+function Released({
+  what,
+  app,
+  byKey,
+  chat,
+  system,
+  lang,
+}: {
+  readonly what: string;
+  readonly app: string;
+  readonly byKey: boolean;
+  readonly chat: string | undefined;
+  readonly system: string;
+  readonly lang: Lang;
+}) {
+  return (
+    <div>
+      <h3>
+        <bdi>{withoutSystem(what, [system])}</bdi>
+      </h3>
+      <p className="ch-ap__who">
+        <Who app={app} chat={chat} byKey={byKey} lang={lang} /> · {system}
+      </p>
+    </div>
+  );
+}
+
+/** What ran, and what was allowed below it. */
+function Did({
+  title,
+  runs,
+  of,
+  steps,
+  now,
+  nothing,
+  systems,
+  lang,
+  children,
+}: {
+  readonly title: string;
+  /** Newest first. */
+  readonly runs: readonly Run[];
+  /** With the number of all, where only the newest are here. */
+  readonly of: Runs | undefined;
+  /** A plan goes from its first step to its last; what a release is used for keeps coming, the newest first. */
+  readonly steps: boolean;
+  /** It goes on at the last line. */
+  readonly now: boolean;
+  /** Said where nothing ran; undefined: nothing could. */
+  readonly nothing: string | undefined;
+  readonly systems: readonly string[];
+  readonly lang: Lang;
+  readonly children?: ReactNode;
+}) {
+  const w = WORDS[lang];
+  const rows = inRows(steps ? runs.toReversed() : runs);
+  const follow = useFollow<HTMLLIElement>(now ? runs[0]?.id : undefined);
+  const newestOnly = of && of.count > of.latest.length && (
+    <p className="ch-ap__quiet">{w.ranNewest(of.latest.length)}</p>
+  );
+  if (rows.length === 0 && nothing === undefined && !children) return null;
+  return (
+    <section className="ch-ap__did">
+      {(rows.length > 0 || nothing !== undefined) && <h4>{title}</h4>}
+      {rows.length === 0 && nothing !== undefined && <p className="ch-ap__quiet">{nothing}</p>}
+      {steps && newestOnly}
+      <ul className="ch-ap__ran">
+        {rows.map((row, i) => {
+          const last = i === rows.length - 1;
+          return (
+            // By its place: a line that grows keeps what is unfolded, whichever end the new run comes to.
+            <RunRow
+              key={steps ? i : i - rows.length}
+              row={row}
+              newestFirst={!steps}
+              now={now && last}
+              systems={systems}
+              lang={lang}
+              place={last ? follow.ref : undefined}
+            />
+          );
+        })}
+        {children}
+      </ul>
+      {!steps && newestOnly}
+      <FollowButton follow={follow}>{w.newest}</FollowButton>
+    </section>
+  );
+}
+
+const TARGETS_NAMED = 3;
+
 function RunRow({
   row,
+  newestFirst,
+  now,
+  systems,
   lang,
-  named,
   place,
 }: {
   readonly row: readonly [Run, ...Run[]];
+  readonly newestFirst: boolean;
+  readonly now: boolean;
+  readonly systems: readonly string[];
   readonly lang: Lang;
-  readonly named: boolean;
   readonly place: RefObject<HTMLLIElement | null> | undefined;
 }) {
   const w = WORDS[lang];
-  const id = useId();
-  const [open, setOpen] = useState(false);
   const time = new Intl.DateTimeFormat(lang, { hour: "2-digit", minute: "2-digit" });
   const [run] = row;
   const several = row.length > 1;
-  // What a tool gives out is for experts, except why it failed and where nothing else says what happened.
-  const plain = !several && (run.failed || !named) ? run.answer : "";
-  const title = named ? kindInWords(run.title, run.choices, lang) : plain || run.title[lang];
-  const details = row.map((r) => ({ ...r, answer: plain ? "" : r.answer }));
+  const targets = [...new Set(row.flatMap((r) => (r.target ? [r.target] : [])))];
+  const rest = targets.length - TARGETS_NAMED;
+  const about = [
+    // The letters of the rights are gone here, but deleting is never left unsaid.
+    run.rights?.includes("D") ? w.rights.D : undefined,
+    run.choices.map((c) => inWords(c, lang)).join(", "),
+    targets.slice(0, TARGETS_NAMED).join(", ") + (rest > 0 ? ` ${w.andMore(rest)}` : ""),
+    several && newestFirst ? w.since(time.format(row.at(-1)!.at)) : undefined,
+  ].filter(Boolean);
+  const count = [several && w.times(row.length), run.unchanged && w.unchanged].filter(Boolean);
   return (
-    <li ref={place}>
-      <time dateTime={new Date(run.at).toISOString()}>{time.format(run.at)}</time>
-      {run.rights && <Chips rights={run.rights} lang={lang} />}
-      <div>
-        {details.some((r) => r.answer || r.input) ? (
-          <Disclosure
-            shape="row"
-            open={open}
-            onToggle={() => {
-              setOpen(!open);
-            }}
-            controls={id}
-          >
-            <bdi>{title}</bdi>
-            {several && <span className="ch-ap__quiet"> {w.times(row.length)}</span>}
-          </Disclosure>
-        ) : (
-          <p>
-            <bdi>{title}</bdi>
-            {several && <span className="ch-ap__quiet"> {w.times(row.length)}</span>}
-          </p>
-        )}
-        {run.failed && <p className="ch-ap__quiet ch-ap__tone--bad">{w.failed}</p>}
-        {named && plain && (
-          <p className="ch-ap__quiet">
-            <bdi>{plain}</bdi>
-          </p>
-        )}
-        {run.extra && (
-          <p
-            className={
-              run.rights?.includes("D") ? "ch-ap__quiet ch-ap__tone--warn" : "ch-ap__quiet"
-            }
-          >
-            {w.extra}
-          </p>
-        )}
-        <div id={id} className="ch-ap__run-details" hidden={!open}>
-          {details.map((r) => (
-            <div key={r.id}>
-              {several && <p className="ch-ap__quiet">{time.format(r.at)}</p>}
-              {r.answer && (
-                <p className="ch-ap__quiet">
-                  <bdi>{r.answer}</bdi>
-                </p>
-              )}
-              {r.input && (
-                <p className="ch-ap__quiet">
-                  <bdi>{r.input}</bdi>
-                </p>
-              )}
-            </div>
-          ))}
+    <Line
+      place={place}
+      time={run.at}
+      now={now}
+      lang={lang}
+      title={
+        <>
+          <bdi>{withoutSystem(run.title[lang], systems)}</bdi>
+          {count.length > 0 && <span className="ch-ap__count"> {count.join(", ")}</span>}
+        </>
+      }
+      about={
+        <>
+          {about.length > 0 && <bdi>{about.join(" · ")}</bdi>}
+          {run.failed && (
+            <span className="ch-ap__tone--bad">
+              {w.failed}
+              {!several && run.answer && `: ${run.answer}`}
+            </span>
+          )}
+          {run.extra && (
+            <span className={run.rights?.includes("D") ? "ch-ap__tone--warn" : undefined}>
+              {w.extra}
+            </span>
+          )}
+        </>
+      }
+    >
+      {row.map((r) => (
+        <div key={r.id}>
+          {several && <p>{time.format(r.at)}</p>}
+          {r.answer && (several || !r.failed) && (
+            <p>
+              <bdi>{r.answer}</bdi>
+            </p>
+          )}
+          {r.input && (
+            <p>
+              <bdi>{r.input}</bdi>
+            </p>
+          )}
         </div>
+      ))}
+    </Line>
+  );
+}
+
+/** What the yes covered, or what was asked for. */
+function Allowed({
+  table,
+  title,
+  departs,
+  lang,
+}: {
+  readonly table: readonly RightsTable[];
+  readonly title: string;
+  readonly departs: boolean | undefined;
+  readonly lang: Lang;
+}) {
+  const list = new Intl.ListFormat(lang);
+  const about = table.map((t) => {
+    const rights = RIGHTS.filter((r) => t.rows.some((row) => row.rights.includes(r)));
+    return `${t.system[lang]}: ${list.format(rights.map((r) => WORDS[lang].rights[r]))}`;
+  });
+  return (
+    <Line lang={lang} title={title} about={<bdi>{about.join(" · ")}</bdi>}>
+      <RightsExcerpt tables={table} departs={departs} lang={lang} />
+    </Line>
+  );
+}
+
+/** One line that unfolds. */
+function Line({
+  title,
+  about,
+  time,
+  now = false,
+  lang,
+  place,
+  children,
+}: {
+  readonly title: ReactNode;
+  readonly about: ReactNode;
+  readonly time?: number;
+  readonly now?: boolean;
+  readonly lang: Lang;
+  readonly place?: RefObject<HTMLLIElement | null> | undefined;
+  readonly children: ReactNode;
+}) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  return (
+    <li ref={place} className={now ? "ch-ap__line--now" : undefined}>
+      {now && <StateSign sign="runs" />}
+      <Disclosure
+        shape="row"
+        open={open}
+        onToggle={() => {
+          setOpen(!open);
+        }}
+        controls={id}
+      >
+        {time !== undefined && (
+          <time dateTime={new Date(time).toISOString()}>
+            {new Intl.DateTimeFormat(lang, { hour: "2-digit", minute: "2-digit" }).format(time)}
+          </time>
+        )}
+        <span className="ch-ap__line-text">
+          <span>{title}</span>
+          <span className="ch-ap__line-about">{about}</span>
+        </span>
+      </Disclosure>
+      <div id={id} className="ch-ap__line-more" hidden={!open}>
+        {children}
       </div>
     </li>
   );

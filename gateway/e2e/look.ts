@@ -425,6 +425,7 @@ async function approvalsOnPhone(from: Page) {
       title: entries,
       choices: ["create", "area"],
       input: `items: [{"name":"${room}"}]`,
+      target: room,
       answer:
         i === 1
           ? dark
@@ -718,6 +719,7 @@ async function approvalsOnPhone(from: Page) {
     choices: [right === "U" ? "device" : "area"],
     rights: [right],
     input: `items: [{"name":"${room}"}]`,
+    target: room,
     answer: "",
     failed: false,
     ...more,
@@ -947,7 +949,7 @@ async function approvalsOnPhone(from: Page) {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.locator('.ch-ap-list a[href$="/approvals/d3"]').click();
   await page.waitForSelector(".ch-ap__ran", { timeout: 5000 });
-  if ((await page.locator(".ch-ap__did").last().locator("li").count()) !== 3)
+  if ((await page.locator(".ch-ap__ran > li time").count()) !== 4)
     problems.push("approvals: a release does not list what ran through it (#164)");
   // Nothing scrolls within the page, the texts keep to three sizes, and "End now" stands beside the state.
   const calm = await page.evaluate(() => {
@@ -958,7 +960,7 @@ async function approvalsOnPhone(from: Page) {
       boxes: [...card.querySelectorAll("*")].filter((el) =>
         /auto|scroll/u.test(getComputedStyle(el).overflowY),
       ).length,
-      end: card.querySelectorAll(".ch-ap__running .ba-button--primary").length,
+      end: card.querySelectorAll(".ch-ap__states .ba-button").length,
     };
   });
   if (calm.sizes > 3 || calm.boxes > 0 || calm.end !== 1)
@@ -976,12 +978,46 @@ async function approvalsOnPhone(from: Page) {
     open: true,
     runs: { count: 40, failed: 0, latest: many },
   });
-  const running = (route: Route) => route.fulfill({ json: { done: [planRuns] } });
+  // A program with an API key that finds nothing to change, again and again.
+  const dns = { en: "netcup: Change a DNS record", de: "netcup: DNS-Eintrag ändern" };
+  const dnsCheck = (i: number) =>
+    ran(0, "U", "", {
+      id: `dns${String(i)}`,
+      at: now - i * 5 * 60_000,
+      title: dns,
+      choices: ["A"],
+      rights: undefined,
+      input: "name: zuhause.example · value: 203.0.113.7",
+      target: "zuhause.example",
+      answer: "A zuhause.example is 203.0.113.7 already (TTL 30). Nothing to change.",
+      unchanged: true,
+    });
+  const keyRuns = past("k1", 35, {
+    app: "API key HomeAssistant DynDNS",
+    chat: undefined,
+    tool: "netcup.dns.change",
+    title: dns,
+    preview: "A zuhause.example is 203.0.113.7 already (TTL 30). Nothing to change.",
+    scopeTitle: { en: "netcup", de: "netcup" },
+    deletes: false,
+    device: windows,
+    how: { minutes: 60, release: "r2" },
+    open: true,
+    table: [
+      {
+        system: { en: "netcup", de: "netcup" },
+        rows: [{ title: dns, choices: ["A"], rights: ["U"] }],
+      },
+    ],
+    own: dnsCheck(7),
+    runs: { count: 7, failed: 0, latest: [0, 1, 2, 3, 4, 5, 6].map(dnsCheck) },
+  });
+  const running = (route: Route) => route.fulfill({ json: { done: [planRuns, keyRuns] } });
   await page.route("**/api/approvals/done", running);
   await page.setViewportSize({ width: 1280, height: 600 });
   await page.goto(`${BASE}/approvals/d1`);
   await page.waitForSelector(".ch-ap__ran", { timeout: 15_000 });
-  const rows = page.locator(".ch-ap__ran > li");
+  const rows = page.locator(".ch-ap__ran > li:has(time)");
   if ((await rows.count()) !== 10)
     problems.push(`approvals: the same runs make ${String(await rows.count())} lines, not 10`);
   await page.locator(".ba-follow .ba-button").click();
@@ -991,6 +1027,11 @@ async function approvalsOnPhone(from: Page) {
     problems.push("approvals: the button does not lead to what a plan does now");
   await rows.last().locator(".ba-disclosure").click();
   await page.screenshot({ path: join(OUT, `approvals-plan-runs-${theme}.png`) });
+  await page.goto(`${BASE}/approvals/k1`);
+  await page.waitForSelector(".ch-ap__ran", { timeout: 15_000 });
+  if ((await rows.count()) !== 1)
+    problems.push("approvals: eight times nothing to change is not one line");
+  await page.screenshot({ path: join(OUT, `approvals-key-runs-${theme}.png`) });
   await page.unroute("**/api/approvals/done", running);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(`${BASE}/approvals`);

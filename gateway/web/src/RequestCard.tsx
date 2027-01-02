@@ -182,7 +182,14 @@ export function RequestCard({
             <span>{w.replacesWhy}</span>
           </p>
         )}
-        <Asked request={request} chat={origin?.chat} app={app} lang={lang} id={`${id}-title`} />
+        <Asked
+          request={request}
+          chat={origin?.chat}
+          app={app}
+          byKey={isKey(request.app)}
+          lang={lang}
+          id={`${id}-title`}
+        />
         {request.purpose !== undefined && <p className="ch-ap__quiet">{w.claimed(app)}</p>}
         {line !== undefined && <p className="ch-ap__quiet">{request.title[lang]}</p>}
         {text !== null && (
