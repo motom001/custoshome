@@ -88,6 +88,8 @@ export interface Past extends Named {
   readonly how?: {
     readonly minutes?: number;
     readonly release?: string;
+    /** The release covers one kind of change only. */
+    readonly kind?: true;
     readonly along?: true;
     readonly always?: true;
     readonly locked?: true;
@@ -131,6 +133,10 @@ export interface Run {
   readonly rights?: readonly Right[];
   /** Allowed by the plan, but not one of its steps. */
   readonly extra?: true;
+  /** What it was about, by name. */
+  readonly target?: string;
+  /** There was nothing to change. */
+  readonly unchanged?: true;
 }
 export interface Runs {
   readonly count: number;
@@ -256,10 +262,6 @@ export const WORDS = {
     until: (time: string) => `until ${time}`,
     anyChange: "Any change except deleting",
     plan: (text: string) => `Plan: ${text}`,
-    ran: (n: number, failed: number) =>
-      `${n === 1 ? "1 change" : `${n} changes`} without asking${failed ? `, ${failed} failed` : ""}`,
-    calls: (n: number, failed: number) =>
-      `${n === 1 ? "1 call" : `${n} calls`} in this plan${failed ? `, ${failed} failed` : ""}`,
     doneNone: "Nothing yet. Answered requests stay here for three days.",
     doneFailed: "The answered requests cannot be loaded right now.",
     doneKept: "Requests stay here for three days.",
@@ -308,12 +310,27 @@ export const WORDS = {
     stopEnded: "Maintenance has ended. AI assistants and API keys get through again.",
     today: "Today",
     yesterday: "Yesterday",
-    onDevice: (device: string) => `on ${device}`,
-    planOpen: "The plan is still running.",
-    planOver: "The plan is over.",
-    releaseOpen: "The release is still running.",
+    planOver: "Plan over",
+    releaseOver: "Release over",
+    carriedOut: "Carried out",
+    nothingToChange: "Nothing to change",
+    unchanged: "nothing to change",
+    soFar: (n: number, failed: number) =>
+      `Plan, ${n === 1 ? "1 call" : `${n} calls`} so far${failed ? `, ${failed} failed` : ""}`,
+    wentWell: (n: number, failed: number) =>
+      n === 0
+        ? "no calls"
+        : `${n === 1 ? "1 call" : `${n} calls`}, ${failed ? `${failed} failed` : "all went well"}`,
+    ranUnasked: "Carried out without asking",
+    doesNow: (app: string) => `What ${app} is doing`,
+    allowedNow: "What is allowed",
+    allowedThen: "What was allowed",
+    askedFor: "What was asked for",
+    andMore: (n: number) => `and ${n} more`,
+    inChat: (chat: string) => `in chat “${chat}”`,
+    newest: "To the newest",
+    times: (n: number) => `${n} times`,
     did: (app: string) => `What ${app} did`,
-    didAfter: (app: string) => `What ${app} did after that without asking`,
     didNothing: (app: string) => `${app} has done nothing with it.`,
     extra: "not one of the steps, but allowed",
     noChatGroup: "No chat named",
@@ -441,10 +458,6 @@ export const WORDS = {
     until: (time: string) => `bis ${time}`,
     anyChange: "Jede Änderung außer Löschen",
     plan: (text: string) => `Plan: ${text}`,
-    ran: (n: number, failed: number) =>
-      `${n === 1 ? "1 Änderung" : `${n} Änderungen`} ohne Rückfrage${failed ? `, ${failed} fehlgeschlagen` : ""}`,
-    calls: (n: number, failed: number) =>
-      `${n === 1 ? "1 Aufruf" : `${n} Aufrufe`} in diesem Plan${failed ? `, ${failed} fehlgeschlagen` : ""}`,
     doneNone: "Noch nichts. Beantwortete Anfragen bleiben hier drei Tage stehen.",
     doneFailed: "Die erledigten Anfragen lassen sich gerade nicht laden.",
     doneKept: "Anfragen bleiben hier drei Tage stehen.",
@@ -495,12 +508,27 @@ export const WORDS = {
     stopEnded: "Die Wartung ist beendet. KI-Assistenten und API-Schlüssel kommen wieder durch.",
     today: "Heute",
     yesterday: "Gestern",
-    onDevice: (device: string) => `über ${device}`,
-    planOpen: "Der Plan läuft noch.",
-    planOver: "Der Plan ist beendet.",
-    releaseOpen: "Die Freigabe läuft noch.",
+    planOver: "Plan beendet",
+    releaseOver: "Freigabe beendet",
+    carriedOut: "Ausgeführt",
+    nothingToChange: "Nichts zu ändern",
+    unchanged: "nichts zu ändern",
+    soFar: (n: number, failed: number) =>
+      `Plan, bisher ${n === 1 ? "1 Aufruf" : `${n} Aufrufe`}${failed ? `, ${failed} fehlgeschlagen` : ""}`,
+    wentWell: (n: number, failed: number) =>
+      n === 0
+        ? "keine Aufrufe"
+        : `${n === 1 ? "1 Aufruf" : `${n} Aufrufe`}, ${failed ? `${failed} fehlgeschlagen` : "alle gelungen"}`,
+    ranUnasked: "Ohne Rückfrage ausgeführt",
+    doesNow: (app: string) => `Was ${app} gerade tut`,
+    allowedNow: "Was erlaubt ist",
+    allowedThen: "Was erlaubt war",
+    askedFor: "Was angefragt war",
+    andMore: (n: number) => `und ${n} weitere`,
+    inChat: (chat: string) => `im Chat „${chat}“`,
+    newest: "Zum Neuesten",
+    times: (n: number) => `${n}-mal`,
     did: (app: string) => `Was ${app} getan hat`,
-    didAfter: (app: string) => `Was ${app} danach ohne Rückfrage getan hat`,
     didNothing: (app: string) => `${app} hat damit nichts getan.`,
     extra: "stand nicht in den Schritten, aber erlaubt",
     noChatGroup: "Kein Chat genannt",
@@ -591,6 +619,12 @@ export const kindInWords = (title: Title, choices: readonly string[], lang: Lang
     ? `${title[lang]} (${choices.map((c) => inWords(c, lang)).join(", ")})`
     : title[lang];
 
+/** "GitHub: Create a ruleset" beside "GitHub" is "Create a ruleset". */
+export function withoutSystem(title: string, systems: readonly string[]): string {
+  const name = systems.map((s) => `${s.split(": ")[0]!}: `).find((n) => title.startsWith(n));
+  return name ? title.slice(name.length) : title;
+}
+
 /** "netcup: Home: Change a DNS record": a title that begins with its package does not name it twice. */
 export const inSystem = (system: string, what: string) => {
   const [name] = system.split(": ");
@@ -629,8 +663,6 @@ export const isKey = (app: string | null) => app?.startsWith(KEY) === true;
 export const appInWords = (app: string, lang: Lang) =>
   lang === "de" && isKey(app) ? `API-Schlüssel ${app.slice(KEY.length)}` : app;
 
-export const OUTCOME_TONE = { allowed: "good", denied: "bad", expired: "warn" } as const;
-
 export const RIGHTS = ["C", "R", "U", "D", "X"] as const;
 /** Every right a request asks for, without what its plan has already. */
 export const rightsOf = (r: Pick<Request, "table">) => {
@@ -647,6 +679,19 @@ export function deviceInWords(userAgent: string): string {
   const { browser, system } = deviceName(userAgent);
   const own = /iPhone|iPad/u.exec(userAgent)?.[0] ?? system;
   return [own, browser].filter(Boolean).join(", ");
+}
+
+/** The same several times in a row is one line: one list of runs per line, in their order. */
+export function inRows(runs: readonly Run[]): [Run, ...Run[]][] {
+  const of = (r: Run) =>
+    JSON.stringify([r.title.en, r.choices, r.rights, r.failed, r.extra, r.unchanged]);
+  const rows: [Run, ...Run[]][] = [];
+  for (const run of runs) {
+    const row = rows.at(-1);
+    if (row && of(row[0]) === of(run)) row.push(run);
+    else rows.push([run]);
+  }
+  return rows;
 }
 
 /** In groups, in the order the first of each came. */

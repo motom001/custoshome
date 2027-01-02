@@ -37,7 +37,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { writeZip } from "@basis-app/packages";
 import { DATABASE_FILE } from "../src/backup.ts";
-import { chromium, type Browser, type Page } from "playwright";
+import { chromium, type Browser, type Page, type Route } from "playwright";
 
 const PORT = 39_000 + Math.floor(Math.random() * 1000);
 const BASE = `http://localhost:${PORT}`;
@@ -429,6 +429,7 @@ async function approvalsOnPhone(from: Page) {
       title: entries,
       choices: ["create", "area"],
       input: `items: [{"name":"${room}"}]`,
+      target: room,
       answer:
         i === 1
           ? dark
@@ -722,6 +723,7 @@ async function approvalsOnPhone(from: Page) {
     choices: [right === "U" ? "device" : "area"],
     rights: [right],
     input: `items: [{"name":"${room}"}]`,
+    target: room,
     answer: "",
     failed: false,
     ...more,
@@ -951,9 +953,93 @@ async function approvalsOnPhone(from: Page) {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.locator('.ch-ap-list a[href$="/approvals/d3"]').click();
   await page.waitForSelector(".ch-ap__ran", { timeout: 5000 });
-  if ((await page.locator(".ch-ap__did").last().locator("li").count()) !== 3)
+  if ((await page.locator(".ch-ap__ran > li time").count()) !== 4)
     problems.push("approvals: a release does not list what ran through it (#164)");
+  // Nothing scrolls within the page, the texts keep to three sizes, and "End now" stands beside the state.
+  const calm = await page.evaluate(() => {
+    const card = document.querySelector(".ch-ap__card--done")!;
+    const texts = [...card.querySelectorAll("p, h3, h4, th, time, strong, blockquote")];
+    return {
+      sizes: new Set(texts.map((el) => getComputedStyle(el).fontSize)).size,
+      boxes: [...card.querySelectorAll("*")].filter((el) =>
+        /auto|scroll/u.test(getComputedStyle(el).overflowY),
+      ).length,
+      end: card.querySelectorAll(".ch-ap__states .ba-button").length,
+    };
+  });
+  if (calm.sizes > 3 || calm.boxes > 0 || calm.end !== 1)
+    problems.push(`approvals: a running release is not calm (${JSON.stringify(calm)})`);
   await page.screenshot({ path: join(OUT, `approvals-runs-${theme}.png`) });
+  // A plan that runs: the same again and again is one line, its end is out of sight, and the button leads there.
+  const many = Array.from({ length: 40 }, (_, i) =>
+    ran(i, i % 8 < 3 ? "U" : "D", `${dark ? "Raum" : "Room"} ${String(40 - i)}`),
+  );
+  const planRuns = past("d1", 29, {
+    tool: "custoshome.plan.propose",
+    purpose: dark ? "Flur aufräumen" : "Tidy up the hall",
+    device: iPhone,
+    plan: "plan_1",
+    open: true,
+    runs: { count: 40, failed: 0, latest: many },
+  });
+  // A program with an API key that finds nothing to change, again and again.
+  const dns = { en: "netcup: Change a DNS record", de: "netcup: DNS-Eintrag ändern" };
+  const dnsCheck = (i: number) =>
+    ran(0, "U", "", {
+      id: `dns${String(i)}`,
+      at: now - i * 5 * 60_000,
+      title: dns,
+      choices: ["A"],
+      rights: undefined,
+      input: "name: zuhause.example · value: 203.0.113.7",
+      target: "zuhause.example",
+      answer: "A zuhause.example is 203.0.113.7 already (TTL 30). Nothing to change.",
+      unchanged: true,
+    });
+  const keyRuns = past("k1", 35, {
+    app: "API key HomeAssistant DynDNS",
+    chat: undefined,
+    tool: "netcup.dns.change",
+    title: dns,
+    preview: "A zuhause.example is 203.0.113.7 already (TTL 30). Nothing to change.",
+    scopeTitle: { en: "netcup", de: "netcup" },
+    deletes: false,
+    device: windows,
+    how: { minutes: 60, release: "r2" },
+    open: true,
+    table: [
+      {
+        system: { en: "netcup", de: "netcup" },
+        rows: [{ title: dns, choices: ["A"], rights: ["U"] }],
+      },
+    ],
+    own: dnsCheck(7),
+    runs: { count: 7, failed: 0, latest: [0, 1, 2, 3, 4, 5, 6].map(dnsCheck) },
+  });
+  const running = (route: Route) => route.fulfill({ json: { done: [planRuns, keyRuns] } });
+  await page.route("**/api/approvals/done", running);
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await page.goto(`${BASE}/approvals/d1`);
+  await page.waitForSelector(".ch-ap__ran", { timeout: 15_000 });
+  const rows = page.locator(".ch-ap__ran > li:has(time)");
+  if ((await rows.count()) !== 10)
+    problems.push(`approvals: the same runs make ${String(await rows.count())} lines, not 10`);
+  await page.locator(".ba-follow .ba-button").click();
+  await page.waitForSelector(".ba-follow", { state: "detached", timeout: 5000 });
+  const end = await rows.last().boundingBox();
+  if (!end || end.y + end.height > 600)
+    problems.push("approvals: the button does not lead to what a plan does now");
+  await rows.last().locator(".ba-disclosure").click();
+  await page.screenshot({ path: join(OUT, `approvals-plan-runs-${theme}.png`) });
+  await page.goto(`${BASE}/approvals/k1`);
+  await page.waitForSelector(".ch-ap__ran", { timeout: 15_000 });
+  if ((await rows.count()) !== 1)
+    problems.push("approvals: eight times nothing to change is not one line");
+  await page.screenshot({ path: join(OUT, `approvals-key-runs-${theme}.png`) });
+  await page.unroute("**/api/approvals/done", running);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`${BASE}/approvals`);
+  await page.waitForSelector(".ch-ap-list__open a", { timeout: 15_000 });
   // Another area and back: it starts with what is open again.
   await page.locator('.ba-sidenav a[href="/my-calls"]').click();
   await page.waitForSelector(".ch-ap-list", { state: "detached", timeout: 5000 });

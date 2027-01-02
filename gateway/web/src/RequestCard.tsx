@@ -1,6 +1,7 @@
 /** One request on the page "Approvals": who, what, and the lines of the table of rights it is about (#172). */
 import { type DragEvent, useEffect, useId, useRef, useState } from "react";
 import { Button, Notice } from "@basis-app/ui";
+import { Asked } from "./Asked.tsx";
 import type { Texts } from "@basis-app/workbench";
 import { Fold } from "./Fold.tsx";
 import {
@@ -181,17 +182,14 @@ export function RequestCard({
             <span>{w.replacesWhy}</span>
           </p>
         )}
-        <p className="ch-ap__who">
-          <strong>{app}</strong>,{" "}
-          {origin?.chat ? (
-            <bdi>{w.from(origin.chat)}</bdi>
-          ) : (
-            <span className="ch-ap__unsaid">{w.noChat}</span>
-          )}
-        </p>
-        <h3 id={`${id}-title`}>
-          <bdi>{headline(request, lang)}</bdi>
-        </h3>
+        <Asked
+          request={request}
+          chat={origin?.chat}
+          app={app}
+          byKey={isKey(request.app)}
+          lang={lang}
+          id={`${id}-title`}
+        />
         {request.purpose !== undefined && <p className="ch-ap__quiet">{w.claimed(app)}</p>}
         {line !== undefined && <p className="ch-ap__quiet">{request.title[lang]}</p>}
         {text !== null && (
