@@ -22,7 +22,7 @@ concurrency:
 jobs:
   codeql:
     name: CodeQL
-    uses: motom001/basis-app/.github/workflows/codeql-scan.yml@fa2c37c030b31b130c9979cd207ddc4e5c1ae38c # workflows/v2.0.0
+    uses: motom001/basis-app/.github/workflows/codeql-scan.yml@158e2305706534c89410897cbcb7395f18ddb201 # workflows/v2.5.0
     permissions:
       actions: read
       contents: read

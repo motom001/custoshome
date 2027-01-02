@@ -14,8 +14,12 @@ COPY gateway/web gateway/web
 RUN npm run build --workspace gateway \
   && npm prune --omit=dev --workspace gateway --include-workspace-root=false --no-audit --no-fund
 
-FROM node:26-alpine
-LABEL org.opencontainers.image.title="CustosHome" \
+# Node.js on Alpine, upgraded and checked by basis-app for the whole family; no npm in it. Dependabot brings each new one.
+FROM ghcr.io/motom001/basis-app-node:26@sha256:9b8a04870c8fdbbd76c45570794ddfd139f1a2104a514aa77ab04663c84e5d77
+# Who this app is, for apps that show containers (basis-app, docs/guides/container-labels.md). The id never changes.
+LABEL de.basis-app.schema="1" \
+      de.basis-app.id="custoshome" \
+      org.opencontainers.image.title="CustosHome" \
       org.opencontainers.image.description="One secured MCP gateway between your AI assistant and all systems of your home" \
       org.opencontainers.image.source="https://github.com/motom001/custoshome" \
       org.opencontainers.image.licenses="Apache-2.0"
@@ -24,12 +28,6 @@ ARG APP_VERSION=""
 ARG APP_COMMIT=""
 ENV CUSTOSHOME_VERSION=$APP_VERSION CUSTOSHOME_COMMIT=$APP_COMMIT
 ENV NODE_ENV=production CUSTOSHOME_PORT=3000 CUSTOSHOME_DATA_DIR=/data NODE_NO_WARNINGS=1
-# Alpine packages fresh at every build, and no npm, Yarn or Corepack: CustosHome runs only node, and the package
-# managers of the base image bring their own dependencies (tar, glob, minimatch) with known holes into the image.
-# Before the component list below, so it names what the image really holds.
-RUN apk upgrade --no-cache \
-  && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-* \
-     /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
 WORKDIR /app
 COPY --from=build /app/node_modules node_modules
 COPY --from=build /app/gateway/node_modules gateway/node_modules

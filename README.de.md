@@ -1,13 +1,19 @@
 # CustosHome
 
+[English](README.md) · **Deutsch**
+
+[![Release](https://img.shields.io/github/v/release/motom001/custoshome?label=Release)](https://github.com/motom001/custoshome/releases/latest)
+[![Lizenz](https://img.shields.io/badge/Lizenz-Apache--2.0-blue)](LICENSE)
+[![Projekt unterstützen](https://img.shields.io/badge/Unterst%C3%BCtzen-GitHub_Sponsors-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/motom001)
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/logo/logo-wordmark-dark.svg">
   <img src="docs/logo/logo-wordmark.svg" alt="CustosHome" width="300">
 </picture>
 
-Ein gesichertes Tor zwischen deinem KI-Assistenten und allen Systemen deines Zuhauses. Einmal verbinden, alles sehen, nichts ändern, ohne gefragt zu werden.
+Ein gesichertes Tor zwischen deinem KI-Assistenten und allen Systemen deines Zuhauses. Einmal verbinden, alles sehen, und selbst entscheiden, was er darf.
 
-[English](README.md) · **Deutsch**
+Bilder, Handbuch und wie du es installierst: **[die Webseite von CustosHome](https://motom001.github.io/custoshome-website/de/)**. Diese Seite ist der technische Teil.
 
 ## Warum
 
@@ -19,7 +25,7 @@ CustosHome ist ein MCP-Server vor allen. Der Assistent verbindet sich einmal, pe
 
 - **Eine Verbindung:** Der Assistent verbindet sich nur mit der Adresse von CustosHome (OAuth-Erkennung, Client-Registrierung, Zustimmung).
 - **Ein Paket je System:** Jedes System ist ein Paket, das seine Werkzeuge mitbringt. Installiere nur, was es bei dir gibt.
-- **Erst lesen:** Jedes Paket beginnt nur lesend. Werkzeuge, die etwas ändern, kommen später, und sie fragen immer, bevor sie handeln.
+- **Erst lesen:** Jedes Paket beginnt nur lesend. Werkzeuge, die etwas ändern, sind gesperrt, bis du sie unter **Berechtigungen** erlaubst. Sie fragen, bevor sie handeln, außer du erlaubst eines ohne Rückfrage.
 - **Jede Nacht gesichert:** verschlüsselt, mit wöchentlicher Probe-Wiederherstellung und auf Wunsch mit einer Kopie außer Haus. Wiederherstellen geht in der Werkbank ([docs/deploy.de.md](docs/deploy.de.md#sicherung)).
 - **Auch eine REST-API:** Dieselben Werkzeuge antworten unter `/rest/v1` für Skripte, mit einem API-Schlüssel aus „Mein Konto“. Ihre OpenAPI-Beschreibung (`/rest/v1/openapi.json`) enthält nur, was der Aufrufer nutzen darf. Was auf Rückfrage steht, wartet unter **Rückfragen** auf dein Ja, bei einem Schlüssel genauso wie bei einem Assistenten; kein Schlüssel kann selbst bestätigen. Der Werkbank-Bereich „Werkzeuge“ listet jedes Werkzeug, ruft es auf und zeigt, was eine andere Person oder ein zugelassener KI-Assistent sieht.
 

@@ -30,3 +30,15 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: daily
+    # The released image was checked before it was published, so its fixes need not wait.
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      images:
+        patterns: ["*"]

@@ -1,13 +1,19 @@
 # CustosHome
 
+**English** · [Deutsch](README.de.md)
+
+[![Release](https://img.shields.io/github/v/release/motom001/custoshome?label=Release)](https://github.com/motom001/custoshome/releases/latest)
+[![Licence](https://img.shields.io/badge/Licence-Apache--2.0-blue)](LICENSE)
+[![Support the project](https://img.shields.io/badge/Support-GitHub_Sponsors-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/motom001)
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/logo/logo-wordmark-dark.svg">
   <img src="docs/logo/logo-wordmark.svg" alt="CustosHome" width="300">
 </picture>
 
-One secured gateway between your AI assistant and all systems of your home. Connect once, see everything, change nothing without being asked.
+One secured gateway between your AI assistant and all systems of your home. Connect once, see everything, and decide what it may do.
 
-**English** · [Deutsch](README.de.md)
+Pictures, manual and how to install it: **[the website of CustosHome](https://motom001.github.io/custoshome-website/en/)**. This page is the technical part.
 
 ## Why
 
@@ -19,7 +25,7 @@ CustosHome is one MCP server in front of all of them. The assistant connects onc
 
 - **One connection:** the assistant connects to CustosHome by its address alone (OAuth discovery, client registration, consent).
 - **One package per system:** each system is a package that brings its tools. Install only what your home has.
-- **Read first:** every package starts read-only. Tools that change something come later, and they always ask before they act.
+- **Read first:** every package starts read-only. Tools that change something are locked until you allow them under **Rights**. They ask before they act, unless you allow one without asking.
 - **A log:** every call is written down, so you can see what the assistant did and when.
 - **Backed up every night:** encrypted, with a trial restore every week and a copy off site if you wish. Restore in the Workbench ([docs/deploy.md](docs/deploy.md#backup)).
 - **A REST API too:** the same tools answer under `/rest/v1` for scripts, with an API key from "My account". Its OpenAPI description (`/rest/v1/openapi.json`) holds only what the caller may use. What is set to ask waits for your yes under **Approvals**, for a key as for an assistant; no key can confirm by itself. The Workbench area "Tools" lists every tool, calls it, and shows what another person or an approved AI assistant sees.
