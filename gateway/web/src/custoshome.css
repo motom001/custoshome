@@ -10,6 +10,22 @@ body {
   color: var(--ba-ink);
   font-family: var(--ba-font);
 }
+/* The text beside the parts of @basis-app/ui, whose own sizes are made for 14 px. In rem, so that the
+   font size chosen in "My account" holds. A phone keeps the larger text, for reading in one hand. */
+:root {
+  --ch-text-quiet: 0.875rem;
+  --ch-text-headline: 1.375rem;
+}
+@media (min-width: 768px) {
+  :root {
+    --ch-text-quiet: 0.8125rem;
+    --ch-text-headline: 1.125rem;
+  }
+  body {
+    font-size: 0.875rem;
+    line-height: 1.45;
+  }
+}
 .ch {
   display: flex;
   flex-direction: column;
@@ -84,7 +100,7 @@ body {
 }
 .ch-found__package {
   color: var(--ba-muted);
-  font-size: 0.875rem;
+  font-size: var(--ch-text-quiet);
 }
 .ch-found__quiet {
   color: var(--ba-muted);
@@ -251,7 +267,7 @@ body {
 .ch-ap__quiet {
   margin: 0;
   color: var(--ba-muted);
-  font-size: 0.875rem;
+  font-size: var(--ch-text-quiet);
 }
 .ch-ap__card {
   padding: 16px;
@@ -268,7 +284,7 @@ body {
 .ch-ap__body > h3 {
   margin-top: 4px;
   overflow-wrap: anywhere;
-  font-size: 1.375rem;
+  font-size: var(--ch-text-headline);
   line-height: 1.25;
 }
 .ch-ap__pager {

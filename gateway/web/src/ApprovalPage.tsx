@@ -62,7 +62,7 @@ export function ApprovalPage({
     request && t("workbench.approvals.left", { minutes: minutesLeft(request.until, view.now) });
   const end = release && (
     <Button
-      small
+      kind="primary"
       busy={busy === release.id}
       disabled={busy !== null}
       onClick={() => void view.endRelease(release)}
